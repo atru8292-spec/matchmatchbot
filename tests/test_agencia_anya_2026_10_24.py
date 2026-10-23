@@ -201,14 +201,6 @@ async def test_contract_docs_payment_silent(monkeypatch, text):
     assert r["action"] == "silent" and r["messages"] == [] and d.model_calls == []
 
 
-@pytest.mark.parametrize("text", ["¿es real?", "¿no es una estafa?", "¿esto es fraude?", "¿qué garantía tengo?"])
-@pytest.mark.asyncio
-async def test_es_real_silent(monkeypatch, text):
-    d = started(Dialog(monkeypatch, lead=AGENCIA))
-    r = await d.say(text)
-    assert r["action"] == "silent" and d.model_calls == []
-
-
 @pytest.mark.asyncio
 async def test_price_plus_discount_goes_silent(monkeypatch):
     d = started(Dialog(monkeypatch, lead=AGENCIA))
@@ -346,16 +338,6 @@ async def test_dogon_reply_yes_suerte(monkeypatch):
 # ───────────────────────── сумма не звучит ─────────────────────────
 
 @pytest.mark.asyncio
-async def test_unknown_question_silent_no_model(monkeypatch):
-    d = started(Dialog(monkeypatch, lead={**AGENCIA, "is_single": True, "age": 35, "profession": "abogado",
-                                          "photo_received": True}))
-    d._add("anna", servicio.INVITACION)
-    # вопроса нет в её переписке — модель в ветке агентства не зовём: тишина и Аня
-    r = await d.say("¿y qué tan rápido encuentran a alguien?")
-    assert r["action"] == "silent" and r["messages"] == [] and d.model_calls == []
-
-
-@pytest.mark.asyncio
 async def test_anketa_answer_with_city_continues_anketa(monkeypatch):
     """«soy de Monterrey, abogado, soltero» на её анкету — анкета, а не ответ «не из CDMX»."""
     d = started(Dialog(monkeypatch, lead=AGENCIA))
@@ -491,3 +473,146 @@ async def test_call_ready_alert_urgent(monkeypatch):
     send = AsyncMock(); monkeypatch.setattr(escalation, "_send_telegram", send)
     await escalation.notify_call_ready({"phone": "wa_5215512345678"}, "x", nombre="Luis", email="l@x.com")
     assert "Ответь лиду, он ждёт времени звонка" in send.await_args_list[0].args[2]
+
+
+
+# ───────────────────────── модель в ветке агентства (2026-10-24) ─────────────────────────
+
+def _capture(monkeypatch, d):
+    """Записывает контекст и системный промпт, которые ушли модели."""
+    seen = []
+    orig = rag._chat
+
+    async def chat(model_name, system, user, cost, **kw):
+        if model_name != rag.CHECK_MODEL:
+            seen.append({"system": system, "user": user})
+        return await orig(model_name, system, user, cost, **kw)
+    monkeypatch.setattr(rag, "_chat", chat)
+    monkeypatch.setattr(rag, "load_prompt", lambda: open("anna_prompt_conversation.md", encoding="utf-8").read())
+    rag._prompt_agencia_cache = None
+    return seen
+
+
+def lead_ready():
+    return {**AGENCIA, "is_single": True, "age": 35, "profession": "abogado", "photo_received": True}
+
+
+def pitched(d, turnos_sin_invitacion=0):
+    """Фото уже было, бот поблагодарил и позвал на звонок; потом n ответов без приглашения."""
+    d._add("lead", "[photo received]")
+    d._add("anna", servicio.GRACIAS)
+    d._add("anna", servicio.INVITACION)
+    for _ in range(turnos_sin_invitacion):
+        d._add("lead", "ok")
+        d._add("anna", servicio.PARA_QUE_FOTO)
+    return d
+
+
+@pytest.mark.parametrize("text,reply", [("ok", "Va 😊"), ("gracias", "A ti, con gusto"),
+                                        ("hola", "Hola! 😊"), ("😊", "😊")])
+@pytest.mark.asyncio
+async def test_small_talk_gets_short_model_reply(monkeypatch, text, reply):
+    d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 1)
+    seen = _capture(monkeypatch, d)
+    d.models[text] = model([reply])
+    r = await d.say(text)
+    assert r["action"] == "respond" and r["messages"] and len(d.model_calls) == 1
+    assert seen and seen[0]["system"].startswith("Ты Anna, менеджер MatchMatch Agency")
+    assert "## Salida" in seen[0]["system"], "формат JSON из общего промпта"
+
+
+@pytest.mark.asyncio
+async def test_agency_facts_only_allowed_records(monkeypatch):
+    d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 1)
+    seen = _capture(monkeypatch, d)
+    d.models["¿y de dónde son las mujeres?"] = model(["Son mujeres eslavas que buscan una relación seria."],
+                                                     fuentes=["service_origin"])
+    await d.say("¿y de dónde son las mujeres?")
+    ids = {f["id"] for f in seen[0]["user"]["fichas"]}
+    assert ids <= rag.AGENCY_FACT_IDS
+    assert seen[0]["user"]["evento_actual"] is None and seen[0]["user"]["estilo"] == []
+
+
+@pytest.mark.parametrize("txt", ["Son 10 mil dólares.", "Formamos 180 parejas, te presento a 15 mujeres."])
+@pytest.mark.asyncio
+async def test_sums_and_numbers_blocked(monkeypatch, txt):
+    d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 1)
+    d.models["¿y cómo es?"] = model([txt])
+    r = await d.say("¿y cómo es?")
+    assert r["action"] == "silent" and r["messages"] == [] and len(d.model_calls) == 2   # + retry
+
+
+@pytest.mark.asyncio
+async def test_es_real_without_facts_silent(monkeypatch):
+    d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 1)
+    monkeypatch.setattr(rag, "AGENCY_FACT_IDS", frozenset({"service_what"}))   # нет Instagram/сайта
+    d.models["¿es real?"] = model([], falta_dato=True)
+    r = await d.say("¿es real?")
+    assert r["action"] == "silent" and "нет проверенных фактов" in r["silent_reason"]
+
+
+@pytest.mark.asyncio
+async def test_es_real_with_instagram_fact(monkeypatch):
+    d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 1)
+    d.models["¿es real?"] = model(["Puedes conocerme en Instagram: @rusaencdmx."], fuentes=["agency_instagram"])
+    r = await d.say("¿es real?")
+    assert r["action"] == "respond" and "@rusaencdmx" in r["messages"][0]
+
+
+@pytest.mark.parametrize("text", ["¿me mandas el contrato?", "¿aceptan transferencia?", "¿qué paquetes hay?"])
+@pytest.mark.asyncio
+async def test_contract_payment_packages_silent_no_model(monkeypatch, text):
+    d = started(Dialog(monkeypatch, lead=lead_ready()))
+    r = await d.say(text)
+    assert r["action"] == "silent" and d.model_calls == []
+
+
+@pytest.mark.asyncio
+async def test_ready_steps_do_not_call_model(monkeypatch):
+    d = Dialog(monkeypatch, settings={**SETTINGS})
+    await d.say("Hola, busco conocer una mujer eslava para algo serio")
+    await d.say("35, abogado, soltero")
+    await d.say("", photo=True)
+    await d.say("¿cuánto cuesta?")
+    await d.say("es muy caro")
+    assert d.model_calls == []
+
+
+@pytest.mark.asyncio
+async def test_invite_allowed_flag_and_drop(monkeypatch):
+    # приглашение было в прошлом ответе → invite_allowed=false, фраза про звонок вырезается
+    d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 0)
+    d._add("lead", "ok")
+    d._add("anna", servicio.PRECIO)
+    seen = _capture(monkeypatch, d)
+    d.models["lo voy a pensar"] = model(["Claro, tómate tu tiempo.", "Si quieres lo platicamos en una llamada."])
+    r = await d.say("lo voy a pensar")
+    assert seen[0]["user"]["invite_allowed"] is False
+    assert r["messages"] == ["Claro, tómate tu tiempo."]
+
+
+@pytest.mark.asyncio
+async def test_invite_allowed_true_keeps_call(monkeypatch):
+    d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 2)
+    seen = _capture(monkeypatch, d)
+    d.models["lo voy a pensar"] = model(["Claro, tómate tu tiempo.", "Si quieres lo platicamos en una llamada."])
+    r = await d.say("lo voy a pensar")
+    assert seen[0]["user"]["invite_allowed"] is True
+    assert len(r["messages"]) == 2
+
+
+def test_english_agency_lead_not_silenced():
+    import filters
+    d1 = filters.decide({"interest": "agency"}, False, "Hi, how are you? I want to know more", "wa_5215500000001",
+                        frozenset())
+    d2 = filters.decide({"interest": "event"}, False, "Hi, how are you? I want to know more", "wa_5215500000001",
+                        frozenset())
+    assert d1.action == "needs_ai" and d2.action == "silent_language"
+
+
+def test_agency_prompt_verbatim_file():
+    t = open("anna_prompt_agencia.md", encoding="utf-8").read()
+    assert t.startswith("Ты Anna, менеджер MatchMatch Agency")
+    assert t.rstrip().endswith("Этот блок заменяет только содержательную часть для ветки агентства.")
+    for bad in ("10,000", "180 parejas", "30 minutos", "VIP"):
+        assert bad not in t

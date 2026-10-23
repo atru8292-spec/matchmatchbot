@@ -133,6 +133,46 @@ async def _record_daily_cost(cost: Cost) -> None:
 
 # ───────────────────────── OpenAI ─────────────────────────
 
+PROMPT_AGENCIA_PATH = Path(__file__).resolve().parent / "anna_prompt_agencia.md"
+# Технические разделы общего промпта (контекст и формат JSON) — к содержательному блоку агентства.
+_SECCIONES_TECNICAS = ("## De dónde salen los datos", "## Memoria del lead", "## Regreso del lead",
+                       "## Marcas del sistema", "## Fuera de tema", "## Salida")
+_prompt_agencia_cache: str | None = None
+# ФАКТЫ ветки агентства: только эти активные записи базы знаний (решение Арины 2026-10-24).
+# Без количества пар/женщин (запрещено промптом агентства) и без ивента.
+AGENCY_FACT_IDS = frozenset({
+    "service_what", "service_origin", "tariff_service", "agency_instagram", "agency_site",
+    "policy_age", "policy_single", "policy_companion", "policy_discount", "policy_cash_transfer",
+    "policy_refund", "policy_unknown_fact", "policy_bot_question", "policy_off_topic",
+    "policy_reschedule_call", "policy_anya_promise", "policy_blocks",
+})
+
+
+def es_agencia(lead: dict, cal: dict | None = None) -> bool:
+    """Лид ветки агентства (интерес «agency» или путь услуги без «both»)."""
+    return lead.get("interest") == "agency" or (
+        (cal or {}).get("ruta") == "servicio" and lead.get("interest") != "both")
+
+
+def load_prompt_agencia() -> str:
+    """Промпт ветки агентства: блок Арины дословно (anna_prompt_agencia.md) + технические
+    разделы общего промпта (что в контексте, формат JSON) — «блок заменяет только содержательную
+    часть»."""
+    global _prompt_agencia_cache
+    if _prompt_agencia_cache is None:
+        general = load_prompt()
+        parts, keep = [], False
+        for line in general.splitlines():
+            if line.startswith("## "):
+                keep = line.startswith(_SECCIONES_TECNICAS)
+            if keep:
+                parts.append(line)
+        _prompt_agencia_cache = (PROMPT_AGENCIA_PATH.read_text(encoding="utf-8").rstrip() +
+                                 "\n\n---\n# Parte técnica del prompt general (contexto y formato)\n\n" +
+                                 "\n".join(parts).strip() + "\n")
+    return _prompt_agencia_cache
+
+
 def load_prompt() -> str:
     global _prompt_cache
     if _prompt_cache is None:
@@ -1047,8 +1087,10 @@ def check_reply(bubbles: list[str], *, mem: dict, fichas: list[dict], lead: dict
     if suma_no_evento(text, settings):
         return [], MONEY_REASON, ["money"]
     link = (settings.get("event_link") or "").strip()
+    # ссылки из фичей, которые модель видела (сайт агентства), — тоже из базы
+    ok_urls = {_norm_url(u) for f in fichas for u in _URL_RE.findall(f.get("contenido_es") or "")}
     for url in _URL_RE.findall(text):
-        if not (link and _norm_url(url) == _norm_url(link)):
+        if not (link and _norm_url(url) == _norm_url(link)) and _norm_url(url) not in ok_urls:
             return [], f"ссылка не из базы: {url}", ["url"]
     # Числа — только из подтверждённой базы, карточки ивента и профиля лида (возраст).
     # Прошлые ответы бота и сообщения лида источником не считаются (решение 2026-10-22).
@@ -2739,7 +2781,8 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
             return await _literal_checked(literal, lead, rid, meta)
 
     # 2.1. Голое приветствие — готовый текст без модели, никогда не тишина.
-    saludo = saludo_fijo(user_text, mem, by_id)
+    agencia = es_agencia(lead, cal)
+    saludo = None if (agencia and mem["ya_hecho"].get("presentacion")) else saludo_fijo(user_text, mem, by_id)
     if saludo:
         literal = _result(saludo, funnel_stage="qualifying",
                           rag_meta={**meta, "fuentes": ["saludo_fijo"], "literal": True})
@@ -2785,6 +2828,8 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     # 2.51. Безопасность, отзывы, отбор гостей, остались ли места — в базе этого нет: молча Ане
     # до модели (прогон 2026-10-23: модель уходила от «¿es seguro?» и выдумывала «sí, hay lugares»).
     tema = tema_fuera_de_base(user_text)
+    if agencia and tema == "реально ли это / не обман":
+        tema = None          # агентство: модель отвечает только фактами (Instagram, сайт) или silent
     if tema == "остались ли места":
         # места: «Todavía hay lugares» только при app_settings.event_seats_available='1'
         if settings.get("event_seats_available") == "1":
@@ -2860,19 +2905,28 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
                                   rag_meta={**meta, "fuentes": ["service_pitch" if pitch else "cuestionario"],
                                             "literal": True})
                 return await _literal_checked(literal, lead, "cuestionario", meta)
-        return _silent("в ветке агентства на это нет ответа Ани — ответь сама", kind=FUERA_DE_BASE,
-                       rag_meta={**meta, "fuentes": ["agencia_sin_texto_de_anya"]})
 
-    # 3. Поиск по базе знаний и вызов модели.
+    # 3. Поиск по базе знаний и вызов модели. Ветка агентства (2026-10-24): её промпт, ФАКТЫ —
+    # только записи AGENCY_FACT_IDS, флаг invite_allowed (счётчик приглашений кодом).
+    invite_ok = None
+    if agencia:
+        recs = [r for r in recs if r["id"] in AGENCY_FACT_IDS]
+        prompt = load_prompt_agencia()
+        invite_ok = not (invitacion_reciente(mem) or lead_rechazo_llamada(mem))
+
     async def embed_records(texts):
         return await _embed_batch(texts, cost)
     fichas = await knowledge.search(vec, recs, embed_records, top_k=TOP_K)
-    always = knowledge.always_in_context(recs)
+    always = ({"estilo": [], "ejemplos_buenos": []} if agencia else knowledge.always_in_context(recs))
     name_rec = by_id.get("event_name")
     card = memory.evento_actual(settings)
     if card and name_rec:
         card["nombre"] = name_rec["contenido_es"]
     context = build_context(lead, mem, fichas, always, user_text, card)
+    if agencia:
+        context["rama"] = "agencia"
+        context["invite_allowed"] = invite_ok
+        context["evento_actual"] = None        # ивент не упоминаем, если лид сам не спросил
     meta["memoria_tokens"] = len(json.dumps(
         {k: context[k] for k in ("memoria", "historial", "calificacion")},
         ensure_ascii=False, default=str)) // 4
@@ -2909,7 +2963,8 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
         extra = {"rag_estado": estado, "extracted": out["extracted"], "rag_meta": meta}
 
         if out["falta_dato"]:
-            return _silent("нет данных в базе знаний", kind=FUERA_DE_BASE, **extra)
+            return _silent("нет проверенных фактов" if agencia else "нет данных в базе знаний",
+                           kind=FUERA_DE_BASE, **extra)
         if out["accion"] == "silent":
             return _silent("модель решила передать Ане", kind=FUERA_DE_BASE, **extra)
         silent_ids = {f["id"] for f in fichas if f.get("accion") == "silent_escalate"}
@@ -2965,6 +3020,17 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
                 bubbles, reason, notes = revisar({**out, "bubbles": good}, mem, lead, merged,
                                                  user_text, fichas)
                 notes.append(f"отправлены пузыри, прошедшие проверку ({len(good)} из {len(out['bubbles'])})")
+        if agencia and not invite_ok and not reason:
+            # приглашение на звонок — только при invite_allowed (счётчик кодом, 2026-10-24)
+            new = [_drop_sentences(b, lambda x: bool(_CALL_RE.search(x))) if _CALL_RE.search(b) else b
+                   for b in bubbles]
+            new = [b for b in new if b.strip()]          # «Va 😊» — короткое, но не пустое
+            if new != bubbles:
+                notes.append("убрала приглашение на звонок (invite_allowed=false)")
+                if new:
+                    bubbles = new
+                else:
+                    reason = "после проверок ответ пустой"
         meta["notas"] = notes
         if reason:
             fallo = (reason, "числа" in reason)

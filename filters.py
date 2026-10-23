@@ -462,7 +462,8 @@ def decide(lead: dict, is_whitelisted: bool, user_text: str, phone: str = "",
             return Decision("silent", "молчу — кириллица/русский язык, не целевой лид")
         # Английский — решение владелицы 2026-09-15: бот не отвечает на английском вообще,
         # молчит и сразу алертит (не тратим AI-вызов на язык, которым бот не владеет).
-        if is_english(text):
+        # Ветка агентства (решение Арины 2026-10-24): лиду агентства модель отвечает на его языке.
+        if is_english(text) and (lead or {}).get("interest") != "agency":
             return Decision("silent_language", "лид пишет по-английски", alert_manager=True)
 
     # 2) Escort/секс-услуги → блок навсегда (с ПЕРВОГО упоминания).

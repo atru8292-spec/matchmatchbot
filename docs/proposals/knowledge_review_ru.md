@@ -1,6 +1,6 @@
 # База знаний режима rag: ревью
 
-Источник: `knowledge/seed.json`, версия 2026-10-22b. Записей: 105, ждут Аню: 9.
+Источник: `knowledge/seed.json`, версия 2026-10-22b. Записей: 106, ждут Аню: 9.
 Документ собран скриптом `scripts/knowledge_review.py`, руками не править.
 
 - Записи с `confirmado=false` в ответы не подаются, пока Аня не подтвердит.
@@ -537,6 +537,19 @@
 - **Когда:** ¿tienes redes?, ¿cómo sé que eres real?, ¿tienes Instagram?
 - **Флаги:** действие: ответить
 - **Источник:** промпт, №40
+
+### `agency_site` · Sitio web de la agencia · ✅ подтверждено
+
+**Текст (es):**
+
+> aqui puedes verlo en mas detalle: https://matchmatchagency.com/es/
+
+**Перевод:** Здесь можешь посмотреть подробнее: [сайт агентства]
+
+- **Когда:** ¿tienen página?, ¿dónde veo más?, ¿es real?, ¿cómo funciona? (después de la explicación)
+- **Как отвечать (для модели):** Su frase tal cual, con el enlace.
+- **Флаги:** действие: ответить
+- **Источник:** переписка Ани 2026-10-20 (дословно); решение Арины 2026-10-24
 
 ### `service_women_3000` · Mujeres registradas · ✅ подтверждено
 
