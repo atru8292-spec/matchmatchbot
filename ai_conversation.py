@@ -498,7 +498,7 @@ def _norm_num(s: str) -> str:
 
 
 def _norm_url(u: str) -> str:
-    return re.sub(r"^(?:https?://)?(?:www\.)?", "", u.rstrip(_URL_TRAIL).lower())
+    return re.sub(r"^(?:https?://)?(?:www\.)?", "", u.rstrip(_URL_TRAIL).lower()).rstrip("/")
 
 
 # Числа словами перед существительным-счётом: «unas cuarenta mujeres», «docenas de personas»
@@ -1084,7 +1084,9 @@ def check_reply(bubbles: list[str], *, mem: dict, fichas: list[dict], lead: dict
     text = "\n\n".join(bubbles)
     if _5500_RE.search(_TOKEN_RE.sub(" ", text)):
         return [], "в ответе 5,500", ["5500"]
-    if suma_no_evento(text, settings):
+    # агентство: никаких сумм, даже цены ивента (промпт агентства, ревью 2026-10-24)
+    if suma_no_evento(text, None if mem.get("agencia") else settings) or (
+            mem.get("agencia") and _EVENT_PRICE_TOKEN_RE.search(text)):
         return [], MONEY_REASON, ["money"]
     link = (settings.get("event_link") or "").strip()
     # ссылки из фичей, которые модель видела (сайт агентства), — тоже из базы
@@ -2168,6 +2170,8 @@ def _bot_ya_dijo(mem: dict, texto: str) -> bool:
                for m in mem.get("prior") or [])
 
 
+_OFERTA_LLAMADA_RE = re.compile(r"si\s+quieres|te\s+parece|platiquemos|agend|tienes\s+tiempo|"
+                                r"est[aá]s\s+disponible|podemos\s+(?:hablar|platicar)", re.IGNORECASE)
 INVITE_EVERY_TURNS = 3       # приглашение на звонок — не чаще раза за 3 ответа бота (2026-10-24)
 
 
@@ -2909,10 +2913,13 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     # 3. Поиск по базе знаний и вызов модели. Ветка агентства (2026-10-24): её промпт, ФАКТЫ —
     # только записи AGENCY_FACT_IDS, флаг invite_allowed (счётчик приглашений кодом).
     invite_ok = None
+    mem["agencia"] = agencia
     if agencia:
         recs = [r for r in recs if r["id"] in AGENCY_FACT_IDS]
         prompt = load_prompt_agencia()
         invite_ok = not (invitacion_reciente(mem) or lead_rechazo_llamada(mem))
+    else:
+        recs = [r for r in recs if r["id"] != "agency_site"]   # сайт агентства — только ветке агентства
 
     async def embed_records(texts):
         return await _embed_batch(texts, cost)
@@ -3020,10 +3027,13 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
                 bubbles, reason, notes = revisar({**out, "bubbles": good}, mem, lead, merged,
                                                  user_text, fichas)
                 notes.append(f"отправлены пузыри, прошедшие проверку ({len(good)} из {len(out['bubbles'])})")
-        if agencia and not invite_ok and not reason:
-            # приглашение на звонок — только при invite_allowed (счётчик кодом, 2026-10-24)
-            new = [_drop_sentences(b, lambda x: bool(_CALL_RE.search(x))) if _CALL_RE.search(b) else b
-                   for b in bubbles]
+        if agencia and not invite_ok and not reason and not _CALL_RE.search(user_text or ""):
+            # приглашение на звонок — только при invite_allowed (счётчик кодом, 2026-10-24).
+            # Режем только вопрос-приглашение («¿…una llamada?»), а не утверждение про звонок; если
+            # лид сам спрашивает про звонок — не трогаем (ревью).
+            def _es_inv(x):
+                return bool(_CALL_RE.search(x)) and ("?" in x or bool(_OFERTA_LLAMADA_RE.search(x)))
+            new = [_drop_sentences(b, _es_inv) if _es_inv(b) else b for b in bubbles]
             new = [b for b in new if b.strip()]          # «Va 😊» — короткое, но не пустое
             if new != bubbles:
                 notes.append("убрала приглашение на звонок (invite_allowed=false)")
@@ -3039,7 +3049,8 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
                 return _silent("нет данных в базе (модель ответила отпиской)", kind=FUERA_DE_BASE, **extra)
             # Спросил, когда заканчивается, а в ответе про окончание ничего (времени конца в базе
             # нет) — уклонение вроде «La hora de inicio es…»: молча Ане (прогон 2026-10-22).
-            if _END_TIME_Q_RE.search(user_text or "") and not _END_TIME_A_RE.search(" ".join(bubbles)):
+            if not agencia and _END_TIME_Q_RE.search(user_text or "") \
+                    and not _END_TIME_A_RE.search(" ".join(bubbles)):     # время окончания — про ивент
                 return _silent("спросил время окончания — в базе его нет", kind=FUERA_DE_BASE, **extra)
             try:
                 claims = await verify_claims(bubbles, recs, card, mem["lead_texts"], cost, settings,
@@ -3109,7 +3120,7 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     if any("[event_link]" in b or (link and link in b) for b in bubbles) and \
             not mem["ya_hecho"].get("video_enviado"):
         result["send_event_video"] = True
-    if out["send_event_photo"] and not mem["ya_hecho"].get("foto_enviada"):
+    if out["send_event_photo"] and not mem["ya_hecho"].get("foto_enviada") and not mem.get("agencia"):
         result["send_event_photo"] = True
     await _attach_media_captions(result, lead)
     # Время звонка бот не назначает (решение Арины 2026-10-24): лид согласился — Аня сама.

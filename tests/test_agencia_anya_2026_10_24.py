@@ -616,3 +616,41 @@ def test_agency_prompt_verbatim_file():
     assert t.rstrip().endswith("Этот блок заменяет только содержательную часть для ветки агентства.")
     for bad in ("10,000", "180 parejas", "30 minutos", "VIP"):
         assert bad not in t
+
+
+
+# ───────────────────────── правки по ревью (2026-10-24) ─────────────────────────
+
+@pytest.mark.asyncio
+async def test_event_price_also_blocked_in_agency(monkeypatch):
+    d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 1)
+    d.models["¿y qué más tienen?"] = model(["El evento cuesta [event_price_nonmember] MXN."])
+    r = await d.say("¿y qué más tienen?")
+    assert r["action"] == "silent"
+
+
+@pytest.mark.asyncio
+async def test_site_link_without_trailing_slash_ok(monkeypatch):
+    d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 1)
+    d.models["¿tienen página?"] = model(["aqui puedes verlo en mas detalle: https://matchmatchagency.com/es"],
+                                        fuentes=["agency_site"])
+    r = await d.say("¿tienen página?")
+    assert r["action"] == "respond" and "matchmatchagency.com/es" in r["messages"][0]
+
+
+@pytest.mark.asyncio
+async def test_statement_about_call_kept_when_invite_not_allowed(monkeypatch):
+    d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 0)
+    d._add("lead", "ok")
+    d._add("anna", servicio.PRECIO)
+    d.models["lo voy a pensar"] = model(["Claro, tómate tu tiempo.", "La llamada es sin compromiso."])
+    r = await d.say("lo voy a pensar")
+    assert r["messages"] == ["Claro, tómate tu tiempo.", "La llamada es sin compromiso."]
+
+
+@pytest.mark.asyncio
+async def test_lead_asks_about_call_not_cut(monkeypatch):
+    d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 0)
+    d.models["¿y cuánto dura la llamada?"] = model(["Es corta, ¿te queda bien una llamada esta semana?"])
+    r = await d.say("¿y cuánto dura la llamada?")
+    assert r["action"] == "respond" and "llamada" in r["messages"][0]
