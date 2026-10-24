@@ -118,13 +118,27 @@ def new_dialog(lead=None):
 
 
 ROWS: list[dict] = []
+REPORT = os.environ.get("LIVE_REPORT")         # файл отчёта: каждый ход дописывается сразу (JSONL)
+
+
+def _row(row: dict) -> None:
+    ROWS.append(row)
+    if REPORT:
+        with open(REPORT, "a", encoding="utf-8") as f:
+            f.write(json.dumps({**row, "calls_total": STATE["calls"], "usd_total": round(STATE["usd"], 5)},
+                               ensure_ascii=False, default=str) + "\n")
+
+
+def _new_alerts(n0: int) -> list[str]:
+    return STATE.get("alerts", [])[n0:]
 
 
 async def say(d, text, photo=False, dialog=""):
     if STATE["stopped"]:
-        ROWS.append({"d": dialog, "lead": text or "[фото одобрено]", "who": f"не прогнано ({STATE['stopped']})"})
+        _row({"d": dialog, "lead": text or "[фото одобрено]", "who": f"не прогнано ({STATE['stopped']})"})
         return None
     calls0 = STATE["calls"]
+    alerts0 = len(STATE.get("alerts", []))
     STATE["last_invite"] = None
     if text and not photo:
         # как main: детерминированные фильтры до модели (английский — тишина, ручной режим, алерт)
@@ -132,8 +146,10 @@ async def say(d, text, photo=False, dialog=""):
         if dec.action == "silent_language":
             d._add("lead", text)
             await bot_main._hand_off_english(d.lead["phone"], d.lead, text)
-            ROWS.append({"d": dialog, "lead": text, "who": "тишина (код, фильтр языка)", "msgs": [],
-                         "silent_reason": dec.reason, "model_calls": 0, "mode": d.lead.get("mode")})
+            print(f"    [ход] {dialog} | {text!r} | тишина (код, фильтр языка)", file=sys.stderr)
+            _row({"d": dialog, "lead": text, "who": "тишина (код, фильтр языка)", "msgs": [],
+                  "silent_reason": dec.reason, "model_calls": 0, "mode": d.lead.get("mode"),
+                  "alerts": _new_alerts(alerts0)})
             return None
     r = await d.say(text, photo=photo)
     used = STATE["calls"] - calls0
@@ -146,8 +162,9 @@ async def say(d, text, photo=False, dialog=""):
     else:
         who = "модель" if used else "код"
     print(f"    [ход] {dialog} | {text!r} | {who} | {msgs}", file=sys.stderr)
-    ROWS.append({
+    _row({
         "d": dialog, "lead": text or "[фото одобрено]", "who": who, "msgs": msgs,
+        "alerts": _new_alerts(alerts0), "mode": d.lead.get("mode"),
         "silent_reason": r.get("silent_reason"), "notas": meta.get("notas"), "fuentes": meta.get("fuentes"),
         "model_calls": used, "emoji": rag.emoji_count(msgs),
         "ends_question": bool(msgs) and msgs[-1].rstrip().endswith("?"),
@@ -167,6 +184,10 @@ async def main() -> int:
     prep = [("Hola, busco conocer una mujer eslava para algo serio", 0), ("Luis, 35, abogado, soltero", 0), ("", 1)]
     # раунд «только испанский» (2026-10-24)
     solo = os.environ.get("LIVE_ONLY")          # «3,4,5» — только эти диалоги
+    if os.environ.get("LIVE_SET") == "pitched":
+        await dialogos_pitched()
+        print(json.dumps({"rows": ROWS, "state": STATE}, ensure_ascii=False, indent=1, default=str))
+        return 0
     if not solo:
         await dialogos_1_2(prep)
     for i, t in enumerate(["Hi, I'm looking for a serious relationship with a Slavic woman",
@@ -190,6 +211,25 @@ async def dialogos_1_2(prep):
             await say(d, t, bool(ph), nombre + "·подготовка")
         for t, ph in turnos:
             await say(d, t, bool(ph), nombre)
+        mp.undo()
+
+
+async def dialogos_pitched():
+    """Прогон 2026-10-24: подготовка кодом, без вызовов модели (лид дал данные, фото принято,
+    бот поблагодарил и позвал на звонок — тексты Ани из servicio), дальше живые ходы."""
+    from tests.test_agencia_anya_2026_10_24 import lead_ready, pitched
+    for nombre, turnos in (("4 вопроса", ["¿cómo eligen? ¿dónde viven? ¿hablan español? ¿cuánto tiempo toma?"]),
+                           ("hola×3", ["hola", "hola", "hola"]),
+                           ("gracias", ["gracias"]),
+                           ("ok×2", ["ok", "ok"])):
+        mp, d = new_dialog(lead={**lead_ready(), "name": "Luis", "whatsapp_name": "Luis"})
+        d._add("lead", "Hola, busco conocer una mujer eslava para algo serio")
+        d._add("anna", servicio.BIENVENIDA)
+        d._add("anna", servicio.ANKETA)
+        d._add("lead", "Luis, 35, abogado, soltero")
+        pitched(d)
+        for t in turnos:
+            await say(d, t, False, nombre)
         mp.undo()
 
 
