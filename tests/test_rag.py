@@ -204,7 +204,8 @@ class TestKnowledgeUsable:
         # 30 и 30 подтверждены автоответом владелицы 2026-10-22; возрасты — нет
         assert "event_attendees" in ids and "service_women_ages" not in ids
         assert "event_end_time" not in ids and "event_unique" not in ids
-        assert "event_price" in ids and "service_women_3000" in ids
+        # 2026-10-24: «3,000 mujeres» выключено (Аня: в базе около 6000)
+        assert "event_price" in ids and "service_women_3000" not in ids
 
     def test_event_records_expire(self):
         ids = {r["id"] for r in knowledge.usable(SEED, SETTINGS, "2026-11-19")}
@@ -957,7 +958,7 @@ class TestVerifierFromSmoke:
 
     @pytest.mark.parametrize("claim", [
         "incluye bebida de bienvenida y botanas",
-        "Trabajo con más de 3,000 mujeres eslavas que buscan pareja.",
+        "Ya hemos formado más de 180 parejas.",
         "es una noche para conocer mujeres eslavas que buscan una relación seria",
         "Ahora cuesta 6000 MXN.",
         "Es en Roma Norte, CDMX.",
@@ -1269,7 +1270,7 @@ class TestVerifierReview2:
     @pytest.mark.parametrize("bubble", ["Incluye bebida de bienvenida y botanas.",
                                         "Puedes pagar en la página del evento.",
                                         "El pago se hace en la página y el boleto te llega por correo.",
-                                        "Trabajo con más de 3,000 mujeres eslavas.",
+                                        "Ya hemos formado más de 180 parejas.",
                                         "Solo trabajamos con hombres solteros.",
                                         "Ahora cuesta [event_price_nonmember] MXN.",
                                         "Gracias por tu foto, Carlos."])

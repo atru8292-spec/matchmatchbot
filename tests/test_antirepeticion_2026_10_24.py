@@ -57,15 +57,13 @@ async def test_same_question_twice_short_then_third_silent(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_price_twice_goes_to_model_short_third_silent(monkeypatch):
+async def test_price_twice_silent(monkeypatch):
     d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 1)
     r1 = await d.say("¿cuánto cuesta?")
     assert all_text(r1)[0] == servicio.PRECIO
-    d.models["¿pero cuánto cuesta?"] = model(["Como te decía, depende de lo que buscas."])
     r2 = await d.say("¿pero cuánto cuesta?")
-    assert r2["action"] == "respond" and servicio.PRECIO not in r2["messages"]
-    r3 = await d.say("¿cuánto cuesta entonces?")
-    assert r3["action"] == "silent"
+    # 2026-10-24 (решение Арины): повторный вопрос о цене — сразу Ане
+    assert r2["action"] == "silent" and d.model_calls == []
 
 
 # ── анкета одним сообщением → ни один слот не переспрашивается ──
@@ -245,7 +243,7 @@ async def test_repregunta_short_answer_not_incomplete(monkeypatch):
 @pytest.mark.asyncio
 async def test_ok_empty_after_checks_not_sent(monkeypatch):
     d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 1)
-    d.models["ok"] = model(["Gracias."])
+    d.models["ok"] = model(["¿Te gustaría agendar una llamada?"])    # на «ok» — только приглашение
     r = await d.say("ok")
     assert r["action"] == "respond" and r.get("sin_envio") and r["messages"] == []
 

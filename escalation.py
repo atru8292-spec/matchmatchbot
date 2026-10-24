@@ -333,7 +333,7 @@ async def notify_partial_answer(lead: dict, last_msg: str, preguntas: list[str])
     phone = (lead or {}).get("phone", "")
     lista = "\n".join(f"• {q}" for q in preguntas if q)
     text = (
-        "⚠️ Бот ответил не на всё\n"
+        "ℹ️ Бот ответил не на всё\n"
         f"{_lead_name(lead)}\n"
         f"Сообщение: «{(last_msg or '')[:200]}»\n"
         f"Без ответа (нет проверенных фактов):\n{lista}\n"

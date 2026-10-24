@@ -1,6 +1,6 @@
 # База знаний режима rag: ревью
 
-Источник: `knowledge/seed.json`, версия 2026-10-22b. Записей: 110, ждут Аню: 9.
+Источник: `knowledge/seed.json`, версия 2026-10-22b. Записей: 111, ждут Аню: 9.
 Документ собран скриптом `scripts/knowledge_review.py`, руками не править.
 
 - Записи с `confirmado=false` в ответы не подаются, пока Аня не подтвердит.
@@ -459,7 +459,7 @@
 
 **Перевод:** Это славянки: русские, украинки и белоруски, которые ищут серьёзных отношений, пару и семью.
 
-- **Когда:** ¿de dónde son las mujeres?, ¿son rusas?, ¿qué nacionalidad?
+- **Когда:** ¿de dónde son las mujeres?, ¿son rusas?, ¿qué nacionalidad?, ¿tienen mujeres colombianas/latinas/mexicanas?, ¿de qué nacionalidad son?
 - **Флаги:** действие: ответить
 - **Источник:** промпт, №3, №46
 
@@ -578,6 +578,19 @@
 - **Флаги:** действие: ответить
 - **Источник:** Аня, 23 октября: в базе около 6000 славянок. Около 180 пар: со слов Арины, 24 октября, цифру уточнить у Ани
 
+### `agency_years` · Años de la agencia · ✅ подтверждено
+
+**Текст (es):**
+
+> Llevamos alrededor de 3 años trabajando como agencia boutique de matchmaking.
+
+**Перевод:** Агентство работает около 3 лет.
+
+- **Когда:** ¿es real?, ¿no es estafa?, ¿desde cuándo existen?, ¿cuánto tiempo llevan?, ¿tienen experiencia?
+- **Как отвечать (для модели):** Para dudas y confianza, junto con las parejas formadas y la cuenta de la agencia.
+- **Флаги:** действие: ответить
+- **Источник:** со слов Арины, 24 октября; уточнить у Ани
+
 ### `agency_call_duration` · Duración de la llamada · ✅ подтверждено
 
 **Текст (es):**
@@ -614,7 +627,7 @@
 
 - **Когда:** ¿cuántas mujeres tienes?, ¿con cuántas trabajas?
 - **Флаги:** действие: ответить
-- **Источник:** промпт, №16, №20 (подтверждено владелицей)
+- **Источник:** промпт, №16, №20 (подтверждено владелицей); 2026-10-24: выключено — Аня: в базе около 6000
 
 ### `service_women_ages` · Edades de las mujeres · ⏳ ждёт Аню
 

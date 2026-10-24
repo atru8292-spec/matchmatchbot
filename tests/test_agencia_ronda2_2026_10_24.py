@@ -45,7 +45,7 @@ async def test_unknown_nick_blocked(monkeypatch):
     d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 1)
     d.models["¿es real?"] = model(["Nuestro Instagram: @matchmatch.agency"])
     r = await d.say("¿es real?")
-    assert r["action"] == "silent"
+    assert "@matchmatch.agency" not in " ".join(r["messages"]) and r["messages"] == [servicio.TE_PLATICO]
 
 
 # ── 2. Об агентстве ──
@@ -131,9 +131,9 @@ async def test_no_facts_silent_via_verifier(monkeypatch):
     d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 1)
     verifier(monkeypatch, d, preguntas=[{"texto": "¿qué pasa si no me gusta ninguna?", "hay_dato": False,
                                          "respondida": False}])
-    d.models["¿qué pasa si no me gusta ninguna?"] = model(["Cuando hacemos una busqueda personalizada buscamos parejas."])
     r = await d.say("¿qué pasa si no me gusta ninguna?")
-    assert r["action"] == "silent" and "нет проверенных фактов" in r["silent_reason"]
+    # п. 9: пока Аня не ответила — тишина и Аня, модель не зовём
+    assert r["action"] == "silent" and d.model_calls == []
 
 
 @pytest.mark.asyncio
@@ -142,7 +142,8 @@ async def test_evasive_retry_then_silent(monkeypatch):
     verifier(monkeypatch, d, preguntas=[{"texto": "¿x?", "hay_dato": True, "respondida": False}], evasiva=True)
     d.models["¿y cómo eligen a las mujeres?"] = model(["Es un proceso muy bonito."])
     r = await d.say("¿y cómo eligen a las mujeres?")
-    assert r["action"] == "silent" and len(d.model_calls) == 2
+    # уклончивый ответ — повторная попытка, потом её спокойная фраза (не тишина)
+    assert r["messages"] == [servicio.TE_PLATICO] and len(d.model_calls) == 2
 
 
 @pytest.mark.asyncio
@@ -188,7 +189,9 @@ async def test_multi_question_incomplete_retry(monkeypatch):
                                         {"texto": "¿hablan español?", "hay_dato": True, "respondida": False}])
     d.models[q] = model([BY["service_what"]["contenido_es"]], fuentes=["service_what"])
     r = await d.say(q)
-    assert r["action"] == "silent" and len(d.model_calls) == 2
+    # неполнота не блокирует: ответ уходит, неотвеченное — Ане тихим уведомлением
+    assert r["action"] == "respond" and r["sin_respuesta"] == ["¿hablan español?"]
+    assert r["messages"][-1] == servicio.TE_PLATICO and len(d.model_calls) == 1
 
 
 @pytest.mark.asyncio

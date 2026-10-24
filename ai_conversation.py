@@ -143,7 +143,7 @@ _prompt_agencia_cache: str | None = None
 # Без количества пар/женщин (запрещено промптом агентства) и без ивента.
 AGENCY_FACT_IDS = frozenset({
     "service_what", "service_origin", "tariff_service", "agency_instagram", "agency_site",
-    "anya_instagram", "agency_about", "agency_call_duration", "agency_languages",
+    "anya_instagram", "agency_about", "agency_call_duration", "agency_languages", "agency_years",
     "greeting_service",            # «a partir de 6 meses» из её первого сообщения
     "policy_age", "policy_single", "policy_companion", "policy_discount", "policy_cash_transfer",
     "policy_refund", "policy_unknown_fact", "policy_bot_question", "policy_off_topic",
@@ -176,7 +176,7 @@ def quitar_nombre(text: str, nombre: str) -> str:
 
 
 AGENCY_ONLY_IDS = frozenset({"agency_site", "anya_instagram", "agency_about", "agency_call_duration",
-                             "agency_languages"})
+                             "agency_languages", "agency_years"})
 
 
 def es_agencia(lead: dict, cal: dict | None = None) -> bool:
@@ -1579,6 +1579,11 @@ async def verify_claims(bubbles: list[str], recs: list[dict], card: dict | None,
     system = VERIFY_SYSTEM
     if pregunta is not None:
         payload["PREGUNTA_DEL_CLIENTE"] = pregunta
+        texto_f = " ".join(contenidos)
+        payload["PERMITIDOS"] = {"nicks": sorted(set(_NICK_RE.findall(texto_f))),
+                                 "enlaces": sorted(set(_URL_RE.findall(texto_f)))}
+        if extra_out is not None and extra_out.get("idioma"):
+            payload["IDIOMA_DE_LA_RESPUESTA"] = extra_out["idioma"]
         system = VERIFY_SYSTEM + VERIFY_AGENCIA
     out = await _chat_robust(CHECK_MODEL, CHECK_FALLBACK_MODEL, system, payload, cost,
                              max_tokens=600, temperature=0)
@@ -2286,6 +2291,16 @@ def con_invitacion(bubbles: list[str], mem: dict, invitacion: str) -> list[str]:
     return list(bubbles) + [invitacion]
 
 
+def _repite(mem: dict, text: str, detector, tema: str) -> dict | None:
+    """Лид повторяет вопрос, на который бот уже ответил готовым текстом: второй раз — короткий
+    ответ моделью («como te comentaba…»), третий — тишина и Аня."""
+    veces = sum(1 for t in _lead_previos(mem) if detector(t)) + 1
+    if veces >= 3:
+        return _silent(f"лид в третий раз спрашивает одно и то же ({tema}) — ответь сама", kind=FUERA_DE_BASE)
+    mem["repregunta"] = mem.get("repregunta") or tema
+    return None
+
+
 def servicio_paso(lead: dict, mem: dict, user_text: str) -> dict | None:
     """Ветка агентства словами Ани (решения Арины 2026-10-24), кодом, без модели.
     До звонка с Аней и не дальше: время, контракт, документы, оплата, суммы — только Аня.
@@ -2330,6 +2345,19 @@ def servicio_paso(lead: dict, mem: dict, user_text: str) -> dict | None:
     if ruta == "servicio" and servicio.ya_sale_con_alguien(text):
         return _result([servicio.SUERTE], pasar_a_manual=True, funnel_stage="nurture")
 
+    if lead.get("interest") == "agency" and ya.get("presentacion"):
+        # «no sé» на приглашение — спокойно, без давления
+        if ofrecida and re.match(r"^\W*no\s+s[eé]\W*$", text, re.IGNORECASE):
+            return _result([servicio.SIN_PROBLEMA])
+        # повторное «hola» — короткий вариант, не уже сказанный текст
+        if is_bare_greeting(text) and any(is_bare_greeting(t) for t in _lead_previos(mem)[1:]):
+            return _result([servicio.HOLA_DE_NUEVO])
+        # «¿tienen colombianas / latinas / mexicanas?» — её факт: славянки (service_origin)
+        rec = (mem.get("by_id") or {}).get("service_origin")
+        if rec and "?" in text and servicio.NACIONALIDAD_RE.search(text) \
+                and not _bot_ya_dijo(mem, rec["contenido_es"]):
+            return _result([rec["contenido_es"]])
+
     # Не из CDMX — её ответ (Канкун): подбор и регистрация; не может в среду — её три сообщения.
     motivo = servicio.fuera_o_miercoles(text)
     filtros = lead.get("is_single") is not False and not re.search(r"\d|casad|no\s+soy\s+soltero", text, re.I)
@@ -2346,24 +2374,33 @@ def servicio_paso(lead: dict, mem: dict, user_text: str) -> dict | None:
     # «¿Para qué la llamada?» — утверждённый вариант A; короткое приглашение по счётчику.
     if servicio.pregunta_para_que_llamada(text, invitacion_reciente(mem)):
         if _bot_ya_dijo(mem, servicio.PARA_QUE_LLAMADA[0]):
-            return _silent("лид снова спрашивает, зачем звонок — ответь сама", kind=FUERA_DE_BASE)
+            return _repite(mem, text, lambda t: servicio.pregunta_para_que_llamada(t, True), "зачем звонок")
         return _result(con_invitacion(servicio.PARA_QUE_LLAMADA, mem, servicio.INVITACION_CORTA))
 
     # Дальше — только лиды агентства (interest=agency); «both» и ивент — как раньше (ревью).
     agencia = lead.get("interest") == "agency" or (ruta == "servicio" and lead.get("interest") != "both")
     if not agencia and not servicio.pregunta_precio(text, "sin_definir"):
         return None
+    # Тишина и Аня — только где можно потерять сделку или навредить (решение Арины 2026-10-24)
+    if servicio.BOT_PREGUNTA_RE.search(text):
+        return _silent("прямой вопрос «ты бот?» — ответь сама", kind=FUERA_DE_BASE)
+    if servicio.QUEJA_RE.search(text):
+        return _silent("жалоба, недовольство или юридический вопрос — ответь сама", kind=FUERA_DE_BASE)
+    if servicio.BORRAR_FOTO_RE.search(text):
+        return _silent("лид просит удалить своё фото — ответь сама", kind=FUERA_DE_BASE)
+    sin_anya = [q for q in servicio.preguntas_de(text) if servicio.SIN_RESPUESTA_ANYA_RE.search(q)]
+    if sin_anya:
+        if len(sin_anya) == len(servicio.preguntas_de(text)):
+            return _silent("гарантии, число знакомств или сроки — у Ани пока нет ответа, ответь сама",
+                           kind=FUERA_DE_BASE)
+        mem["no_responder"] = sin_anya       # на остальные вопросы ответит модель, эти — Ане
     ruta = "servicio" if agencia else ruta
     sin_pago = re.sub(r"\bpag\w*", " ", text, flags=re.IGNORECASE)
     if servicio.pregunta_precio(text, ruta) and not servicio.solo_anya(sin_pago):
         if _bot_ya_dijo(mem, servicio.PRECIO):
-            # второй раз — короткий ответ моделью «как я говорила» (третий — тишина до этого шага)
-            if mem.get("repregunta") == "precio":
-                return None
+            # повторный вопрос о цене — сразу Ане (решение Арины 2026-10-24)
             return _silent("лид второй раз спрашивает цену услуги — ответь сама", kind=FUERA_DE_BASE)
         return _result(con_invitacion([servicio.PRECIO], mem, servicio.INVITACION))
-    if re.search(r"garant|guarantee", text, re.IGNORECASE):
-        return _silent("нет проверенных фактов (гарантии) — ответь сама", kind=FUERA_DE_BASE)
     if servicio.solo_anya(text):
         return _silent("контракт, документы, оплата или пакеты услуги — ведёшь только ты",
                        kind=FUERA_DE_BASE)
@@ -2380,13 +2417,11 @@ def servicio_paso(lead: dict, mem: dict, user_text: str) -> dict | None:
                                 (servicio.pide_catalogo, servicio.CATALOGO, servicio.CATALOGO_LLAMADA)):
         if asks(text):
             if _bot_ya_dijo(mem, reply):
-                return _silent("лид снова спрашивает то же — ответь сама", kind=FUERA_DE_BASE)
+                return _repite(mem, text, asks, "тот же вопрос")
             return _result(con_invitacion([reply], mem, invite) if invite else [reply])
     if servicio.pregunta_como_funciona(text):
         if _bot_ya_dijo(mem, servicio.COMO_FUNCIONA[0]):
-            if mem.get("repregunta") == "como_funciona":
-                return None                  # второй раз — коротко моделью
-            return _silent("лид снова спрашивает, как работает услуга — ответь сама", kind=FUERA_DE_BASE)
+            return _repite(mem, text, servicio.pregunta_como_funciona, "как работает")
         return _result(con_invitacion(servicio.COMO_FUNCIONA, mem, servicio.COMO_FUNCIONA_LLAMADA))
     tipo = servicio.tipo_buscado(text)
     if tipo and not _bot_ya_dijo(mem, servicio.TIPO[0]):
@@ -2774,6 +2809,7 @@ async def generate_reply(lead: dict, history: list[dict], user_text: str) -> dic
         result["rag_meta"] = {"usd": 0.0, "tokens": {}, "fuentes": ["hard_limit"]}
         return result
     idioma = idioma_lead(lead, user_text)
+    lead["_idioma"] = idioma
     try:
         result = await _generate(lead, user_text, prompt, cost)
     except Exception as e:
@@ -2794,12 +2830,30 @@ async def generate_reply(lead: dict, history: list[dict], user_text: str) -> dic
     return result
 
 
+_EN_WORDS = re.compile(r"\b(?:i|i'm|im|the|is|are|you|your|how|what|does|do|it|work|much|cost|looking|"
+                       r"for|with|a|an|and|saw|on|my|me|hi|hello|thanks|thank|please|serious|woman|"
+                       r"relationship|can|want|would|like|of|to|in)\b", re.IGNORECASE)
+_ES_WORDS = re.compile(r"\b(?:hola|gracias|quiero|tengo|cu[aá]nto|c[oó]mo|qu[eé]|soy|busco|s[ií]|el|la|los|"
+                       r"las|de|que|y|en|un|una|para|con|por|es|mi|me|te|no|vi)\b", re.IGNORECASE)
+
+
+def _hay_espanol(text: str) -> bool:
+    es, en = len(_ES_WORDS.findall(text or "")), len(_EN_WORDS.findall(text or ""))
+    return es >= 2 and es > en
+
+
+def _ingles_mayoria(text: str) -> bool:
+    en, es = len(_EN_WORDS.findall(text or "")), len(_ES_WORDS.findall(text or ""))
+    return en >= 2 and en > es
+
+
 def idioma_lead(lead: dict, user_text: str) -> str:
     """Язык лида: английское сообщение — «en», явно испанское — «es», иначе как было
     (запоминается в rag_estado, раунд 2026-10-24)."""
     prev = (lead.get("rag_estado") or {}).get("idioma") or "es"
     text = re.sub(r"\[[^\]]*\]", " ", user_text or "")
-    if filters.is_english(text):
+    text = servicio.CODIGO_RE.sub(" ", text)           # «novia rusa» — кодовое слово, не язык
+    if filters.is_english(text) or _ingles_mayoria(text):
         return "en"
     if re.search(r"[¿¡ñáéíóú]|\b(?:hola|gracias|quiero|tengo|cu[aá]nto|c[oó]mo|qu[eé]|soy|busco|s[ií])\b",
                  text, re.IGNORECASE):
@@ -2807,7 +2861,8 @@ def idioma_lead(lead: dict, user_text: str) -> str:
     return prev
 
 
-_EN = {servicio.BIENVENIDA: servicio.BIENVENIDA_EN, servicio.FUERA_SIN_CIUDAD: servicio.FUERA_EN}
+_EN = {servicio.BIENVENIDA: servicio.BIENVENIDA_EN, servicio.FUERA_SIN_CIUDAD: servicio.FUERA_EN,
+       **servicio.EN}
 _FUERA_CIUDAD_RE = re.compile(r"^en (.+) te podemos ayudar con matchmaking personalizado$")
 
 
@@ -2898,6 +2953,18 @@ def _filtrar(bubbles: list[str], mem: dict, lead: dict, user_text: str, modelo: 
     pide_link = bool(_LINK_REQUEST_RE.search(user_text or "")) or is_purchase(user_text or "")
     if pide_link and not modelo:
         return list(bubbles), []       # лид сам снова просит ссылку — готовый шаг покупки целиком
+    # ссылка (кроме ссылки на билет), уже отправленная этому лиду, — вырезается из любого текста
+    ya_links = {_norm_url(u) for t in todo for u in _URL_RE.findall(t)}
+    limpias = []
+    for b in bubbles:
+        for u in _URL_RE.findall(b):
+            if _norm_url(u) in ya_links and not (link and _norm_url(u) == _norm_url(link)):
+                b = b.replace(u, " ")
+        b = re.sub(r"[ \t]+\n|\n[ \t]+", "\n", b).strip()
+        if b and not re.fullmatch(r"(?is)\W*(?:aqu[ií]\s+puedes\s+verlo\s+en\s+m[aá]s\s+detalle|"
+                                  r"here\s+you\s+can\s+see\s+more)\W*", b):
+            limpias.append(b)
+    bubbles = limpias
     out, repetidos = [], []
     ultimos3 = {antirepeticion.normalizar(t) for t in _salientes(mem, 3)}
     todos = {antirepeticion.normalizar(t) for t in todo}
@@ -3141,8 +3208,8 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     # 2.51. Безопасность, отзывы, отбор гостей, остались ли места — в базе этого нет: молча Ане
     # до модели (прогон 2026-10-23: модель уходила от «¿es seguro?» и выдумывала «sí, hay lugares»).
     tema = tema_fuera_de_base(user_text)
-    if agencia and tema == "реально ли это / не обман":
-        tema = None          # агентство: модель отвечает только фактами (Instagram, сайт) или silent
+    if agencia:
+        tema = None          # агентство: на общие вопросы отвечает модель фактами (решение 2026-10-24)
     if tema == "остались ли места":
         # места: «Todavía hay lugares» только при app_settings.event_seats_available='1'
         if settings.get("event_seats_available") == "1":
@@ -3156,6 +3223,7 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
 
     # 2.515. Услуга без цены: звонок вместо суммы, согласие на звонок — Ане (решения 2026-10-24);
     # после скидок/оплаты (2.5) и тем вне базы (2.51) — они важнее (ревью 2026-10-24).
+    mem["by_id"] = by_id
     paso_srv = servicio_paso(lead, mem, user_text)
     if paso_srv is not None:
         if paso_srv["action"] == "silent":
@@ -3254,6 +3322,11 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
                                  "ya_dicho": mem["no_repetir"]}
     if agencia:
         context["rama"] = "agencia"
+        context["idioma_respuesta"] = ("inglés: responde SOLO en inglés" if lead.get("_idioma") == "en"
+                                       else "español")
+        if mem.get("no_responder"):
+            context["no_responder"] = {"aviso": "No contestes estas preguntas (Anna las responde):",
+                                       "preguntas": mem["no_responder"]}
         context["invite_allowed"] = invite_ok
         context["evento_actual"] = None        # ивент не упоминаем, если лид сам не спросил
     meta["memoria_tokens"] = len(json.dumps(
@@ -3293,8 +3366,11 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
         extra = {"rag_estado": estado, "extracted": out["extracted"], "rag_meta": meta}
 
         if out["falta_dato"]:
-            return _silent("нет проверенных фактов" if agencia else "нет данных в базе знаний",
-                           kind=FUERA_DE_BASE, **extra)
+            if agencia:
+                # нет фактов — не тишина: её спокойная фраза и тихое уведомление Ане (2026-10-24)
+                return _result([servicio.TE_PLATICO], sin_respuesta=servicio.preguntas_de(user_text),
+                               **extra)
+            return _silent("нет данных в базе знаний", kind=FUERA_DE_BASE, **extra)
         if out["accion"] == "silent":
             return _silent("модель решила передать Ане", kind=FUERA_DE_BASE, **extra)
         silent_ids = {f["id"] for f in fichas if f.get("accion") == "silent_escalate"}
@@ -3365,6 +3441,32 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
                 else:
                     reason = "после проверок ответ пустой"
         if agencia and not reason:
+            # язык ответа = язык лида (раунд 2026-10-24)
+            if lead.get("_idioma") == "en" and _hay_espanol(" ".join(bubbles)):
+                reason = "ответ не на языке лида (нужен английский)"
+            elif lead.get("_idioma") != "en" and _ingles_mayoria(" ".join(bubbles)):
+                reason = "ответ не на языке лида (нужен испанский)"
+        if agencia and es_charla(user_text) and (not reason or reason == "после проверок ответ пустой"):
+            # короткая реплика лида — один короткий тёплый ответ без вопроса, приглашения и фактов.
+            # Берём первую реплику модели (общая чистка выбрасывает «Va 😊» как «пустую») и
+            # прогоняем через три ограждения: суммы, ники/ссылки, обещания.
+            first = (out["bubbles"] or [""])[0]
+            if suma_no_evento(first) or _NICK_RE.search(first) or _URL_RE.search(first) \
+                    or _PROMESA_RE.search(first):
+                first = ""
+            reason = None
+            first = _drop_sentences(first, lambda x: "?" in x or servicio.es_invitacion(x)
+                                    or bool(antirepeticion.hechos_en(x)))
+            bubbles = [first] if first.strip() else []
+            if not bubbles:
+                reason = "после проверок ответ пустой"
+        elif agencia and not reason and mem.get("repregunta"):
+            # повторный вопрос — одно короткое предложение без ссылок, цифр и ников
+            first = _sentences(" ".join(bubbles))[:1]
+            first = [x for x in first if not (_URL_RE.search(x) or re.search(r"\d", x) or _NICK_RE.search(x))]
+            if first:
+                bubbles = first
+        if agencia and not reason:
             # шаблонные заходы и концовки — вырезаем (раунд 2026-10-24)
             new = [_drop_sentences(b, lambda x: bool(servicio.PLANTILLAS_RE.match(x.strip())))
                    for b in bubbles]
@@ -3390,7 +3492,7 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
             if not agencia and _END_TIME_Q_RE.search(user_text or "") \
                     and not _END_TIME_A_RE.search(" ".join(bubbles)):     # время окончания — про ивент
                 return _silent("спросил время окончания — в базе его нет", kind=FUERA_DE_BASE, **extra)
-            ver: dict = {}
+            ver: dict = {"idioma": "inglés" if lead.get("_idioma") == "en" else "español"}
             try:
                 claims = await verify_claims(bubbles, recs, card, mem["lead_texts"], cost, settings,
                                              merged.get("name") or ai._plausible_name(lead.get("whatsapp_name")),
@@ -3421,25 +3523,20 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
                     notes.append(f"убрала утверждения без источника, остальное отправлено: {claims}")
                     bubbles, claims = kept, []
             if not claims and agencia:
-                # полнота и уклончивость (раунд 2026-10-24). Короткая реплика лида («hola», «ok»,
-                # «😊», «no sé») и повторный вопрос («как я говорила») — не проверяем (живой прогон)
+                # Уклончивость — повторная попытка; неполнота не блокирует: на что нет фактов —
+                # тихое уведомление Ане «ℹ️ Бот ответил не на всё» (решение Арины 2026-10-24).
+                # Короткие реплики и повторный вопрос не проверяем.
                 if es_charla(user_text) or mem.get("repregunta"):
                     break
                 pregs = ver.get("preguntas") or []
-                sin_dato = [str(p.get("texto") or "") for p in pregs if not p.get("hay_dato")]
-                con_dato_sin_resp = [str(p.get("texto") or "") for p in pregs
-                                     if p.get("hay_dato") and not p.get("respondida")]
+                sin_resp = [str(p.get("texto") or "") for p in pregs if not p.get("respondida")]
                 evasiva = ver.get("evasiva") or (
                     servicio.PRECIO.lower()[:30] in " ".join(bubbles).lower()
                     and not servicio.pregunta_precio(user_text, "servicio"))
-                if pregs and len(sin_dato) == len(pregs):
-                    return _silent("нет проверенных фактов", kind=FUERA_DE_BASE, **extra)
                 if evasiva:
                     fallo = ("ответ уклончивый — не отвечает на вопрос лида", None)
-                elif con_dato_sin_resp:
-                    fallo = (f"ответ не на все вопросы, на которые есть факты: {con_dato_sin_resp}", None)
                 else:
-                    sin_respuesta = sin_dato
+                    sin_respuesta = sin_resp
                     break
             elif not claims:
                 break
@@ -3468,6 +3565,14 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
                     "corta. Escribe la respuesta sin ningún monto ni moneda.")
     else:
         reason, detail = fallo
+        if agencia and es_charla(user_text):
+            return {**_result([]), "sin_envio": True, **extra}     # «ok», «gracias» — просто не отвечаем
+        if agencia and not reason.startswith("техническ"):
+            # ответ не прошёл проверки и после повторной попытки — не тишина, а её спокойная
+            # фраза и тихое уведомление Ане (суммы, ники и обещания до лида не дошли)
+            logger.info("rag агентство: проверка не прошла (%s) — спокойная фраза", reason)
+            return _result([servicio.TE_PLATICO], sin_respuesta=servicio.preguntas_de(user_text)
+                           or [user_text], **extra)
         return _silent(reason, kind=VERIFICACION,
                        silent_detail=(reason if detail is True else detail or None), **extra)
 
@@ -3487,8 +3592,11 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
             bubbles = bubbles + [modo["pedir"]]
     result = _result(bubbles, extracted=out["extracted"], funnel_stage=out["funnel_stage"],
                      rag_estado=estado, rag_meta=meta)
-    if sin_respuesta:
-        result["sin_respuesta"] = sin_respuesta     # алерт Ане «⚠️ Бот ответил не на всё»
+    pendientes = list(sin_respuesta) + list(mem.get("no_responder") or [])
+    if pendientes and agencia:
+        result["sin_respuesta"] = pendientes        # тихое уведомление Ане «ℹ️ Бот ответил не на всё»
+        if servicio.TE_PLATICO not in result["messages"] and not es_charla(user_text):
+            result["messages"] = result["messages"] + [servicio.TE_PLATICO]
     if cal["pasar_a_llamada"]:
         result["needs_escalation"] = True
     # Видео — один раз, вместе с первой ссылкой на билет.

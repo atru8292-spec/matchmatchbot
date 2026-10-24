@@ -539,7 +539,9 @@ async def test_sums_and_numbers_blocked(monkeypatch, txt):
     d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 1)
     d.models["¿y cómo es?"] = model([txt])
     r = await d.say("¿y cómo es?")
-    assert r["action"] == "silent" and r["messages"] == [] and len(d.model_calls) == 2   # + retry
+    # 2026-10-24 (умный бот): сумма не дошла — после повторной попытки её спокойная фраза, не тишина
+    assert r["action"] == "respond" and r["messages"] == [servicio.TE_PLATICO] and len(d.model_calls) == 2
+    assert r["sin_respuesta"]
 
 
 @pytest.mark.asyncio
@@ -548,7 +550,8 @@ async def test_es_real_without_facts_silent(monkeypatch):
     monkeypatch.setattr(rag, "AGENCY_FACT_IDS", frozenset({"service_what"}))   # нет Instagram/сайта
     d.models["¿es real?"] = model([], falta_dato=True)
     r = await d.say("¿es real?")
-    assert r["action"] == "silent" and "нет проверенных фактов" in r["silent_reason"]
+    # 2026-10-24: без фактов — её спокойная фраза и тихое уведомление Ане, не тишина
+    assert r["action"] == "respond" and r["messages"] == [servicio.TE_PLATICO] and r["sin_respuesta"]
 
 
 @pytest.mark.asyncio
@@ -626,7 +629,7 @@ async def test_event_price_also_blocked_in_agency(monkeypatch):
     d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 1)
     d.models["¿y qué más tienen?"] = model(["El evento cuesta [event_price_nonmember] MXN."])
     r = await d.say("¿y qué más tienen?")
-    assert r["action"] == "silent"
+    assert r["messages"] == [servicio.TE_PLATICO]          # цена ивента до лида не дошла
 
 
 @pytest.mark.asyncio

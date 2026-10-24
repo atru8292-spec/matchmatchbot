@@ -414,3 +414,54 @@ SOLO_ANYA_EN_RE = re.compile(
     r"\brefund\b|\bdeposit\b|\btransfer\b|\bcash\b|\binvoice\b|\binstall?ments?\b|"
     r"\bguarantee[ds]?\b|are\s+you\s+(?:a\s+)?(?:bot|robot|real\s+person|human|an?\s+ai)",
     re.IGNORECASE)
+
+
+# ───────────────────────── раунд «умный бот» 2026-10-24 ─────────────────────────
+
+# Спокойная фраза в стиле Ани, когда на часть вопроса фактов нет (без вопроса в конце).
+TE_PLATICO = "Te platico en mas detalles como este funciona."
+TE_PLATICO_EN = "I'll tell you in more detail how it works."
+HOLA_DE_NUEVO = "Hola de nuevo 😊"
+HOLA_DE_NUEVO_EN = "Hi again 😊"
+SIN_PROBLEMA = "Sin problema 😊"
+
+# Английские версии её фраз воронки (дословный перевод, решение Арины 2026-10-24).
+EN = {
+    ANKETA: "Tell me about yourself: are you single? how old are you? what do you do?",
+    FOTOS: "Thank you! And lastly, please send me a few photos of yourself",
+    PRECIO: "It's a 100% personalized service, it depends on your needs",
+    INVITACION: "Do you have time for a call? I'll tell you in more detail how it works",
+    INVITACION_CORTA: "Do you have time for a call? I'll tell you in more detail how it works",
+    CARO: "I understand… are you available for a short call so I can tell you about the cost?",
+    NOMBRE_EMAIL: "What's your full name and email?",
+    GRACIAS: "Thank you so much!",
+    HOLA_DE_NUEVO: HOLA_DE_NUEVO_EN,
+    TE_PLATICO: TE_PLATICO_EN,
+}
+
+# Тишина и Аня — только где можно потерять сделку или навредить (решение Арины 2026-10-24).
+BOT_PREGUNTA_RE = re.compile(r"\beres\s+(?:un\s+|una\s+)?(?:bot|robot|ia|inteligencia\s+artificial|"
+                             r"humana?|persona\s+real|real)\b|\bhablo\s+con\s+(?:un\s+)?(?:bot|robot)|"
+                             r"are\s+you\s+(?:a\s+)?(?:bot|robot|real\s+person|human|an?\s+ai)", re.IGNORECASE)
+QUEJA_RE = re.compile(r"\bqueja|\bmal\s+servicio|p[eé]simo|no\s+me\s+gust[oó]\s+(?:el|su|tu)\s+servicio|"
+                      r"estoy\s+(?:muy\s+)?(?:molesto|enojado|decepcionado)|\bdenuncia|\bdemandar?\b|profeco|"
+                      r"mi\s+abogado|complaint|disappointed|\bsue\b|lawyer", re.IGNORECASE)
+BORRAR_FOTO_RE = re.compile(r"(?:borr|elimin|quit)\w*\s+(?:mis?\s+)?fotos?|delete\s+my\s+photos?|"
+                            r"remove\s+my\s+photos?", re.IGNORECASE)
+# Гарантии, число знакомств, сроки, «если никто не понравится» — пока Аня не ответит (п. 9).
+SIN_RESPUESTA_ANYA_RE = re.compile(
+    r"garant|guarantee|cu[aá]nt[oa]s\s+(?:mujeres|citas|presentaciones|matches|perfiles)\s+(?:me\s+)?"
+    r"(?:van\s+a\s+presentar|presentan|incluye|son|tendr[eé]|voy\s+a\s+conocer)|"
+    r"cu[aá]nto\s+(?:dura\s+el\s+servicio|tiempo\s+(?:toma|tarda|dura))|"
+    r"qu[eé]\s+pasa\s+si\s+no\s+me\s+gusta|y\s+si\s+no\s+me\s+gusta\s+ninguna|"
+    r"how\s+many\s+(?:women|matches|dates)|how\s+long\s+does\s+(?:it|the\s+service)\s+take",
+    re.IGNORECASE)
+NACIONALIDAD_RE = re.compile(
+    r"\b(?:colombian|latin|mexican|venezolan|argentin|peruan|chilen|cuban|brasile|brazilian|"
+    r"american|gringa|asi[aá]tic|europe)\w*", re.IGNORECASE)
+
+
+def preguntas_de(text: str | None) -> list[str]:
+    """Отдельные вопросы сообщения («¿a? ¿b?» → ['a', 'b'])."""
+    parts = [p.strip(" ¿?¡!.,") for p in re.split(r"\?", text or "") if p.strip(" ¿?¡!.,")]
+    return parts if "?" in (text or "") else ([text.strip()] if (text or "").strip() else [])
