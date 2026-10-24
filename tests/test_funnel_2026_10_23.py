@@ -109,10 +109,13 @@ async def test_question_instead_of_answer(monkeypatch):
     r = await d.say("¿cuánto cuesta?")
     t = all_text(r)
     assert t[0].startswith("El precio de preventa")
-    assert sum("Me falta saber" in x for x in t) == 1 and "¿Cómo te llamas y estás soltero?" not in t
+    # 2026-10-24 (защита от повторов): анкету только что задали — «Me falta saber…» с теми же
+    # вопросами был бы переспросом, не отправляется
+    assert not any("Me falta saber" in x for x in t) and "¿Cómo te llamas y estás soltero?" not in t
     r = await d.say("sí busco, Pedro, 40, ingeniero")
     t = all_text(r)
-    assert len(t) == 1 and "falta" not in t[0], "недостающее уже спрашивали"
+    # недостающее («холост ли») — один раз, коротко (первый «Me falta saber» не ушёл как повтор анкеты)
+    assert len(t) == 1 and t[0].count("Me falta saber") <= 1 and "cómo te llamas" not in t[0]
 
 
 @pytest.mark.asyncio

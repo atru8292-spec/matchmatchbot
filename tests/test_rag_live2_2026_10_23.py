@@ -88,7 +88,9 @@ async def test_4_age_only_asks_profession_once(monkeypatch):
     d._add("anna", AGE_PROF_Q)
     d.models["35"] = model(["¡Gracias, Pedro! 😊"], extracted={"age": 35})
     r = await d.say("35")
-    assert all_text(r) == ["¡Gracias, Pedro! 😊", "¿Y a qué te dedicas?"]
+    # 2026-10-24 (защита от повторов): профессию спрашивали в последних 10 сообщениях — не
+    # переспрашиваем (раньше — один короткий «¿Y a qué te dedicas?»)
+    assert all_text(r) == ["¡Gracias, Pedro! 😊"]
     d.models["jaja ok"] = model(["Jaja 😊"], paso="¿A qué te dedicas?")
     r = await d.say("jaja ok")
     assert not slot_qs(all_text(r), "profession"), "недостающую часть не повторяем"

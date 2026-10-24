@@ -79,7 +79,9 @@ async def test_1b_photo_before_name(monkeypatch):
     assert not slot_qs(all_text(r), "name")
     d.models["¿y qué incluye?"] = model(["Incluye bebida de bienvenida y botanas."], paso=NAME_Q)
     r = await d.say("¿y qué incluye?")
-    assert slot_qs(all_text(r), "name"), "через три хода после ответа на другую тему — можно"
+    # 2026-10-24 (защита от повторов): вопрос по слоту, заданный в последних 10 сообщениях, не
+    # повторяем вовсе (раньше — можно было через три хода)
+    assert not slot_qs(all_text(r), "name")
 
 
 @pytest.mark.asyncio

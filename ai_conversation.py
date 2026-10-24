@@ -26,6 +26,7 @@ from pathlib import Path
 import httpx
 
 import ai
+import antirepeticion
 import conversation_rules
 import cuestionario
 import db
@@ -2342,7 +2343,9 @@ def servicio_paso(lead: dict, mem: dict, user_text: str) -> dict | None:
     sin_pago = re.sub(r"\bpag\w*", " ", text, flags=re.IGNORECASE)
     if servicio.pregunta_precio(text, ruta) and not servicio.solo_anya(sin_pago):
         if _bot_ya_dijo(mem, servicio.PRECIO):
-            # на сайте цен нет (проверено 2026-10-24) — «precios iniciales» не шлём, решает Аня
+            # второй раз — короткий ответ моделью «как я говорила» (третий — тишина до этого шага)
+            if mem.get("repregunta") == "precio":
+                return None
             return _silent("лид второй раз спрашивает цену услуги — ответь сама", kind=FUERA_DE_BASE)
         return _result(con_invitacion([servicio.PRECIO], mem, servicio.INVITACION))
     if re.search(r"garant|guarantee", text, re.IGNORECASE):
@@ -2367,6 +2370,8 @@ def servicio_paso(lead: dict, mem: dict, user_text: str) -> dict | None:
             return _result(con_invitacion([reply], mem, invite) if invite else [reply])
     if servicio.pregunta_como_funciona(text):
         if _bot_ya_dijo(mem, servicio.COMO_FUNCIONA[0]):
+            if mem.get("repregunta") == "como_funciona":
+                return None                  # второй раз — коротко моделью
             return _silent("лид снова спрашивает, как работает услуга — ответь сама", kind=FUERA_DE_BASE)
         return _result(con_invitacion(servicio.COMO_FUNCIONA, mem, servicio.COMO_FUNCIONA_LLAMADA))
     tipo = servicio.tipo_buscado(text)
@@ -2810,8 +2815,171 @@ def con_idioma(result: dict, lead: dict, idioma: str) -> dict:
 
 async def _generate(lead: dict, user_text: str, prompt: str, cost: Cost) -> dict:
     mem = await memory.build(lead, user_text)
-    result = await _generate_core(lead, user_text, prompt, cost, mem)
-    return sin_tema_repetido(result, mem)
+    pre = pre_repeticion(mem, user_text)
+    if pre is not None:
+        return pre
+
+    async def otra_vez(no_repetir: list[str]) -> dict:
+        mem["no_repetir"] = no_repetir
+        return sin_tema_repetido(await _generate_core(lead, user_text, prompt, cost, mem), mem)
+    result = sin_tema_repetido(await _generate_core(lead, user_text, prompt, cost, mem), mem)
+    return await guardia_repeticion(result, mem, lead, user_text, otra_vez)
+
+
+# ───────────────────────── защита от повторов (раунд 2026-10-24) ─────────────────────────
+
+def _salientes(mem: dict, n: int | None = None) -> list[str]:
+    out = [m.get("text") or "" for m in mem.get("prior") or []
+           if memory.autor(m) in ("anna_bot", "anya_manual")]
+    return out[-n:] if n else out
+
+
+def _lead_previos(mem: dict) -> list[str]:
+    return [m.get("text") or "" for m in mem.get("prior") or [] if memory.autor(m) == "lead"]
+
+
+def pre_repeticion(mem: dict, user_text: str) -> dict | None:
+    """Лид снова спрашивает уже отвеченный факт: второй раз — mem["repregunta"] (короткий ответ
+    «как я говорила», без ссылок и цифр), третий — тишина и Аня."""
+    dichos = antirepeticion.hechos_en("\n".join(_salientes(mem)))
+    for tema in antirepeticion.temas_preguntados(user_text) & dichos:
+        veces = antirepeticion.veces_preguntado(tema, _lead_previos(mem)) + 1
+        if veces >= 3:
+            return _silent(f"лид в третий раз спрашивает одно и то же ({tema}) — ответь сама",
+                           kind=FUERA_DE_BASE, rag_meta={"fuentes": ["repeticion"]})
+        if veces == 2:
+            mem["repregunta"] = tema
+    return None
+
+
+def _slots_llenos(lead: dict, mem: dict) -> set[str]:
+    cal = mem.get("calificacion") or {}
+    ten = cal.get("tenemos") or {}
+    out = {s for s in ("name", "age", "profession", "email") if lead.get(s) or ten.get(s)}
+    if lead.get("is_single") is not None or ten.get("is_single") is not None:
+        out.add("is_single")
+    if lead.get("photo_received") or ten.get("photo"):
+        out.add("photo")
+    if lead.get("city"):
+        out.add("city")
+    return out
+
+
+def _filtrar(bubbles: list[str], mem: dict, lead: dict, user_text: str, modelo: bool) -> tuple[list[str], list[str]]:
+    """(оставленные пузыри, повторы). Модельный ответ: без вопросов по заполненным слотам и
+    спрошенным в последних 10 сообщениях, без фактов, уже сказанных в диалоге (если лид их не
+    переспросил). Любой ответ: без пузырей, повторяющих последние исходящие (готовые тексты
+    воронки — раз за диалог)."""
+    salientes = _salientes(mem, antirepeticion.VENTANA)
+    todo = _salientes(mem)
+    llenos = _slots_llenos(lead, mem)
+    recientes = set().union(*[antirepeticion.slots_preguntados(t) for t in salientes]) if salientes else set()
+    dichos = antirepeticion.hechos_en("\n".join(todo))
+    pedidos = antirepeticion.temas_preguntados(user_text)
+    link = (mem["settings"].get("event_link") or "").strip()
+    pide_link = bool(_LINK_REQUEST_RE.search(user_text or "")) or is_purchase(user_text or "")
+    if pide_link and not modelo:
+        return list(bubbles), []       # лид сам снова просит ссылку — готовый шаг покупки целиком
+    out, repetidos = [], []
+    ultimos3 = {antirepeticion.normalizar(t) for t in _salientes(mem, 3)}
+    todos = {antirepeticion.normalizar(t) for t in todo}
+    for b in bubbles:
+        if modelo:
+            b = _drop_sentences(b, lambda s: bool(antirepeticion.slots_preguntados(s) & (llenos | recientes)))
+            b = _drop_sentences(b, lambda s: bool((antirepeticion.hechos_en(s) & dichos) - pedidos))
+            if not b.strip():
+                continue
+        if pide_link and link and (link in b or "[event_link]" in b):
+            out.append(b)
+            continue
+        if modelo:
+            rep = antirepeticion.es_repeticion(b, salientes)
+        else:
+            # готовые тексты: длинный — раз за диалог (точное совпадение), короткая реакция — не
+            # чаще раза в 3 исходящих
+            n = antirepeticion.normalizar(b)
+            rep = n in ultimos3 if antirepeticion.es_reaccion_corta(b) else n in todos
+            if rep and antirepeticion.es_reaccion_corta(b):
+                # благодарность готового шага — другой её вариант, не выброс (заход раз в 3 ответа)
+                alt = next((g for g in _variantes_gracias(lead, b)
+                            if antirepeticion.normalizar(g) not in ultimos3), None)
+                if alt:
+                    out.append(alt)
+                    continue
+        if rep:
+            repetidos.append(b)
+            continue
+        out.append(b)
+    return out, repetidos
+
+
+def _variantes_gracias(lead: dict, bubble: str) -> list[str]:
+    """Варианты её благодарности («¡Muchas gracias!», «¡Gracias, Имя!», «¡Qué bien, gracias!»)
+    с тем же хвостом-эмодзи, если пузырь — одна из них."""
+    name = lead.get("name") or ai._plausible_name(lead.get("whatsapp_name"))
+    base = [g.format(name=name or "") for g in cuestionario._GRACIAS if name or "{name}" not in g]
+    for g in base:
+        if bubble.startswith(g):
+            tail = bubble[len(g):]
+            return [x + tail for x in base if x != g]
+    return []
+
+
+# Ходы, которые собирает код (без модели), хотя в rag_meta нет «literal».
+_FUENTES_CODIGO = {"venta_por_compra", "venta_tras_foto", "venta_tras_datos", "cuestionario",
+                   "service_pitch", "servicio_sin_precio", "codigo_novia_rusa"}
+
+
+def _tope_burbujas(bubbles: list[str], tope: int = 3) -> list[str]:
+    if len(bubbles) <= tope:
+        return bubbles
+    return bubbles[:tope - 1] + ["\n".join(bubbles[tope - 1:])]
+
+
+async def guardia_repeticion(result: dict, mem: dict, lead: dict, user_text: str, otra_vez) -> dict:
+    """Общая защита от повторов (все ветки rag): повтор — одна повторная попытка с «не повторяй»,
+    потом повтор выбрасывается; ничего не осталось — короткую реакцию просто не шлём, содержательный
+    ответ — тишина и Аня («повтор уже сказанного»). Не больше 3 пузырей; имя лида — не чаще раза
+    в 4 ответа."""
+    if result.get("action") != "respond" or not result.get("messages"):
+        return result
+    meta_r = result.get("rag_meta") or {}
+    modelo = not meta_r.get("literal") and not (set(meta_r.get("fuentes") or []) & _FUENTES_CODIGO)
+    original = list(result["messages"])
+    msgs, rep = _filtrar(result["messages"], mem, lead, user_text, modelo)
+    guard_notas = []
+    if rep:
+        guard_notas.append(f"дубль-гард: повтор {rep}")
+    if len(msgs) + len(rep) < len(original) or any(m not in original for m in msgs):
+        guard_notas.append("дубль-гард: вырезан вопрос по слоту, повтор факта или заход")
+    if rep and modelo and not mem.get("no_repetir"):
+        guard_notas.append("дубль-гард: повторная попытка")
+        logger.info("rag: повтор уже сказанного %s — повторная попытка", rep)
+        nuevo = await otra_vez(rep)
+        if nuevo.get("action") != "respond" or not nuevo.get("messages"):
+            return nuevo
+        result = nuevo
+        msgs, rep2 = _filtrar(result["messages"], mem, lead, user_text, True)
+        rep = rep + rep2
+    if not msgs:
+        if rep and all(antirepeticion.es_reaccion_corta(r) for r in rep):
+            return {**result, "messages": [], "sin_envio": True}
+        if rep:
+            return _silent("повтор уже сказанного", kind=VERIFICACION,
+                           rag_meta=result.get("rag_meta") or {})
+        return {**result, "messages": [], "sin_envio": True}
+    if modelo:
+        nombre = lead.get("name") or ai._plausible_name(lead.get("whatsapp_name"))
+        if nombre and any(re.search(rf"\b{re.escape(nombre)}\b", t) for t in _turnos_bot(mem, 3)):
+            msgs = [quitar_nombre(b, nombre) for b in msgs]
+            msgs = [b for b in msgs if b.strip()]
+        if not msgs:
+            return {**result, "messages": [], "sin_envio": True}
+    if guard_notas:
+        meta = dict(result.get("rag_meta") or {})
+        meta["notas"] = list(meta.get("notas") or []) + guard_notas
+        result = {**result, "rag_meta": meta}
+    return {**result, "messages": _tope_burbujas(msgs)}
 
 
 def sin_tema_repetido(result: dict, mem: dict) -> dict:
@@ -3059,6 +3227,13 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     if card and name_rec:
         card["nombre"] = name_rec["contenido_es"]
     context = build_context(lead, mem, fichas, always, user_text, card)
+    if mem.get("repregunta"):
+        context["repregunta"] = (
+            "El cliente vuelve a preguntar algo que ya le respondiste. Contesta en UNA frase corta, "
+            "tipo «como te decía, …», sin repetir enlaces ni cifras.")
+    if mem.get("no_repetir"):
+        context["no_repetir"] = {"aviso": "Esto ya se lo dijiste. No lo repitas ni con otras palabras.",
+                                 "ya_dicho": mem["no_repetir"]}
     if agencia:
         context["rama"] = "agencia"
         context["invite_allowed"] = invite_ok
@@ -3213,6 +3388,12 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
                 hard = any(rx.search(yn) for rx in _HARD_FACT_RES)
                 if not (hard_fact_supported(yn, sources) if hard else sentence_supported(yn, sources)):
                     claims = list(claims) + [f"{yn} (вопрос да/нет: «{bubbles[0][:60]}»)"]
+            if agencia and claims:
+                # «Puedes ver nuestra cuenta: @matchmatchagency» — ник из ФАКТОВ подтверждает себя сам
+                fuentes_txt = " ".join(r.get("contenido_es") or "" for r in recs)
+                claims = [c for c in claims
+                          if not (_NICK_RE.search(c) and not re.search(r"\d", c)
+                                  and all(n in fuentes_txt for n in _NICK_RE.findall(c)))]
             if claims and promesa_de_anya(claims, mem.get("historial") or []):
                 return _silent(f"policy_anya_promise: лид спрашивает о том, что обещала Аня, в базе "
                                f"этого нет — реши сама ({claims})", kind=FUERA_DE_BASE, **extra)
@@ -3230,8 +3411,11 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
                 evasiva = ver.get("evasiva") or (
                     servicio.PRECIO.lower()[:30] in " ".join(bubbles).lower()
                     and not servicio.pregunta_precio(user_text, "servicio"))
-                if pregs and len(sin_dato) == len(pregs):
+                charla = not has_question(user_text) and len((user_text or "").split()) <= 4
+                if pregs and len(sin_dato) == len(pregs) and not charla:
                     return _silent("нет проверенных фактов", kind=FUERA_DE_BASE, **extra)
+                if charla:
+                    sin_dato = []                  # «hola», «ok», «😊», «no sé» — не вопросы
                 if evasiva:
                     fallo = ("ответ уклончивый — не отвечает на вопрос лида", None)
                 elif con_dato_sin_resp:

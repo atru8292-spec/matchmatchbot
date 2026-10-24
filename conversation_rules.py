@@ -51,7 +51,10 @@ SLANG_RE = re.compile(
 # Только белый список реакций: «¡Es en Polanco!» — информация, а не реакция (code-review).
 REACTION_START_RE = re.compile(
     r"^\s*(?:ja(?:ja)+\w*[\s,!.]*|¡?\s*(?:claro|qu[eé]\s+gusto|qu[eé]\s+bien|me\s+encanta|"
-    r"qu[eé]\s+alegr[ií]a|qu[eé]\s+emoci[oó]n|entiendo|te\s+entiendo|ok|bueno|wow|ay)\s*[,!.])\s*",
+    r"qu[eé]\s+alegr[ií]a|qu[eé]\s+emoci[oó]n|entiendo|te\s+entiendo|ok|bueno|wow|ay|"
+    # 2026-10-24: «Gracias», «Muchas gracias» — тоже заходы (не чаще раза в 3 ответа)
+    r"(?:muchas\s+)?gracias(?:\s+a\s+ti)?(?:,?\s+[A-ZÁÉÍÓÚ][a-záéíóúñ]+)?)"
+    r"\s*[,!.])\s*",
     re.IGNORECASE,
 )
 

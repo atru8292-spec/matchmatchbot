@@ -215,11 +215,23 @@ async def notify_escalation(lead: dict, reason: str, last_msg: str) -> None:
     await _send_business_alert(text, lead_action_kb(phone) if phone else None, phone=(lead or {}).get("phone"))
 
 
+_SILENT_SENT: dict[tuple[str, str], float] = {}
+SILENT_DEDUP_SEC = 600
+
+
 async def notify_bot_silent(lead: dict, last_msg: str, cause: str,
                             detail: str | None = None) -> None:
     """Бот промолчал (режим ответов по базе знаний): простым текстом, без технических слов.
-    cause — одна фраза причины, detail — что не прошло проверку (коротко)."""
+    cause — одна фраза причины, detail — что не прошло проверку (коротко). Тот же лид и та же
+    причина в течение 10 минут — второй алерт не шлём (раунд 2026-10-24)."""
+    import time
     phone = (lead or {}).get("phone", "")
+    key = (phone, cause)
+    now = time.monotonic()
+    if phone and now - _SILENT_SENT.get(key, -1e9) < SILENT_DEDUP_SEC:
+        logger.info("алерт «бот промолчал» по %s уже был за 10 минут (%s) — не дублирую", phone, cause)
+        return
+    _SILENT_SENT[key] = now
     number = phone.replace("wa_", "+", 1) if phone else ""
     lines = ["⚠️ Бот промолчал, ответь лиду сам",
              f"{_lead_name(lead)} {number}".strip(),

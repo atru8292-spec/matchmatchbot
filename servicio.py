@@ -48,8 +48,8 @@ COMO_FUNCIONA = [
     "Cuando hacemos una busqueda personalizada buscamos parejas basado en tus necesidades y "
     "deseos, tus valores y estilo de vida. Te presentamos mujeres que cumplen con todo esto y "
     "tu eliges con quien salir.",
-    "aqui puedes verlo en mas detalle:",
-    SITE,
+    # её два сообщения «aqui puedes verlo en mas detalle:» и ссылка — одним пузырём (не больше 3)
+    f"aqui puedes verlo en mas detalle:\n{SITE}",
 ]
 COMO_FUNCIONA_LLAMADA = "que te parece si agendamos una llamada y platicamos en mas detalle?"
 PRECIO = "es un servicio 100% personalizado, se depende de tus necesidades"

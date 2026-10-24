@@ -2703,7 +2703,8 @@ class TestHolaScenario1:
         p = Pipe(monkeypatch, history=hist, lead_extra={})
         r = await rag.generate_reply(p.lead, hist, "hola")
         assert p.model_calls() == []
-        assert r["messages"] == ["¡Hola! 🤍", "¿Cómo te llamas y estás soltero?"]
+        # 2026-10-24 (защита от повторов): «¡Hola! 🤍» только что был — не повторяем
+        assert r["messages"] == ["¿Cómo te llamas y estás soltero?"]
 
     async def test_after_whatsapp_auto_greeting(self, monkeypatch):
         hist = [msg("lead", "Hola", 2), AUTO_GREETING_MSG]

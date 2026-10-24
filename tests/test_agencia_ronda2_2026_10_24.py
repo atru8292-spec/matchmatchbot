@@ -105,9 +105,11 @@ async def test_three_model_answers_invite_only_first(monkeypatch):
             flags.append(user["invite_allowed"])
         return await orig(model_name, system, user, cost, **kw)
     monkeypatch.setattr(rag, "_chat", chat)
-    for q in ("¿y de dónde son las mujeres?", "¿y son serias?", "¿y qué edad tienen?"):
-        d.models[q] = model(["Son mujeres eslavas que buscan una relación seria.",
-                             "Si quieres lo platicamos en una llamada."], fuentes=["service_origin"])
+    respuestas = {"¿y de dónde son las mujeres?": "Son mujeres eslavas.",
+                  "¿y son serias?": "Todas buscan una relación seria.",
+                  "¿y qué edad tienen?": "Buscan pareja y familia."}
+    for q, a in respuestas.items():
+        d.models[q] = model([a, "Si quieres lo platicamos en una llamada."], fuentes=["service_origin"])
     outs = [await d.say(q) for q in ("¿y de dónde son las mujeres?", "¿y son serias?", "¿y qué edad tienen?")]
     assert flags == [True, False, False]
     assert any("llamada" in m for m in outs[0]["messages"])

@@ -715,6 +715,10 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
 
     action = result["action"]
     messages = result["messages"]
+    if result.get("sin_envio"):
+        # защита от повторов: короткую реакцию, которая повторила бы сказанное, просто не шлём
+        logger.info("ответ не отправлен: повтор короткой реакции [%s]", phone)
+        return
 
     if result.get("llamada_lista"):
         # Лид дал имя и почту для звонка (её «cual es tu nombre completo y tu email?»): время и
