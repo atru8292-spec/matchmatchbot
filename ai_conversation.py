@@ -151,6 +151,20 @@ AGENCY_FACT_IDS = frozenset({
 })
 
 
+_CHARLA_RE = re.compile(r"^\W*(?:hola+|holi|buenas|ok+|okay|va|vale|sale|gracias|muchas\s+gracias|mil\s+gracias|"
+                        r"jaja\w*|no\s+s[eé]|s[ií]|bueno|perfecto|claro|thanks?|thank\s+you|hi|hello|cool)\W*$",
+                        re.IGNORECASE)
+
+
+def es_charla(text: str | None) -> bool:
+    """Короткая реплика без вопроса: «hola», «ok», «gracias», «😊», «no sé»."""
+    t = re.sub(r"\[[^\]]*\]", " ", text or "").strip()
+    if not t or "?" in t:
+        return not t
+    sin_emoji = re.sub("[\U0001F300-\U0001FAFF☀-➿\uFE0F]", "", t).strip()
+    return not sin_emoji or bool(_CHARLA_RE.match(sin_emoji))
+
+
 def quitar_nombre(text: str, nombre: str) -> str:
     """«Gracias a ti, Luis 😊» → «Gracias a ti 😊»; «Hola Luis!» → «Hola!»; «Luis, te cuento…» → «Te cuento…»."""
     n = re.escape(nombre)
@@ -2823,6 +2837,10 @@ async def _generate(lead: dict, user_text: str, prompt: str, cost: Cost) -> dict
         mem["no_repetir"] = no_repetir
         return sin_tema_repetido(await _generate_core(lead, user_text, prompt, cost, mem), mem)
     result = sin_tema_repetido(await _generate_core(lead, user_text, prompt, cost, mem), mem)
+    if result.get("action") == "silent" and es_charla(user_text) \
+            and result.get("silent_kind") == VERIFICACION:
+        # на «ok», «gracias», «😊» проверки ничего не оставили — просто не отвечаем, без алерта
+        return {**_result([]), "sin_envio": True, "rag_meta": result.get("rag_meta") or {}}
     return await guardia_repeticion(result, mem, lead, user_text, otra_vez)
 
 
@@ -3403,7 +3421,10 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
                     notes.append(f"убрала утверждения без источника, остальное отправлено: {claims}")
                     bubbles, claims = kept, []
             if not claims and agencia:
-                # полнота и уклончивость (раунд 2026-10-24)
+                # полнота и уклончивость (раунд 2026-10-24). Короткая реплика лида («hola», «ok»,
+                # «😊», «no sé») и повторный вопрос («как я говорила») — не проверяем (живой прогон)
+                if es_charla(user_text) or mem.get("repregunta"):
+                    break
                 pregs = ver.get("preguntas") or []
                 sin_dato = [str(p.get("texto") or "") for p in pregs if not p.get("hay_dato")]
                 con_dato_sin_resp = [str(p.get("texto") or "") for p in pregs
@@ -3411,11 +3432,8 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
                 evasiva = ver.get("evasiva") or (
                     servicio.PRECIO.lower()[:30] in " ".join(bubbles).lower()
                     and not servicio.pregunta_precio(user_text, "servicio"))
-                charla = not has_question(user_text) and len((user_text or "").split()) <= 4
-                if pregs and len(sin_dato) == len(pregs) and not charla:
+                if pregs and len(sin_dato) == len(pregs):
                     return _silent("нет проверенных фактов", kind=FUERA_DE_BASE, **extra)
-                if charla:
-                    sin_dato = []                  # «hola», «ok», «😊», «no sé» — не вопросы
                 if evasiva:
                     fallo = ("ответ уклончивый — не отвечает на вопрос лида", None)
                 elif con_dato_sin_resp:

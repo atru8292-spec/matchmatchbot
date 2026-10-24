@@ -208,3 +208,48 @@ async def test_event_branch_repeat_guard(monkeypatch):
     d.models["¿y dónde queda?"] = model(["Es en Roma Norte, CDMX."])
     r = await d.say("¿y dónde queda?")
     assert "Es en Roma Norte, CDMX." not in (r.get("messages") or [])
+
+
+# ── живой прогон 2026-10-24: «hola»/«ok» и повторный вопрос не уходят в тишину ──
+def _verifier(monkeypatch, preguntas, evasiva):
+    orig = rag._chat
+
+    async def chat(m, system, user, cost, **kw):
+        if m == rag.CHECK_MODEL:
+            return {"afirmaciones": [], "preguntas": preguntas, "evasiva": evasiva}
+        return await orig(m, system, user, cost, **kw)
+    monkeypatch.setattr(rag, "_chat", chat)
+
+
+@pytest.mark.parametrize("text", ["hola", "ok", "😊", "gracias", "no sé"])
+@pytest.mark.asyncio
+async def test_small_talk_not_evasive(monkeypatch, text):
+    d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 1)
+    _verifier(monkeypatch, [{"texto": text, "hay_dato": False, "respondida": False}], True)
+    d.models[text] = model(["Aquí estoy 😊"])
+    r = await d.say(text)
+    assert r["action"] == "respond" and r["messages"] == ["Aquí estoy 😊"]
+
+
+@pytest.mark.asyncio
+async def test_repregunta_short_answer_not_incomplete(monkeypatch):
+    d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 1)
+    d.models["¿es real?"] = model(["Esta es la cuenta de la agencia: @matchmatchagency."], fuentes=["agency_instagram"])
+    await d.say("¿es real?")
+    _verifier(monkeypatch, [{"texto": "¿sí es real?", "hay_dato": True, "respondida": False}], True)
+    d.models["¿sí es real?"] = model(["Sí, como te decía, somos una agencia real."])
+    r = await d.say("¿sí es real?")
+    assert r["action"] == "respond"
+
+
+@pytest.mark.asyncio
+async def test_ok_empty_after_checks_not_sent(monkeypatch):
+    d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 1)
+    d.models["ok"] = model(["Gracias."])
+    r = await d.say("ok")
+    assert r["action"] == "respond" and r.get("sin_envio") and r["messages"] == []
+
+
+def test_es_charla():
+    assert rag.es_charla("hola") and rag.es_charla("😊") and rag.es_charla("ok") and rag.es_charla("no sé")
+    assert not rag.es_charla("¿es real?") and not rag.es_charla("busco pareja seria")
