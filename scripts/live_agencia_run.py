@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import sys
 
@@ -28,12 +29,13 @@ import ai_conversation as rag  # noqa: E402
 import escalation  # noqa: E402
 import filters  # noqa: E402
 import knowledge  # noqa: E402
+import main as bot_main  # noqa: E402
 import sender  # noqa: E402
 import servicio  # noqa: E402
 from config import settings  # noqa: E402
 from tests.test_rag_e2e import Dialog  # noqa: E402
 
-MAX_CALLS, MAX_USD = 40, 0.50
+MAX_CALLS, MAX_USD = int(os.environ.get("LIVE_MAX_CALLS", 25)), float(os.environ.get("LIVE_MAX_USD", 0.30))
 PRICE = {"gpt-4.1": (2.0, 8.0), "gpt-4.1-mini": (0.4, 1.6), "gpt-4o": (2.5, 10.0), "gpt-4o-mini": (0.15, 0.6)}
 STATE = {"calls": 0, "usd": 0.0, "tok_in": 0, "tok_out": 0, "stopped": None, "db_calls": 0,
          "embed_calls": 0, "embed_usd": 0.0}
@@ -97,11 +99,18 @@ def new_dialog(lead=None):
         return len(msgs)
 
     async def fake_tg(token, chat, text, kb=None):
-        print(f"    [Telegram не отправлено] {text[:160]!r}", file=sys.stderr)
+        print(f"    [Telegram не отправлено] {text[:300]!r}", file=sys.stderr)
+        STATE.setdefault("alerts", []).append(text)
+    mp.setattr(escalation, "alert_recipients", lambda phone=None: ["(чат Ани, не отправлено)"])
 
     def no_db():
         STATE["db_calls"] += 1
         raise RuntimeError("прогон: БД запрещена")
+    async def fake_manual(phone):
+        print(f"    [ручной режим, в БД не записано] {phone}", file=sys.stderr)
+        d.lead["mode"] = "manual"
+        return True
+    mp.setattr("db.set_manual", fake_manual)
     mp.setattr(sender, "send", fake_send)
     mp.setattr(escalation, "_send_telegram", fake_tg)
     mp.setattr("db._get_pool", no_db)
@@ -117,6 +126,15 @@ async def say(d, text, photo=False, dialog=""):
         return None
     calls0 = STATE["calls"]
     STATE["last_invite"] = None
+    if text and not photo:
+        # как main: детерминированные фильтры до модели (английский — тишина, ручной режим, алерт)
+        dec = filters.decide(d.lead, False, text, d.lead["phone"])
+        if dec.action == "silent_language":
+            d._add("lead", text)
+            await bot_main._hand_off_english(d.lead["phone"], d.lead, text)
+            ROWS.append({"d": dialog, "lead": text, "who": "тишина (код, фильтр языка)", "msgs": [],
+                         "silent_reason": dec.reason, "model_calls": 0, "mode": d.lead.get("mode")})
+            return None
     r = await d.say(text, photo=photo)
     used = STATE["calls"] - calls0
     meta = r.get("rag_meta") or {}
@@ -127,6 +145,7 @@ async def say(d, text, photo=False, dialog=""):
         who = "тишина (модель)" if used else "тишина (код)"
     else:
         who = "модель" if used else "код"
+    print(f"    [ход] {dialog} | {text!r} | {who} | {msgs}", file=sys.stderr)
     ROWS.append({
         "d": dialog, "lead": text or "[фото одобрено]", "who": who, "msgs": msgs,
         "silent_reason": r.get("silent_reason"), "notas": meta.get("notas"), "fuentes": meta.get("fuentes"),
@@ -146,38 +165,32 @@ async def main() -> int:
         print("нет OPENAI_API_KEY в окружении", file=sys.stderr)
         return 2
     prep = [("Hola, busco conocer una mujer eslava para algo serio", 0), ("Luis, 35, abogado, soltero", 0), ("", 1)]
-    # «умный бот» (2026-10-24): короткие реплики, повторы, общие вопросы
-    mp, d = new_dialog()
-    for t, ph in prep + [("hola", 0), ("hola", 0), ("hola", 0), ("gracias", 0), ("ok", 0), ("ok", 0), ("😊", 0),
-                         ("no sé", 0), ("¿es real? ¿no es estafa?", 0), ("¿es real? ¿no es estafa?", 0),
-                         ("¿cómo funciona?", 0), ("¿cómo funciona?", 0), ("¿cuánto cuesta?", 0),
-                         ("¿cuánto cuesta?", 0)]:
-        await say(d, t, bool(ph), "1")
-    mp.undo()
-    mp, d = new_dialog()
-    for t, ph in prep:
-        await say(d, t, bool(ph), "2·подготовка")
-    for t in ["¿tienen mujeres colombianas?", "¿son mexicanas?", "¿cuánto dura la llamada?",
-              "ya te dije que tengo 35 años",
-              "¿cómo eligen? ¿dónde viven? ¿hablan español? ¿cuánto tiempo toma?"]:
-        await say(d, t, False, "2")
-    mp.undo()
-    mp, d = new_dialog()
-    for t in ["Hi, I'm looking for a serious relationship with a Slavic woman", "How does it work?",
-              "How much does it cost?", "Are you a bot?"]:
-        await say(d, t, False, "3·EN")
-    mp.undo()
-    mp, d = new_dialog()
-    await say(d, "Hi! I saw novia rusa on Instagram", False, "4·EN")
-    mp.undo()
-    # ветка ивента: что говорит про Instagram (agency_instagram теперь @matchmatchagency)
-    mp, d = new_dialog(lead={"interest": "event", "name": "Luis", "is_single": True})
-    d._add("lead", "hola, vi el evento")
-    d._add("anna", "Hola, soy Anna, fundadora de Match Match Agency 🤍")
-    await say(d, "¿tienen Instagram?", False, "5·ивент")
-    mp.undo()
+    # раунд «только испанский» (2026-10-24)
+    solo = os.environ.get("LIVE_ONLY")          # «3,4,5» — только эти диалоги
+    if not solo:
+        await dialogos_1_2(prep)
+    for i, t in enumerate(["Hi, I'm looking for a serious relationship with a Slavic woman",
+                           "Hi! I saw novia rusa on Instagram", "Hola, soy John"], 3):
+        if solo and str(i) not in solo.split(","):
+            continue
+        mp, d = new_dialog(lead={"phone": f"wa_52155000000{i:02d}", "whatsapp_name": "John"})
+        await say(d, t, False, str(i))
+        mp.undo()
     print(json.dumps({"rows": ROWS, "state": STATE}, ensure_ascii=False, indent=1, default=str))
     return 0
+
+
+async def dialogos_1_2(prep):
+    # по важности: при остановке по лимиту не прогоняются последние
+    for nombre, turnos in (("1·es real", [("¿es real? ¿no es estafa?", 0), ("¿es real? ¿no es estafa?", 0)]),
+                           ("2·4 вопроса", [("¿cómo eligen? ¿dónde viven? ¿hablan español? ¿cuánto tiempo toma?", 0)]),
+                           ("1·hola/ok", [("hola", 0), ("hola", 0), ("hola", 0), ("ok", 0), ("ok", 0)])):
+        mp, d = new_dialog()
+        for t, ph in prep:
+            await say(d, t, bool(ph), nombre + "·подготовка")
+        for t, ph in turnos:
+            await say(d, t, bool(ph), nombre)
+        mp.undo()
 
 
 if __name__ == "__main__":
