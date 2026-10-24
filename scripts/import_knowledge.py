@@ -91,8 +91,16 @@ async def main() -> int:
     ap.add_argument("--write", action="store_true", help="записать, ручные правки целы")
     ap.add_argument("--force", action="store_true", help="записать поверх ручных правок")
     ap.add_argument("--no-embeddings", action="store_true", help="без OpenAI: векторы не считать")
+    ap.add_argument("--ids", default="", help="только эти записи (через запятую), остальные не трогаю")
     args = ap.parse_args()
     recs = knowledge.load_seed()
+    if args.ids:
+        want = {x.strip() for x in args.ids.split(",") if x.strip()}
+        missing = want - {r["id"] for r in recs}
+        if missing:
+            print(f"Нет в seed: {sorted(missing)}")
+            return 1
+        recs = [r for r in recs if r["id"] in want]
     await db.init_pool()
     try:
         pool = db._get_pool()
@@ -101,7 +109,7 @@ async def main() -> int:
         manual = sorted(r["id"] for r in rows if r["updated_by"])
         new = [r["id"] for r in recs if r["id"] not in existing]
         upd = [r["id"] for r in recs if r["id"] in existing]
-        extra = sorted(existing - {r["id"] for r in recs})
+        extra = [] if args.ids else sorted(existing - {r["id"] for r in recs})
         print(f"Вставить: {len(new)}, обновить: {len(upd)}, в таблице есть, в seed нет "
               f"(не трогаю): {extra or 'нет'}")
         print(f"Правлены вручную ({', '.join(PROTECTED)} "
