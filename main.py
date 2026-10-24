@@ -26,6 +26,7 @@ import funnel
 import manager_bot
 import mini_api
 import pago_recibo
+import reply_mode
 import scheduler
 import sender
 import vision
@@ -247,9 +248,14 @@ async def _process_burst_impl(phone: str) -> None:
     except Exception:
         bot_paused = False
 
+    # новый режим ответов отвечает по-английски — английский лид не молчит (раунд 2026-10-24)
+    try:
+        english_ok = (await reply_mode.resolve(phone)) == reply_mode.RAG
+    except Exception:
+        english_ok = False
     decision = filters.decide(lead, whitelisted, combined, phone,
                               bypass_phones, whitelist_no_alert=wl_no_alert,
-                              bot_paused=bot_paused)
+                              bot_paused=bot_paused, english_ok=english_ok)
 
     # 0) Оплата (решение Арины 2026-10-24): «ya pagué» вместе с фото/документом — один ответ и
     #    один алерт; чек (фото/документ без текста, «te mando el comprobante») после ссылки на
@@ -301,7 +307,8 @@ async def _process_burst_impl(phone: str) -> None:
         # — до Vision и AI, в обоих режимах (ревью 2026-10-22).
         if accompanying_text:
             cap = filters.decide(lead, whitelisted, accompanying_text, phone, bypass_phones,
-                                 whitelist_no_alert=wl_no_alert, bot_paused=bot_paused)
+                                 whitelist_no_alert=wl_no_alert, bot_paused=bot_paused,
+                                 english_ok=english_ok)
             if cap.action != "needs_ai":
                 logger.info("подпись к фото [%s]: %s — фото не обрабатываю", phone, cap.action)
                 await _apply_decision(phone, cap, lead, accompanying_text)
@@ -786,6 +793,12 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
 
     sent = await sender.send(phone, messages,  # messages лиду
                              allow_repeat_links=sender._is_link_request(combined))
+    if result.get("sin_respuesta") and sent:
+        # ветка агентства: ответила на часть вопросов, на остальные фактов нет (раунд 2026-10-24)
+        try:
+            await escalation.notify_partial_answer(lead, combined, result["sin_respuesta"])
+        except Exception:
+            logger.exception("алерт «ответил не на всё» не ушёл [%s]", phone)
     if result.get("pasar_a_manual"):
         # «Suerte! 😍» лиду, который уже с кем-то встречается, — дальше бот молчит (2026-10-24).
         try:

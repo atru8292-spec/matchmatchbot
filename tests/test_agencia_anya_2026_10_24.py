@@ -554,9 +554,9 @@ async def test_es_real_without_facts_silent(monkeypatch):
 @pytest.mark.asyncio
 async def test_es_real_with_instagram_fact(monkeypatch):
     d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 1)
-    d.models["¿es real?"] = model(["Puedes conocerme en Instagram: @rusaencdmx."], fuentes=["agency_instagram"])
+    d.models["¿es real?"] = model(["Esta es la cuenta de la agencia: @matchmatchagency."], fuentes=["agency_instagram"])
     r = await d.say("¿es real?")
-    assert r["action"] == "respond" and "@rusaencdmx" in r["messages"][0]
+    assert r["action"] == "respond" and "@matchmatchagency" in r["messages"][0]
 
 
 @pytest.mark.parametrize("text", ["¿me mandas el contrato?", "¿aceptan transferencia?", "¿qué paquetes hay?"])

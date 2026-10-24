@@ -22,6 +22,7 @@ from zoneinfo import ZoneInfo
 import conversation_rules
 import cuestionario
 import db
+import servicio
 import sender
 
 logger = logging.getLogger(__name__)
@@ -298,6 +299,9 @@ def ya_hecho(prior: list[dict], lead: dict, settings: dict,
         # Анкета одним сообщением (cuestionario, 2026-10-23): ход, когда задали; путь (ивент
         # или услуга); ход, когда спросили недостающее.
         "cuestionario": None, "cuestionario_ruta": None, "faltante": None,
+        # Ход последнего приглашения на звонок (готовые фразы Ани и своими словами модели) —
+        # счётчик invite_allowed: не чаще раза за 3 ответа бота (раунд 2026-10-24).
+        "invitacion_turno": None,
     }
     link = (settings.get("event_link") or "").strip()
     price = settings.get("event_price_nonmember") or ""
@@ -358,6 +362,8 @@ def ya_hecho(prior: list[dict], lead: dict, settings: dict,
             out["precio_servicio_dado"] = when
         if PITCH_MARK in text:
             out["pitch_servicio_dado"] = when
+        if who == "anna_bot" and servicio.es_invitacion(text):
+            out["invitacion_turno"] = out["turnos_bot"]
         if cuestionario.es_compuesta(text):
             out["cuestionario"] = out["turnos_bot"]
             out["cuestionario_ruta"] = None   # текст одинаковый; путь — по интересу лида
@@ -459,10 +465,13 @@ def ultima_respuesta(prior: list[dict]) -> str | None:
 # ───────────────────────── слоты ─────────────────────────
 
 # Без «noche»/«fiesta»: «buenas noches» — обычное приветствие (code-review 2026-10-21).
-_EVENT_WORD_RE = re.compile(r"evento|boleto|halloween|slavic", re.IGNORECASE)
+# Слова про событие и кодовое слово «novia rusa» (раунд 2026-10-24: «Slavic» сам по себе — не ивент).
+_EVENT_WORD_RE = re.compile(servicio.EVENTO_RE.pattern + "|" + servicio.CODIGO_RE.pattern, re.IGNORECASE)
 
 
 def ruta(lead: dict, user_text: str) -> str:
+    if servicio.es_codigo(user_text):
+        return "evento"            # кодовое слово «novia rusa» — ивент при любом интересе
     interest = lead.get("interest")
     if interest == "event":
         return "evento"

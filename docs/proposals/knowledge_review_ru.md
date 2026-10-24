@@ -1,6 +1,6 @@
 # База знаний режима rag: ревью
 
-Источник: `knowledge/seed.json`, версия 2026-10-22b. Записей: 106, ждут Аню: 9.
+Источник: `knowledge/seed.json`, версия 2026-10-22b. Записей: 110, ждут Аню: 9.
 Документ собран скриптом `scripts/knowledge_review.py`, руками не править.
 
 - Записи с `confirmado=false` в ответы не подаются, пока Аня не подтвердит.
@@ -526,17 +526,18 @@
 - **Флаги:** действие: ответить
 - **Источник:** промпт, №7, №10, №17, №27
 
-### `agency_instagram` · Instagram · ✅ подтверждено
+### `agency_instagram` · Instagram de la agencia · ✅ подтверждено
 
 **Текст (es):**
 
-> Puedes conocerme en Instagram: @rusaencdmx.
+> Esta es la cuenta de la agencia: @matchmatchagency.
 
-**Перевод:** Можно познакомиться со мной в Instagram: @rusaencdmx.
+**Перевод:** Аккаунт агентства: @matchmatchagency.
 
-- **Когда:** ¿tienes redes?, ¿cómo sé que eres real?, ¿tienes Instagram?
+- **Когда:** ¿es real?, ¿no es estafa?, ¿tienen redes?, ¿tienen Instagram?, ¿cómo sé que son reales?
+- **Как отвечать (для модели):** Ante dudas o desconfianza, da la cuenta de la agencia. Tal cual el nick.
 - **Флаги:** действие: ответить
-- **Источник:** промпт, №40
+- **Источник:** сайт агентства matchmatchagency.com/es (ссылка на Instagram), проверено 2026-10-24
 
 ### `agency_site` · Sitio web de la agencia · ✅ подтверждено
 
@@ -550,6 +551,58 @@
 - **Как отвечать (для модели):** Su frase tal cual, con el enlace.
 - **Флаги:** действие: ответить
 - **Источник:** переписка Ани 2026-10-20 (дословно); решение Арины 2026-10-24
+
+### `anya_instagram` · Instagram personal de Anna · ✅ подтверждено
+
+**Текст (es):**
+
+> Mi cuenta personal, donde subo contenido sobre la cultura eslava, es @rusaencdmx.
+
+**Перевод:** Личный блог Ани: @rusaencdmx.
+
+- **Когда:** ¿quién eres?, ¿dónde veo lo que publican?, ¿tienes Instagram personal?
+- **Как отвечать (для модели):** Solo si el lead pregunta quién eres o dónde ver lo que publican; ante dudas sobre la agencia da la cuenta de la agencia.
+- **Флаги:** действие: ответить
+- **Источник:** со слов Арины, 24 октября: личный блог Ани с рилсами про славянскую культуру
+
+### `agency_about` · Sobre la agencia · ✅ подтверждено
+
+**Текст (es):**
+
+> Somos una agencia boutique de matchmaking. Con nuestra ayuda ya se han formado alrededor de 180 parejas, y en nuestra base hay alrededor de 6,000 mujeres eslavas. Con gusto te ayudamos a buscar una relación seria con una mujer eslava.
+
+**Перевод:** Бутик-агентство; около 180 пар; в базе около 6000 славянок.
+
+- **Когда:** ¿qué es una agencia boutique?, ¿cuántas parejas han formado?, ¿tienen casos de éxito?, ¿cuántas mujeres tienen?, ¿es real?, resultados
+- **Как отвечать (для модели):** Para preguntas sobre la agencia, confianza, resultados y tamaño de la base. Casos de éxito: responde con las 180 parejas; no prometas ejemplos, perfiles ni testimonios.
+- **Флаги:** действие: ответить
+- **Источник:** Аня, 23 октября: в базе около 6000 славянок. Около 180 пар: со слов Арины, 24 октября, цифру уточнить у Ани
+
+### `agency_call_duration` · Duración de la llamada · ✅ подтверждено
+
+**Текст (es):**
+
+> Participa en una llamada gratuita de 30 minutos para compartir tus objetivos y preferencias en una relación.
+
+**Перевод:** Бесплатный звонок 30 минут: цели и предпочтения в отношениях.
+
+- **Когда:** ¿cuánto dura la llamada?, ¿la llamada cuesta?, ¿de qué es la llamada?
+- **Как отвечать (для модели):** Tal cual. En inglés (sitio): «Join a free 30-minute call to discuss your relationship goals and preferences.» No agregues otros detalles de la llamada.
+- **Флаги:** действие: ответить
+- **Источник:** сайт агентства matchmatchagency.com/es, 2026-10-24
+
+### `agency_languages` · Idiomas de las mujeres · ✅ подтверждено
+
+**Текст (es):**
+
+> La mayoría de las mujeres habla inglés y algunas hablan español, así que buscamos según lo que tú necesitas.
+
+**Перевод:** Большинство говорит по-английски, некоторые по-испански; подбираем под запрос.
+
+- **Когда:** ¿hablan español?, ¿hablan inglés?, ¿qué idioma hablan?
+- **Как отвечать (для модели):** Tal cual. No prometas encontrar a cualquier mujer que pida.
+- **Флаги:** действие: ответить
+- **Источник:** со слов Арины, 24 октября
 
 ### `service_women_3000` · Mujeres registradas · ✅ подтверждено
 

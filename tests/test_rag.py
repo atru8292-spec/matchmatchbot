@@ -522,7 +522,8 @@ class TestPipeline:
         p.chat_replies = [reply(["Te entiendo. Volviendo al evento, ¿te gustaría saber qué incluye?"],
                                 en_tema=False)]
         r = await rag.generate_reply(p.lead, [], "¿viste el partido?")
-        assert r["action"] == "respond" and r["rag_estado"] == {"fuera_de_tema_seguidos": 1, "regresos": 1}
+        assert r["action"] == "respond" and r["rag_estado"] == {"fuera_de_tema_seguidos": 1, "regresos": 1,
+                                                                "idioma": "es"}
 
     async def test_on_topic_resets_counter(self, monkeypatch):
         p = Pipe(monkeypatch, lead_extra={"rag_estado": {"fuera_de_tema_seguidos": 2, "regresos": 2}})
@@ -943,7 +944,8 @@ class TestVerifierFromSmoke:
     """Сверка утверждений (решения владелицы 2026-10-22): источник — только подтверждённая
     база и карточка ивента; числа точно; отрицание должно совпадать; слову модели не верим."""
 
-    RECS = knowledge.usable(SEED, SETTINGS, "2026-10-21")
+    # ветка ивента: записи только для агентства в источники не попадают (раунд 2026-10-24)
+    RECS = [r for r in knowledge.usable(SEED, SETTINGS, "2026-10-21") if r["id"] not in rag.AGENCY_ONLY_IDS]
 
     async def _run(self, monkeypatch, items, bubbles=("x",)):
         async def chat(model, system, user, cost, **kw):
@@ -1231,7 +1233,8 @@ async def test_every_silent_has_reason(monkeypatch, case):
 class TestVerifierReview2:
     """Находки независимого ревью 2026-10-22: сверка по предложениям, fail-open сверщика."""
 
-    RECS = knowledge.usable(SEED, SETTINGS, "2026-10-21")
+    # ветка ивента: записи только для агентства в источники не попадают (раунд 2026-10-24)
+    RECS = [r for r in knowledge.usable(SEED, SETTINGS, "2026-10-21") if r["id"] not in rag.AGENCY_ONLY_IDS]
 
     async def _run(self, monkeypatch, items, bubbles, recs=None):
         async def chat(model, system, user, cost, **kw):
@@ -1376,7 +1379,8 @@ class TestKnowledgeFallbackReview2:
 class TestReReview:
     """Повторное ревью 2026-10-22: ложные молчания сверки и мелочи тона."""
 
-    RECS = knowledge.usable(SEED, SETTINGS, "2026-10-21")
+    # ветка ивента: записи только для агентства в источники не попадают (раунд 2026-10-24)
+    RECS = [r for r in knowledge.usable(SEED, SETTINGS, "2026-10-21") if r["id"] not in rag.AGENCY_ONLY_IDS]
     SRC = rag.fact_sources(RECS, memory.evento_actual(SETTINGS), SETTINGS)
 
     @pytest.mark.parametrize("claim", [
@@ -1433,7 +1437,8 @@ class TestReReview:
 class TestLiveRun2Fixes:
     """Точные тексты из живого прогона 2026-10-22: ложные молчания и промахи тона."""
 
-    RECS = knowledge.usable(SEED, SETTINGS, "2026-10-21")
+    # ветка ивента: записи только для агентства в источники не попадают (раунд 2026-10-24)
+    RECS = [r for r in knowledge.usable(SEED, SETTINGS, "2026-10-21") if r["id"] not in rag.AGENCY_ONLY_IDS]
 
     async def _verify(self, monkeypatch, texto, quote=None, name="Carlos"):
         async def chat(model, system, user, cost, **kw):
@@ -1926,7 +1931,8 @@ def test_photo_summary_without_includes_record():
 
 @pytest.mark.asyncio
 class TestVerifierSmallTalkRun5:
-    RECS = knowledge.usable(SEED, SETTINGS, "2026-10-21")
+    # ветка ивента: записи только для агентства в источники не попадают (раунд 2026-10-24)
+    RECS = [r for r in knowledge.usable(SEED, SETTINGS, "2026-10-21") if r["id"] not in rag.AGENCY_ONLY_IDS]
 
     async def _verify(self, monkeypatch, texto):
         async def chat(model, system, user, cost, **kw):

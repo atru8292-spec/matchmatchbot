@@ -316,6 +316,20 @@ async def notify_payment(lead: dict, posible: bool = False, detalle: str | None 
                                phone=(lead or {}).get("phone"), also_dev=True)
 
 
+async def notify_partial_answer(lead: dict, last_msg: str, preguntas: list[str]) -> None:
+    """Бот ответил лиду не на все вопросы (на часть фактов нет) — Ане список неотвеченных."""
+    phone = (lead or {}).get("phone", "")
+    lista = "\n".join(f"• {q}" for q in preguntas if q)
+    text = (
+        "⚠️ Бот ответил не на всё\n"
+        f"{_lead_name(lead)}\n"
+        f"Сообщение: «{(last_msg or '')[:200]}»\n"
+        f"Без ответа (нет проверенных фактов):\n{lista}\n"
+        f"👉 {_wa_link(phone)}"
+    )
+    await _send_business_alert(text, lead_action_kb(phone) if phone else None, phone=phone)
+
+
 async def notify_call_ready(lead: dict, last_msg: str, nombre: str | None = None,
                             email: str | None = None) -> None:
     """Лид согласился на звонок и дал имя и почту — время и приглашение делает Аня

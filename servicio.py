@@ -86,15 +86,18 @@ INVITACIONES = (INVITACION, INVITACION_CORTA, COMO_FUNCIONA_LLAMADA, CATALOGO_LL
 
 # ── сумма или валюта в ответе (услуга: не звучит никогда) ──
 MONEY_RE = re.compile(
-    r"\$\s*\d|\d[\d.,]*\s*(?:usd|mxn|d[oó]lares|pesos|dlls?|euros?)\b|"
-    r"\b(?:usd|mxn|d[oó]lares|dlls)\b|\b\d+\s*(?:mil|k)\b(?!\s+(?:mujeres|personas|solteras|parejas))",
+    r"\$\s*\d|\d[\d.,]*\s*(?:usd|mxn|d[oó]lares|dollars?|pesos|dlls?|euros?)\b|"
+    r"\b(?:usd|mxn|d[oó]lares|dollars?|dlls)\b|\$|"
+    r"\b\d+\s*(?:mil|k|thousand)\b(?!\s+(?:mujeres|personas|solteras|parejas|women|couples))|"
+    r"\bthousands?\s+of\s+dollars",
     re.IGNORECASE)
 
 # ── вопросы лида ──
 _PRICE_Q_RE = re.compile(
     r"cu[aá]nto\s+(?:me\s+)?(?:cuesta|cuestan|sale|es|vale|cobran|cobras|ser[ií]a|se\s+paga|se\s+cobra|"
     r"hay\s+que\s+pagar|tengo\s+que\s+pagar|le\s+tengo\s+que\s+pagar)|"
-    r"\bprecios?\b|\bcostos?\b|\btarifas?\b|\binversi[oó]n\b|qu[eé]\s+(?:precio|costo)|how\s+much",
+    r"\bprecios?\b|\bcostos?\b|\btarifas?\b|\binversi[oó]n\b|qu[eé]\s+(?:precio|costo)|how\s+much|"
+    r"\bprice\b|\bcost\b|\bfee\b",
     re.IGNORECASE)
 _SERVICE_WORD_RE = re.compile(
     r"\bservicio|\bagencia|matchmak|\bpaquete|membres[ií]a|\bcontrato|personalizad|"
@@ -213,8 +216,8 @@ def ya_sale_con_alguien(text: str) -> bool:
 
 
 def solo_anya(text: str) -> bool:
-    """Контракт, документы, оплата, пакеты, суммы — ведёт только Аня."""
-    return bool(_SOLO_ANYA_RE.search(text or ""))
+    """Контракт, документы, оплата, пакеты, суммы — ведёт только Аня (и по-английски)."""
+    return bool(_SOLO_ANYA_RE.search(text or "") or SOLO_ANYA_EN_RE.search(text or ""))
 
 
 def fuera_o_miercoles(text: str) -> str | None:
@@ -262,7 +265,8 @@ def pregunta_para_que_llamada(text: str, invitacion_reciente: bool = False) -> b
 
 
 def es_invitacion(text: str) -> bool:
-    return any(inv in (text or "") for inv in INVITACIONES)
+    """Приглашение на звонок: готовые фразы Ани или своими словами модели (раунд 2026-10-24)."""
+    return es_invitacion_libre(text)
 
 
 def rechaza_llamada(text: str) -> bool:
@@ -329,3 +333,84 @@ def nombre_y_email(text: str) -> tuple[str | None, str | None]:
     rest = re.sub(r"[\s,;:./-]+", " ", rest).strip()
     nombre = rest if rest and len(rest.split()) <= 6 else None
     return nombre, email
+
+
+# ───────────────────────── раунд 2026-10-24 (живой прогон) ─────────────────────────
+
+# Кодовое слово из рекламы Ани: «novia rusa» в любом написании — интерес к ИВЕНТУ, приоритет над
+# всеми признаками услуги (решение Арины 2026-10-24).
+CODIGO_RE = re.compile(r"#?\bn[o0][vb]i[ae]?a?[\s\-_.]*r[uúo][sz]+i?a\b", re.IGNORECASE)
+# Ивент — только слова про событие (не «eslava/Slavic» сами по себе).
+EVENTO_RE = re.compile(
+    r"\bevento|\bevent\b|\bevents\b|\bparty\b|\bfiesta|\btickets?\b|\bboletos?\b|halloween|"
+    r"18\s+de\s+noviembre|november\s+18|slavic[\s\-]*latino|connect\s+night", re.IGNORECASE)
+# Услуга: серьёзные отношения, жена, девушка, агентство (по-испански и по-английски).
+SERVICIO_RE = re.compile(
+    r"looking\s+for\s+(?:a\s+)?(?:serious\s+relationship|wife|girlfriend|partner|a\s+woman)|"
+    r"serious\s+relationship|matchmak|\bagency\b|\bagencia\b|servicio|"
+    r"busco\s+(?:a\s+)?(?:una\s+)?(?:pareja|esposa|novia|mujer)|mujer\s+para\s+algo\s+serio|"
+    r"algo\s+serio|relaci[oó]n\s+seria|conocer\s+(?:a\s+)?(?:una\s+)?mujer|"
+    r"\beslav[ao]s?\b|\bslavic\b|\brus[ao]s?\b|ucranian|bielorrus|ukrainian|russian\b", re.IGNORECASE)
+
+
+def es_codigo(text: str | None) -> bool:
+    return bool(CODIGO_RE.search(text or ""))
+
+
+def interes(text: str | None) -> str:
+    """Интерес по сообщению: кодовое слово → event; слова про событие → event; услуга → agency."""
+    text = text or ""
+    if es_codigo(text) or EVENTO_RE.search(text):
+        return "event"
+    if SERVICIO_RE.search(text):
+        return "agency"
+    return "sin_definir"
+
+
+# Приглашение на звонок своими словами модели тоже считается приглашением (счётчик ya_hecho).
+_OFERTA_RE = re.compile(r"si\s+quieres|te\s+parece|platiquemos|agend|tienes\s+tiempo|"
+                        r"est[aá]s\s+disponible|podemos\s+(?:hablar|platicar)|would\s+you\s+like|"
+                        r"are\s+you\s+available|do\s+you\s+have\s+time|let'?s\s+(?:talk|schedule)|"
+                        r"we\s+can\s+schedule", re.IGNORECASE)
+_LLAMADA_RE = re.compile(r"\bllamada\b|videollamada|video\s*llamada|\bcall\b|\bzoom\b", re.IGNORECASE)
+
+
+def es_invitacion_libre(text: str | None) -> bool:
+    """Приглашение на звонок в любом тексте: готовые фразы Ани или вопрос/предложение про звонок."""
+    text = text or ""
+    if any(inv in text for inv in INVITACIONES):
+        return True
+    for sent in re.split(r"(?<=[.!?])\s+|\n+", text):
+        if _LLAMADA_RE.search(sent) and ("?" in sent or _OFERTA_RE.search(sent)):
+            return True
+    return False
+
+
+# Шаблонные заходы и концовки (живой прогон 2026-10-24) — вырезаются кодом.
+PLANTILLAS_RE = re.compile(
+    r"^\W*claro,?\s+entiendo\s+tu\s+duda\W*$|^\W*entiendo\s+tu\s+duda\W*$|"
+    r"^\W*si\s+tienes\s+(?:alguna\s+)?(?:otra\s+)?duda,?\s*(?:dime|aqu[ií]\s+estoy|con\s+gusto|"
+    r"me\s+dices|av[ií]same)\b.*$|^\W*if\s+you\s+have\s+any\s+(?:other\s+)?questions?.*$",
+    re.IGNORECASE)
+
+# ── английские тексты Ани (из её переписки по-английски, 2026-10-22) ──
+# Первый ответ про агентство — её текст американцу без строки о регистрации.
+BIENVENIDA_EN = (
+    "Hello! Thank you so much for your message!\n\n"
+    "Yes, we are a boutique matchmaking agency. We help people find their ideal partner and "
+    "build serious, long-term relationships.\n\n"
+    "We primarily work with Mexican men, both in Mexico and the United States, who are "
+    "interested in meeting women from Russia, Ukraine, and Belarus.\n\n"
+    "Our matchmaking programs start at 6 months and offer a highly personalized approach. We "
+    "carefully select and introduce you to women who match your preferences, expectations, "
+    "and relationship goals.")
+# Не из CDMX — её «we'd be happy to help you with a more personalized matchmaking approach in …».
+FUERA_EN_CIUDAD = "we'd be happy to help you with a more personalized matchmaking approach in {ciudad}"
+FUERA_EN = "we'd be happy to help you with a more personalized matchmaking approach"
+
+# Англоязычные «только Аня»: контракт, оплата, пакеты, скидки, возврат, гарантии, «ты бот?».
+SOLO_ANYA_EN_RE = re.compile(
+    r"\bcontract\b|\bdocuments?\b|\bpassport\b|\bpay(?:ment|ing)?\b|\bpackages?\b|\bdiscount\b|"
+    r"\brefund\b|\bdeposit\b|\btransfer\b|\bcash\b|\binvoice\b|\binstall?ments?\b|"
+    r"\bguarantee[ds]?\b|are\s+you\s+(?:a\s+)?(?:bot|robot|real\s+person|human|an?\s+ai)",
+    re.IGNORECASE)

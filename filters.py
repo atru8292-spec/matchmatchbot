@@ -393,7 +393,8 @@ def _manual_active(lead: dict) -> bool:
 
 def decide(lead: dict, is_whitelisted: bool, user_text: str, phone: str = "",
            bypass_phones: frozenset = frozenset(),
-           whitelist_no_alert: bool = False, bot_paused: bool = False) -> Decision:
+           whitelist_no_alert: bool = False, bot_paused: bool = False,
+           english_ok: bool = False) -> Decision:
     """Принять детерминированное решение по лиду и склеенному тексту залпа.
 
     lead — строка leads (dict) или {} для нового. Порядок приоритетов фиксирован.
@@ -463,7 +464,9 @@ def decide(lead: dict, is_whitelisted: bool, user_text: str, phone: str = "",
         # Английский — решение владелицы 2026-09-15: бот не отвечает на английском вообще,
         # молчит и сразу алертит (не тратим AI-вызов на язык, которым бот не владеет).
         # Ветка агентства (решение Арины 2026-10-24): лиду агентства модель отвечает на его языке.
-        if is_english(text) and (lead or {}).get("interest") != "agency":
+        # english_ok — новый режим ответов (rag): лиду отвечаем на его языке (раунд 2026-10-24);
+        # старый режим по-английски не умеет — там как раньше молчим и алертим.
+        if is_english(text) and not english_ok and (lead or {}).get("interest") != "agency":
             return Decision("silent_language", "лид пишет по-английски", alert_manager=True)
 
     # 2) Escort/секс-услуги → блок навсегда (с ПЕРВОГО упоминания).
