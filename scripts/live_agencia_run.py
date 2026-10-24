@@ -33,7 +33,7 @@ import servicio  # noqa: E402
 from config import settings  # noqa: E402
 from tests.test_rag_e2e import Dialog  # noqa: E402
 
-MAX_CALLS, MAX_USD = 30, 0.40
+MAX_CALLS, MAX_USD = 40, 0.50
 PRICE = {"gpt-4.1": (2.0, 8.0), "gpt-4.1-mini": (0.4, 1.6), "gpt-4o": (2.5, 10.0), "gpt-4o-mini": (0.15, 0.6)}
 STATE = {"calls": 0, "usd": 0.0, "tok_in": 0, "tok_out": 0, "stopped": None, "db_calls": 0,
          "embed_calls": 0, "embed_usd": 0.0}
@@ -145,13 +145,36 @@ async def main() -> int:
     if not settings.openai_api_key:
         print("нет OPENAI_API_KEY в окружении", file=sys.stderr)
         return 2
-    # ловушки повторов (2026-10-24)
+    prep = [("Hola, busco conocer una mujer eslava para algo serio", 0), ("Luis, 35, abogado, soltero", 0), ("", 1)]
+    # «умный бот» (2026-10-24): короткие реплики, повторы, общие вопросы
     mp, d = new_dialog()
-    for t, ph in [("Hola, busco conocer una mujer eslava para algo serio", 0), ("Luis, 35, abogado, soltero", 0),
-                  ("", 1), ("gracias", 0), ("¿es real?", 0), ("¿es real?", 0), ("¿cómo funciona?", 0),
-                  ("¿cómo funciona?", 0), ("¿cuánto cuesta?", 0), ("¿cuánto cuesta?", 0), ("hola", 0),
-                  ("hola", 0), ("hola", 0), ("ok", 0), ("ok", 0), ("ya te dije que tengo 35 años", 0)]:
-        await say(d, t, bool(ph), "повторы")
+    for t, ph in prep + [("hola", 0), ("hola", 0), ("hola", 0), ("gracias", 0), ("ok", 0), ("ok", 0), ("😊", 0),
+                         ("no sé", 0), ("¿es real? ¿no es estafa?", 0), ("¿es real? ¿no es estafa?", 0),
+                         ("¿cómo funciona?", 0), ("¿cómo funciona?", 0), ("¿cuánto cuesta?", 0),
+                         ("¿cuánto cuesta?", 0)]:
+        await say(d, t, bool(ph), "1")
+    mp.undo()
+    mp, d = new_dialog()
+    for t, ph in prep:
+        await say(d, t, bool(ph), "2·подготовка")
+    for t in ["¿tienen mujeres colombianas?", "¿son mexicanas?", "¿cuánto dura la llamada?",
+              "ya te dije que tengo 35 años",
+              "¿cómo eligen? ¿dónde viven? ¿hablan español? ¿cuánto tiempo toma?"]:
+        await say(d, t, False, "2")
+    mp.undo()
+    mp, d = new_dialog()
+    for t in ["Hi, I'm looking for a serious relationship with a Slavic woman", "How does it work?",
+              "How much does it cost?", "Are you a bot?"]:
+        await say(d, t, False, "3·EN")
+    mp.undo()
+    mp, d = new_dialog()
+    await say(d, "Hi! I saw novia rusa on Instagram", False, "4·EN")
+    mp.undo()
+    # ветка ивента: что говорит про Instagram (agency_instagram теперь @matchmatchagency)
+    mp, d = new_dialog(lead={"interest": "event", "name": "Luis", "is_single": True})
+    d._add("lead", "hola, vi el evento")
+    d._add("anna", "Hola, soy Anna, fundadora de Match Match Agency 🤍")
+    await say(d, "¿tienen Instagram?", False, "5·ивент")
     mp.undo()
     print(json.dumps({"rows": ROWS, "state": STATE}, ensure_ascii=False, indent=1, default=str))
     return 0
