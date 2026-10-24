@@ -216,8 +216,8 @@ def ya_sale_con_alguien(text: str) -> bool:
 
 
 def solo_anya(text: str) -> bool:
-    """Контракт, документы, оплата, пакеты, суммы — ведёт только Аня (и по-английски)."""
-    return bool(_SOLO_ANYA_RE.search(text or "") or SOLO_ANYA_EN_RE.search(text or ""))
+    """Контракт, документы, оплата, пакеты, суммы — ведёт только Аня."""
+    return bool(_SOLO_ANYA_RE.search(text or ""))
 
 
 def fuera_o_miercoles(text: str) -> str | None:
@@ -393,51 +393,12 @@ PLANTILLAS_RE = re.compile(
     r"me\s+dices|av[ií]same)\b.*$|^\W*if\s+you\s+have\s+any\s+(?:other\s+)?questions?.*$",
     re.IGNORECASE)
 
-# ── английские тексты Ани (из её переписки по-английски, 2026-10-22) ──
-# Первый ответ про агентство — её текст американцу без строки о регистрации.
-BIENVENIDA_EN = (
-    "Hello! Thank you so much for your message!\n\n"
-    "Yes, we are a boutique matchmaking agency. We help people find their ideal partner and "
-    "build serious, long-term relationships.\n\n"
-    "We primarily work with Mexican men, both in Mexico and the United States, who are "
-    "interested in meeting women from Russia, Ukraine, and Belarus.\n\n"
-    "Our matchmaking programs start at 6 months and offer a highly personalized approach. We "
-    "carefully select and introduce you to women who match your preferences, expectations, "
-    "and relationship goals.")
-# Не из CDMX — её «we'd be happy to help you with a more personalized matchmaking approach in …».
-FUERA_EN_CIUDAD = "we'd be happy to help you with a more personalized matchmaking approach in {ciudad}"
-FUERA_EN = "we'd be happy to help you with a more personalized matchmaking approach"
-
-# Англоязычные «только Аня»: контракт, оплата, пакеты, скидки, возврат, гарантии, «ты бот?».
-SOLO_ANYA_EN_RE = re.compile(
-    r"\bcontract\b|\bdocuments?\b|\bpassport\b|\bpay(?:ment|ing)?\b|\bpackages?\b|\bdiscount\b|"
-    r"\brefund\b|\bdeposit\b|\btransfer\b|\bcash\b|\binvoice\b|\binstall?ments?\b|"
-    r"\bguarantee[ds]?\b|are\s+you\s+(?:a\s+)?(?:bot|robot|real\s+person|human|an?\s+ai)",
-    re.IGNORECASE)
-
-
 # ───────────────────────── раунд «умный бот» 2026-10-24 ─────────────────────────
 
 # Спокойная фраза в стиле Ани, когда на часть вопроса фактов нет (без вопроса в конце).
 TE_PLATICO = "Te platico en mas detalles como este funciona."
-TE_PLATICO_EN = "I'll tell you in more detail how it works."
 HOLA_DE_NUEVO = "Hola de nuevo 😊"
-HOLA_DE_NUEVO_EN = "Hi again 😊"
 SIN_PROBLEMA = "Sin problema 😊"
-
-# Английские версии её фраз воронки (дословный перевод, решение Арины 2026-10-24).
-EN = {
-    ANKETA: "Tell me about yourself: are you single? how old are you? what do you do?",
-    FOTOS: "Thank you! And lastly, please send me a few photos of yourself",
-    PRECIO: "It's a 100% personalized service, it depends on your needs",
-    INVITACION: "Do you have time for a call? I'll tell you in more detail how it works",
-    INVITACION_CORTA: "Do you have time for a call? I'll tell you in more detail how it works",
-    CARO: "I understand… are you available for a short call so I can tell you about the cost?",
-    NOMBRE_EMAIL: "What's your full name and email?",
-    GRACIAS: "Thank you so much!",
-    HOLA_DE_NUEVO: HOLA_DE_NUEVO_EN,
-    TE_PLATICO: TE_PLATICO_EN,
-}
 
 # Тишина и Аня — только где можно потерять сделку или навредить (решение Арины 2026-10-24).
 BOT_PREGUNTA_RE = re.compile(r"\beres\s+(?:un\s+|una\s+)?(?:bot|robot|ia|inteligencia\s+artificial|"

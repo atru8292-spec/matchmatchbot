@@ -523,8 +523,7 @@ class TestPipeline:
         p.chat_replies = [reply(["Te entiendo. Volviendo al evento, ¿te gustaría saber qué incluye?"],
                                 en_tema=False)]
         r = await rag.generate_reply(p.lead, [], "¿viste el partido?")
-        assert r["action"] == "respond" and r["rag_estado"] == {"fuera_de_tema_seguidos": 1, "regresos": 1,
-                                                                "idioma": "es"}
+        assert r["action"] == "respond" and r["rag_estado"] == {"fuera_de_tema_seguidos": 1, "regresos": 1}
 
     async def test_on_topic_resets_counter(self, monkeypatch):
         p = Pipe(monkeypatch, lead_extra={"rag_estado": {"fuera_de_tema_seguidos": 2, "regresos": 2}})

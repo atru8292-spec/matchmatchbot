@@ -26,7 +26,6 @@ import funnel
 import manager_bot
 import mini_api
 import pago_recibo
-import reply_mode
 import scheduler
 import sender
 import vision
@@ -248,14 +247,9 @@ async def _process_burst_impl(phone: str) -> None:
     except Exception:
         bot_paused = False
 
-    # новый режим ответов отвечает по-английски — английский лид не молчит (раунд 2026-10-24)
-    try:
-        english_ok = (await reply_mode.resolve(phone)) == reply_mode.RAG
-    except Exception:
-        english_ok = False
     decision = filters.decide(lead, whitelisted, combined, phone,
                               bypass_phones, whitelist_no_alert=wl_no_alert,
-                              bot_paused=bot_paused, english_ok=english_ok)
+                              bot_paused=bot_paused)
 
     # 0) Оплата (решение Арины 2026-10-24): «ya pagué» вместе с фото/документом — один ответ и
     #    один алерт; чек (фото/документ без текста, «te mando el comprobante») после ссылки на
@@ -307,8 +301,7 @@ async def _process_burst_impl(phone: str) -> None:
         # — до Vision и AI, в обоих режимах (ревью 2026-10-22).
         if accompanying_text:
             cap = filters.decide(lead, whitelisted, accompanying_text, phone, bypass_phones,
-                                 whitelist_no_alert=wl_no_alert, bot_paused=bot_paused,
-                                 english_ok=english_ok)
+                                 whitelist_no_alert=wl_no_alert, bot_paused=bot_paused)
             if cap.action != "needs_ai":
                 logger.info("подпись к фото [%s]: %s — фото не обрабатываю", phone, cap.action)
                 await _apply_decision(phone, cap, lead, accompanying_text)
@@ -508,6 +501,18 @@ async def _send_scenario(phone: str, scenario_id: int) -> None:
     await sender.send(phone, bubbles)
 
 
+async def _hand_off_english(phone: str, lead: dict, text: str) -> None:
+    """Лид пишет по-английски: ручной режим + алерт Ане (не чаще раза в 10 минут на лида).
+    Лиду ничего не отправляем. Сбой set_manual → техалерт, алерт Ане всё равно уходит."""
+    if (lead or {}).get("mode") != "manual":
+        try:
+            await db.set_manual(phone)
+        except Exception as e:
+            logger.exception("silent_language: не смог поставить manual для %s", phone)
+            await escalation.notify_error("silent_language: set_manual", repr(e), phone)
+    await escalation.notify_english_lead({**(lead or {}), "phone": (lead or {}).get("phone") or phone}, text)
+
+
 async def _hand_off_call_request(phone: str, lead: dict, text: str) -> None:
     """Лид просит позвонить: ручной режим + бизнес-алерт Ане. Лиду ничего не отправляем.
     Сбой set_manual → техалерт, а в алерте Ане предупреждение (иначе бот ответит лиду)."""
@@ -556,10 +561,11 @@ async def _apply_decision(phone: str, decision: "filters.Decision", lead: dict,
         return
 
     if decision.action == "silent_language":
-        # Лид пишет по-английски — бот молчит (не отвечает на английском), сразу алертит
-        # Аню/Милу, чтобы ответили лично (решение владелицы 2026-09-15). AI не вызываем.
-        logger.info("РЕШЕНИЕ silent_language [%s]: %s", phone, decision.reason)
-        await escalation.notify_english_lead(lead, combined)
+        # Лид пишет по-английски — бот молчит, ручной режим и алерт Ане (решение владелицы
+        # 2026-09-15, 2026-10-24 — вся воронка). AI не вызываем. Ручной режим снимает только Аня,
+        # даже если лид потом напишет по-испански.
+        logger.info("РЕШЕНИЕ silent_language [%s]: ручной режим + алерт Ане", phone)
+        await _hand_off_english(phone, lead, combined)
         return
 
     if decision.action == "call_request":

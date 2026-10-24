@@ -158,7 +158,6 @@ async def test_three_fast_messages_one_reply(monkeypatch):
     monkeypatch.setattr(db, "bypass_phone_set", AsyncMock(return_value=frozenset()))
     monkeypatch.setattr(db, "get_settings", AsyncMock(return_value={"bot_paused": "0"}))
     monkeypatch.setattr(db, "get_conversation_history", AsyncMock(return_value=[]))
-    monkeypatch.setattr(main.reply_mode, "resolve", AsyncMock(return_value="rag"))
     run = AsyncMock(); monkeypatch.setattr(main, "_run_ai", run)
     await main._process_burst("wa_5215500000001")
     run.assert_awaited_once()

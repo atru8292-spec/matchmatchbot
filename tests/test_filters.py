@@ -762,11 +762,12 @@ class TestDecideSilentByEnglish:
         d = decide({}, False, "Hi, how much does the event cost?", "wa_5215551234567")
         assert d.alert_manager is True
 
-    def test_bypass_phone_skips_english_check(self):
-        """Número de prueba (bypass_phones) — no se filtra por idioma."""
+    def test_bypass_phone_english_also_silent(self):
+        """Тестовый номер (bypass_phones) — тоже тишина: проверка показывает то же, что увидит
+        лид (решение владелицы 2026-10-24, вся воронка только по-испански)."""
         d = decide({}, False, "Hi, how much does the event cost?", "wa_5215551234567",
                    bypass_phones=frozenset({"wa_5215551234567"}))
-        assert d.action != "silent_language"
+        assert d.action == "silent_language"
 
     def test_mixed_spanish_english_not_silenced(self):
         """Saludo en español + palabras en inglés sueltas — no se considera inglés puro."""

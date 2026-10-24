@@ -235,32 +235,6 @@ def test_interest_slavic_is_service_code_word_is_event():
     assert rag.interes_de("Slavic-Latino Night tickets") == "event"
 
 
-@pytest.mark.asyncio
-async def test_english_lead_service_greeting_in_english(monkeypatch):
-    d = Dialog(monkeypatch)
-    r = await d.say("Hi, I'm looking for a serious relationship with a Slavic woman")
-    assert all_text(r)[0] == servicio.BIENVENIDA_EN and r["rag_estado"]["idioma"] == "en"
-    assert d.lead.get("interest") == "agency"
-
-
-def test_english_not_silenced_in_rag():
-    d = filters.decide({}, False, "Hi, how are you? I want to know more about it", "wa_5215500000001",
-                       frozenset(), english_ok=True)
-    assert d.action == "needs_ai"
-    d2 = filters.decide({}, False, "Hi, how are you? I want to know more about it", "wa_5215500000001",
-                        frozenset())
-    assert d2.action == "silent_language"     # старый режим — как раньше
-
-
-@pytest.mark.parametrize("text", ["I want a discount", "can I get a refund?", "send me the contract",
-                                  "are you a bot?", "how much do I pay before the call?"])
-@pytest.mark.asyncio
-async def test_english_solo_anya_silent(monkeypatch, text):
-    d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 1)
-    r = await d.say(text)
-    assert r["action"] == "silent" and d.model_calls == []
-
-
 @pytest.mark.parametrize("txt", ["It costs $3,000.", "About 10 thousand dollars.", "The price is 5000 USD."])
 def test_english_money_blocked(txt):
     assert rag.suma_no_evento(txt)

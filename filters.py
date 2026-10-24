@@ -59,23 +59,6 @@ _AGGRESSION_NEGATED_RE = re.compile(
 # Кириллица — признак нецелевого лида (агентство работает с мексиканцами по-испански).
 _CYRILLIC_RE = re.compile(r"[а-яёА-ЯЁ]")
 
-# Лид пишет по-английски (2026-09-15, решение владелицы: бот на английском не отвечает
-# вообще — молчит и сразу алертит Аню/Милу, без AI-вызова). Консервативная эвристика —
-# требуем НЕСКОЛЬКО английских стоп-слов И ноль испанских, чтобы не ловить ложно короткие/
-# смешанные сообщения ("Hola, how are you" — испанский стоп-слово "hola" есть → не триггерит).
-_ENGLISH_STOPWORDS_RE = re.compile(
-    r"\b(the|and|you|your|how much|what|when|where|hello|hi|thanks|thank you|price|cost|"
-    r"event|please|interested|looking for|available|schedule|meeting|much does|does it|"
-    r"i want|i am|i'm|can you|do you)\b",
-    re.IGNORECASE,
-)
-_SPANISH_STOPWORDS_RE = re.compile(
-    r"\b(el|la|los|las|de|que|y|en|un|una|es|para|con|por|no|s[ií]|m[aá]s|cu[aá]nto|"
-    r"cu[aá]ndo|hola|gracias|quiero|busco|c[oó]mo|porfa|porque|est[aá])\b",
-    re.IGNORECASE,
-)
-
-
 # ───────── автоприветствие WhatsApp Business (решение владелицы 2026-10-22) ─────────
 # Номер шлёт его сам в ту же минуту, что и входящее; Wazzup присылает как эхо с нашего номера.
 # Это не ответ Ани: лида в ручной режим не переводим. Тексты — app_settings.auto_greeting_texts
@@ -114,13 +97,32 @@ def is_auto_greeting(text: str, configured: list[str] | None = None) -> bool:
     return any(norm == _norm_greeting(c) for c in configured or [] if _norm_greeting(c))
 
 
+# Английский по всему сообщению (решение владелицы 2026-10-24: бот только по-испански, весь режим
+# ответов, включая ветку агентства и кодовое слово). Слова, которые бывают и в испанском («a»,
+# «me», «no»), в английский список не входят.
+_EN_WORDS_RE = re.compile(
+    r"\b(?:i|i'm|im|the|is|are|you|your|how|what|does|do|it|work|much|cost|looking|for|with|an|"
+    r"and|saw|on|my|hi|hello|thanks|thank|please|serious|woman|women|relationship|can|want|would|"
+    r"like|of|to|in|this|that|there|have|has|from|about|we|they)\b", re.IGNORECASE)
+_ES_WORDS_RE = re.compile(
+    r"\b(?:hola|gracias|quiero|tengo|cu[aá]nto|c[oó]mo|qu[eé]|soy|busco|s[ií]|el|la|los|las|de|y|"
+    r"en|un|una|para|con|por|es|mi|te|vi|porfa|porque|est[aá]|m[aá]s|buenas|buenos)\b", re.IGNORECASE)
+
+
 def is_english(text: str) -> bool:
-    """Detecta inglés con heurística conservadora — requiere >=2 señales en inglés Y
-    CERO señales en español, para evitar falsos positivos en texto corto o mixto."""
-    text = text or ""
-    if _SPANISH_STOPWORDS_RE.search(text):
-        return False
-    return len(_ENGLISH_STOPWORDS_RE.findall(text)) >= 2
+    """Лид пишет по-английски: по всему сообщению. Кодовое слово «novia rusa» и пометки
+    вида «[photo received]» языком не считаются. Без испанских слов — хватает двух английских;
+    с испанскими — английских должно быть в разы больше (не меньше четырёх и вчетверо больше).
+    Так «Hola, soy John», «ok», «hello» одним словом и испанский с одним английским словом —
+    не английский."""
+    import servicio
+    t = re.sub(r"\[[^\]]*\]", " ", text or "")
+    t = servicio.CODIGO_RE.sub(" ", t)
+    en = len(_EN_WORDS_RE.findall(t)) + len(re.findall(r"\b(?:thank you|how much)\b", t, re.I))
+    es = len(_ES_WORDS_RE.findall(t)) + (1 if re.search(r"[¿¡ñáéíóú]", t) else 0)
+    if es == 0:
+        return en >= 2
+    return en >= 4 and en >= 4 * es
 
 # Заявление об оплате (блок 13). Только claim-формы («я оплатил»), НЕ вопрос про оплату
 # ("cómo es el pago?"): 'pago'/'pagar' без claim-контекста намеренно не ловим.
@@ -393,8 +395,7 @@ def _manual_active(lead: dict) -> bool:
 
 def decide(lead: dict, is_whitelisted: bool, user_text: str, phone: str = "",
            bypass_phones: frozenset = frozenset(),
-           whitelist_no_alert: bool = False, bot_paused: bool = False,
-           english_ok: bool = False) -> Decision:
+           whitelist_no_alert: bool = False, bot_paused: bool = False) -> Decision:
     """Принять детерминированное решение по лиду и склеенному тексту залпа.
 
     lead — строка leads (dict) или {} для нового. Порядок приоритетов фиксирован.
@@ -456,19 +457,16 @@ def decide(lead: dict, is_whitelisted: bool, user_text: str, phone: str = "",
     # 1.5) Не целевой регион/язык (русский номер +7 или кириллица) → тихо молчим.
     #      НЕ блокируем (не дисквалификация, вдруг ошибка) — просто не тратим AI-вызов.
     #      Номера из bypass_phones (тестовые/доверенные) проверку пропускают.
+    # Английский — решение владелицы (2026-09-15, подтверждено 2026-10-24 для всей воронки, включая
+    # ветку агентства и кодовое слово): бот только по-испански. Тишина, ручной режим и алерт Ане,
+    # модель не зовём. И для тестовых номеров — чтобы проверка показывала то же, что увидит лид.
+    if is_english(text):
+        return Decision("silent_language", "лид пишет по-английски", alert_manager=True)
     if not is_bypass:
         if is_russian_number(phone):
             return Decision("silent", "молчу — русский номер +7, не целевой регион")
         if has_cyrillic(text):
             return Decision("silent", "молчу — кириллица/русский язык, не целевой лид")
-        # Английский — решение владелицы 2026-09-15: бот не отвечает на английском вообще,
-        # молчит и сразу алертит (не тратим AI-вызов на язык, которым бот не владеет).
-        # Ветка агентства (решение Арины 2026-10-24): лиду агентства модель отвечает на его языке.
-        # english_ok — новый режим ответов (rag): лиду отвечаем на его языке (раунд 2026-10-24);
-        # старый режим по-английски не умеет — там как раньше молчим и алертим.
-        if is_english(text) and not english_ok and (lead or {}).get("interest") != "agency":
-            return Decision("silent_language", "лид пишет по-английски", alert_manager=True)
-
     # 2) Escort/секс-услуги → блок навсегда (с ПЕРВОГО упоминания).
     if is_escort_mention(text):
         return Decision("blocked", "Ищет интим-услуги", alert_manager=True,

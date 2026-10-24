@@ -162,35 +162,7 @@ async def test_nationality_service_origin(monkeypatch, text):
     assert all_text(r) == [BY["service_origin"]["contenido_es"]] and d.model_calls == []
 
 
-# ── 7. английский ──
-def test_english_detected_with_code_word():
-    assert rag.idioma_lead({}, "Hi! I saw novia rusa on Instagram") == "en"
-    assert rag.idioma_lead({}, "Hola, quiero informes") == "es"
-
-
-@pytest.mark.asyncio
-async def test_english_funnel_texts(monkeypatch):
-    d = Dialog(monkeypatch)
-    r = await d.say("Hi, I'm looking for a serious relationship with a Slavic woman")
-    assert all_text(r) == [servicio.BIENVENIDA_EN, servicio.EN[servicio.ANKETA]]
-    r = await d.say("How much does it cost?")
-    assert all_text(r)[0] == servicio.EN[servicio.PRECIO]
-
-
-@pytest.mark.asyncio
-async def test_english_model_spanish_answer_rejected(monkeypatch):
-    d = pitched(started(Dialog(monkeypatch, lead={**lead_ready(), "rag_estado": {"idioma": "en"}})), 1)
-    d.models["How does the process work for me?"] = model(["Cuando hacemos una busqueda personalizada buscamos parejas para ti."])
-    r = await d.say("How does the process work for me?")
-    assert r["messages"] == [servicio.TE_PLATICO_EN]          # испанский ответ не ушёл
-
-
-@pytest.mark.parametrize("text", ["I want a discount", "send me the contract", "are you a bot?"])
-@pytest.mark.asyncio
-async def test_english_danger_silent(monkeypatch, text):
-    d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 1)
-    r = await d.say(text)
-    assert r["action"] == "silent"
+# ── 7. английский — тесты в test_solo_espanol_2026_10_24.py ──
 
 
 # ── 8. «3,000 mujeres» выключено ──

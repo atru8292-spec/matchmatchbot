@@ -256,17 +256,26 @@ async def notify_vip(lead: dict) -> None:
     await _send_business_alert(text, vip_action_kb(phone) if phone else None, phone=(lead or {}).get("phone"))
 
 
+_ENGLISH_SENT: dict[str, float] = {}
+
+
 async def notify_english_lead(lead: dict, last_msg: str) -> None:
-    """Лид пишет по-английски — бот молчит (не отвечает на английском), нужен человек
-    (решение владелицы 2026-09-15)."""
-    text = (
-        "🌐 Лид пишет по-английски — бот молчит\n"
-        f"{_lead_name(lead)}\n"
-        f'Последнее сообщение: "{last_msg}"\n'
-        f"👉 Открыть чат: {_wa_link((lead or {}).get('phone', ''))}"
-    )
+    """Лид пишет по-английски — бот молчит, лид в ручном режиме, отвечает Аня (решение владелицы
+    2026-09-15, 2026-10-24 — вся воронка). Тот же лид в течение 10 минут — второй алерт не шлём."""
+    import time
     phone = (lead or {}).get("phone", "")
-    await _send_business_alert(text, vip_action_kb(phone) if phone else None, phone=(lead or {}).get("phone"))
+    now = time.monotonic()
+    if phone and now - _ENGLISH_SENT.get(phone, -1e9) < SILENT_DEDUP_SEC:
+        logger.info("алерт «пишет по-английски» по %s уже был за 10 минут — не дублирую", phone)
+        return
+    _ENGLISH_SENT[phone] = now
+    number = phone.replace("wa_", "+", 1) if phone else ""
+    lines = ["🇬🇧 Лид пишет по-английски, ответь сама",
+             f"{_lead_name(lead)} {number}".strip(),
+             f"Сообщение: «{(last_msg or '').strip()[:300]}»"]
+    if phone:
+        lines.append(f"👉 Открыть чат: {_wa_link(phone)}")
+    await _send_business_alert("\n".join(lines), vip_action_kb(phone) if phone else None, phone=phone)
 
 
 async def notify_guest_list_issue(lead: dict, tab: str, reason: str) -> None:

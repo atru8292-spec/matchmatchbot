@@ -604,15 +604,6 @@ async def test_invite_allowed_true_keeps_call(monkeypatch):
     assert len(r["messages"]) == 2
 
 
-def test_english_agency_lead_not_silenced():
-    import filters
-    d1 = filters.decide({"interest": "agency"}, False, "Hi, how are you? I want to know more", "wa_5215500000001",
-                        frozenset())
-    d2 = filters.decide({"interest": "event"}, False, "Hi, how are you? I want to know more", "wa_5215500000001",
-                        frozenset())
-    assert d1.action == "needs_ai" and d2.action == "silent_language"
-
-
 def test_agency_prompt_verbatim_file():
     t = open("anna_prompt_agencia.md", encoding="utf-8").read()
     assert t.startswith("Ты Anna, менеджер MatchMatch Agency")
