@@ -451,7 +451,8 @@ def decide(lead: dict, is_whitelisted: bool, user_text: str, phone: str = "",
     #    даже на паузе), молчим всем остальным, кроме тестовых bypass-номеров. Без алерта.
     if bot_paused and not is_bypass:
         return Decision("silent", "бот на паузе (тех. режим) — молчу")
-    if _manual_active(lead):
+    # Английский и в ручном режиме: алерт Ане (повтор не чаще раза в 3 часа — escalation).
+    if _manual_active(lead) and not is_english(text):
         return Decision("silent", f"manual mode — менеджер ведёт: {name}")
 
     # 1.5) Не целевой регион/язык (русский номер +7 или кириллица) → тихо молчим.

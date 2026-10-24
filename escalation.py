@@ -257,16 +257,24 @@ async def notify_vip(lead: dict) -> None:
 
 
 _ENGLISH_SENT: dict[str, float] = {}
+ENGLISH_REPEAT_SEC = 3 * 3600
+
+
+def _english_clock() -> float:
+    """Часы для троттлинга английского алерта (отдельной функцией — подменяется в тестах)."""
+    import time
+    return time.monotonic()
 
 
 async def notify_english_lead(lead: dict, last_msg: str) -> None:
     """Лид пишет по-английски — бот молчит, лид в ручном режиме, отвечает Аня (решение владелицы
-    2026-09-15, 2026-10-24 — вся воронка). Тот же лид в течение 10 минут — второй алерт не шлём."""
-    import time
+    2026-09-15, 2026-10-24 — вся воронка). Первый алерт на лида уходит всегда; повторный (лид уже
+    в ручном режиме или алерт по нему уже уходил) — не чаще раза в 3 часа (решение владелицы
+    2026-10-24). Память в процессе: после рестарта первый алерт уйдёт снова."""
     phone = (lead or {}).get("phone", "")
-    now = time.monotonic()
-    if phone and now - _ENGLISH_SENT.get(phone, -1e9) < SILENT_DEDUP_SEC:
-        logger.info("алерт «пишет по-английски» по %s уже был за 10 минут — не дублирую", phone)
+    now = _english_clock()
+    if phone and now - _ENGLISH_SENT.get(phone, -1e9) < ENGLISH_REPEAT_SEC:
+        logger.info("алерт «пишет по-английски» по %s уже был за 3 часа — не дублирую", phone)
         return
     _ENGLISH_SENT[phone] = now
     number = phone.replace("wa_", "+", 1) if phone else ""

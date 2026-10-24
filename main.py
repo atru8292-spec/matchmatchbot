@@ -502,9 +502,11 @@ async def _send_scenario(phone: str, scenario_id: int) -> None:
 
 
 async def _hand_off_english(phone: str, lead: dict, text: str) -> None:
-    """Лид пишет по-английски: ручной режим + алерт Ане (не чаще раза в 10 минут на лида).
+    """Лид пишет по-английски: ручной режим + алерт Ане (повтор не чаще раза в 3 часа на лида).
     Лиду ничего не отправляем. Сбой set_manual → техалерт, алерт Ане всё равно уходит."""
-    if (lead or {}).get("mode") != "manual":
+    # Ручной режим с истёкшим сроком тоже ставим заново (бессрочно): иначе бот возьмёт следующее
+    # испанское сообщение, а ручной режим после английского снимает только Аня.
+    if not filters._manual_active(lead or {}):
         try:
             await db.set_manual(phone)
         except Exception as e:

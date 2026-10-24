@@ -119,18 +119,80 @@ async def test_hola_soy_john_goes_to_model(monkeypatch):
     manual.assert_not_awaited()
 
 
-@pytest.mark.asyncio
-async def test_english_alert_dedup_10_min(monkeypatch):
+def _tg(monkeypatch):
     escalation._ENGLISH_SENT.clear()
     send = AsyncMock()
     monkeypatch.setattr(escalation, "_send_telegram", send)
     monkeypatch.setattr(escalation.settings, "tg_manager_chat_id", "222")
+    return send
+
+
+def _clock(monkeypatch, t0=10_000.0):
+    now = [t0]
+    monkeypatch.setattr(escalation, "_english_clock", lambda: now[0])
+    return now
+
+
+@pytest.mark.asyncio
+async def test_english_alert_first_always_repeat_after_3h(monkeypatch):
+    """Первый алерт на лида уходит всегда, повтор — не раньше чем через 3 часа."""
+    send = _tg(monkeypatch)
+    now = _clock(monkeypatch)
     lead = {"phone": PHONE}
     await escalation.notify_english_lead(lead, "Hi, how does it work?")
+    assert send.await_count == 1
+    now[0] += 11 * 60  # прошлые 10 минут уже не отпускают повтор
+    await escalation.notify_english_lead(lead, "Hello? Are you there?")
+    now[0] += 2 * 3600
     await escalation.notify_english_lead(lead, "Hello? Are you there?")
     assert send.await_count == 1
-    await escalation.notify_english_lead({"phone": "wa_5215500000002"}, "Hi, how does it work?")
+    now[0] += 3600  # итого больше 3 часов с первого
+    await escalation.notify_english_lead(lead, "Hi again")
     assert send.await_count == 2
+    # другой лид — свой первый алерт сразу
+    await escalation.notify_english_lead({"phone": "wa_5215500000002"}, "Hi, how does it work?")
+    assert send.await_count == 3
+
+
+def test_decide_english_in_manual_mode_alerts():
+    """Лид уже в ручном режиме пишет по-английски — алерт (троттлинг в escalation), испанский — тишина."""
+    lead = {"phone": PHONE, "mode": "manual", "manual_until": None}
+    assert filters.decide(lead, False, "Hi, how does it work?", PHONE).action == "silent_language"
+    assert filters.decide(lead, False, "Hola, ¿cómo funciona?", PHONE).action == "silent"
+
+
+@pytest.mark.asyncio
+async def test_english_manual_lead_first_alert_then_3h(monkeypatch):
+    """Лид в ручном режиме: первый английский алерт уходит, второй в пределах 3 часов — нет,
+    ручной режим заново не ставим."""
+    lead = {"phone": PHONE, "mode": "manual", "manual_until": None, "whatsapp_name": "John"}
+    manual, run, send = _burst(monkeypatch, "Hi, how does it work?", lead)
+    escalation._ENGLISH_SENT.clear()
+    now = _clock(monkeypatch)
+    await main._process_burst(PHONE)
+    run.assert_not_awaited()
+    manual.assert_not_awaited()
+    assert send.await_count == 1 and "🇬🇧" in send.call_args.args[2]
+    now[0] += 2 * 3600 + 59 * 60
+    await main._process_burst(PHONE)
+    assert send.await_count == 1
+    now[0] += 2 * 60
+    await main._process_burst(PHONE)
+    assert send.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_english_expired_manual_set_again(monkeypatch):
+    """Ручной режим истёк (manual_until в прошлом) — английский ставит его заново."""
+    from datetime import datetime, timedelta, timezone
+    lead = {"phone": PHONE, "mode": "manual",
+            "manual_until": datetime.now(timezone.utc) - timedelta(hours=1)}
+    manual, run, send = _burst(monkeypatch, "Hi, how does it work?", lead)
+    escalation._ENGLISH_SENT.clear()
+    await main._process_burst(PHONE)
+    run.assert_not_awaited()
+    manual.assert_awaited_once_with(PHONE)
+    assert "🇬🇧" in send.call_args.args[2]
 
 
 @pytest.mark.asyncio
