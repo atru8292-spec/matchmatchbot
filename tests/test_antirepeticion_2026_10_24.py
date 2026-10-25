@@ -102,7 +102,7 @@ async def test_second_photo_no_second_thanks_or_invite(monkeypatch):
     d = started(Dialog(monkeypatch, lead=AGENCIA))
     await d.say("Luis, 35, abogado, soltero")
     r1 = await d.say("", photo=True)
-    assert all_text(r1) == [servicio.GRACIAS, servicio.INVITACION]
+    assert all_text(r1) == [servicio.INVITACION], "без второго «Muchas gracias!» подряд (2026-10-26)"
     d.models["[фото одобрено]"] = model(["😊"])
     r2 = await d.say("", photo=True)
     assert servicio.GRACIAS not in (r2.get("messages") or []) and servicio.INVITACION not in (r2.get("messages") or [])

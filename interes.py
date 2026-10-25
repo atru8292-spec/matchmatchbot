@@ -1,0 +1,200 @@
+"""Текущий интерес лида по всему разговору (решение 2026-10-26, проект
+docs/design_interest_routing_2026-10-26.md).
+
+Интерес (event / agency / both) меняется по последнему ясному сигналу лида, а не ставится один
+раз. Модель (gpt-4.1-mini) зовём только когда в сообщении есть слова другой ветки, оба интереса
+сразу или ответ на наш вопрос «¿Qué te interesa más…?»; кодовое слово, реакции, данные, фото,
+«sí» — без модели. Модель предлагает, код подтверждает: уйти из ивента можно только по словам
+услуги (или ответом на наш вопрос), уйти из агентства — только по словам ивента. Лид, который
+весь разговор про ивент, интерес не меняет никогда.
+
+Здесь же факты ивента для ветки агентства: реальные дата, место, тема (метки подставлены по
+настройкам ивента, как в sender) — или строка «сейчас нет ближайшего ивента», если ивент не
+активен или его дата прошла; и проверка меток [что-то] в исходящем тексте ветки агентства.
+"""
+from __future__ import annotations
+
+import logging
+import re
+from datetime import date
+
+import knowledge
+import sender
+import servicio
+
+logger = logging.getLogger("matchmatch.interes")
+
+VALORES = ("event", "agency", "both")
+# Утверждённый вопрос (из greeting_hola_evento_4p) — задаётся один раз за разговор.
+PREGUNTA_PREFERENCIA = "¿Qué te interesa más, el evento o la búsqueda personalizada?"
+# Первое сообщение «el evento y también el servicio» — текст greeting_hola_evento_4p (утверждён
+# владелицей; запись в базе выключена, как приветствие на «hola» не используется); фраза темы —
+# из настроек ([event_theme_phrase]), а не «Halloween» навсегда (ревью).
+# Не больше трёх сообщений за ход: вопрос — в одном сообщении с последним абзацем.
+AMBOS_PRIMERO = [
+    "¡Hola! Soy Anna, fundadora de Match Match Agency 🤍",
+    "El [event_weekday] [event_date] tenemos Slavic-Latino Connect Night en [event_address]: una noche "
+    "para conocer en persona a mujeres eslavas solteras que viven en CDMX y buscan una relación seria. "
+    "[event_theme_phrase]",
+    "Y si prefieres algo más personal, también puedo presentarte mujeres que seleccione especialmente "
+    "para ti.\n" + PREGUNTA_PREFERENCIA,
+]
+# Ивент не активен или прошёл: факт для ветки агентства вместо фактов ивента.
+SIN_EVENTO = "Ahora no hay un evento próximo."
+
+# Слова услуги в широком смысле: «algo más personal», «búsqueda personalizada», «agencia».
+# Явные слова услуги: не «busco una mujer» (это про пару, лид ивента так тоже пишет) и не «personal»
+# вообще («buena personalidad», «entrenador personal») — ревью 2026-10-26.
+_SERVICIO_RE = re.compile(r"\bservicio|\bagencia\b|\bagency\b|matchmak|algo\s+(?:m[aá]s\s+)?personal\b|"
+                          r"\bpersonalizad[oa]|b[uú]squeda\s+personal|uno\s+a\s+uno|"
+                          r"\bpresent(?:ar|en|as)(?:me)?\s+(?:a\s+)?(?:una\s+)?mujer", re.IGNORECASE)
+_EVENTO_RE = servicio.EVENTO_RE
+
+# Факты ивента, которые получает ветка агентства (только для чтения). Ссылки на билет нет.
+EVENT_FACT_IDS = ("event_what", "event_name", "event_date_time", "event_location", "event_city",
+                  "event_halloween", "event_attendees", "event_women_profile")
+_PRECIO_RE = re.compile(r"cu[aá]nto\s+(?:cuesta|vale|sale|es)|precio|costo|\$", re.IGNORECASE)
+
+ETIQUETA_RE = re.compile(r"\[[^\[\]\n]{1,40}\]")
+
+ROUTER_SYSTEM = (
+    "Eres parte de un asistente de una agencia de citas en CDMX con dos opciones: el EVENTO (una noche "
+    "para conocer mujeres eslavas en persona) y la BÚSQUEDA PERSONALIZADA (agencia, servicio de "
+    "matchmaking uno a uno). Lee la conversación y el último mensaje del cliente y di qué le interesa "
+    "AHORA, por su último deseo claro.\n"
+    "- \"event\": quiere el evento (p. ej. «me interesa el evento», «quiero ir»).\n"
+    "- \"agency\": quiere la búsqueda personalizada (p. ej. «platícame del servicio», «no puedo ir en esa "
+    "fecha, ¿tienen algo más personal?», pregunta el precio del servicio para él).\n"
+    "- \"both\": le interesan las dos, o pregunta por la otra opción sin dejar la suya (p. ej. «¿y hay "
+    "algún evento?» hablando del servicio).\n"
+    "- \"unclear\": no se sabe o no cambia nada.\n"
+    "Responde solo JSON: {\"interes\": \"event|agency|both|unclear\"}"
+)
+
+
+def evento_vigente(settings: dict, hoy: date | None = None) -> bool:
+    """Ивент активен и его дата не прошла (даты нет — считаем по event_active)."""
+    if (settings or {}).get("event_active") != "1":
+        return False
+    d = sender._iso_date((settings or {}).get("event_date") or "")
+    if d is None:
+        return True
+    return d >= (hoy or date.fromisoformat(knowledge.today_cdmx()))
+
+
+def render_evento(text: str, settings: dict) -> str | None:
+    """Метки ивента ([event_date], [event_address], [event_theme_phrase]…) — реальными значениями
+    по настройкам, как sender. Значения нет — None (такой факт модели не даём)."""
+    out = text or ""
+    for k in sorted(set(re.findall(r"\[(event_[a-z_]+)\]", out))):
+        if k == "event_link":
+            return None              # ссылку на билет ветка агентства не даёт
+        v = sender.event_token_value(k, settings or {})
+        if v is None:
+            return None
+        out = out.replace(f"[{k}]", v)
+    out = re.sub(r"[ \t]{2,}", " ", out).strip()
+    return out
+
+
+def hechos_evento(by_id: dict, settings: dict, user_text: str) -> list[dict]:
+    """Факты ивента для ветки агентства, метки подставлены. Ивент не активен или прошёл — одна
+    запись «Ahora no hay un evento próximo.»; цена ивента — только если спросил."""
+    if not evento_vigente(settings):
+        return [{"id": "evento_no_vigente", "tipo": "fact", "titulo": "Evento",
+                 "contenido_es": SIN_EVENTO, "solo_lectura": True}]
+    ids = list(EVENT_FACT_IDS) + (["event_price"] if _PRECIO_RE.search(user_text or "") else [])
+    out = []
+    for rid in ids:
+        rec = by_id.get(rid)
+        if not rec:
+            continue
+        txt = render_evento(rec.get("contenido_es") or "", settings)
+        if txt:
+            # только текст: без «usa los tokens [event_date]» и примеров с метками
+            out.append({"id": rid, "tipo": "fact", "titulo": rec.get("titulo") or rid, "contenido_es": txt,
+                        "solo_lectura": True})
+    tema = (settings.get("event_theme_phrase") or "").strip()
+    if tema and not any(tema in r["contenido_es"] for r in out):
+        out.append({"id": "event_theme_phrase", "tipo": "fact", "titulo": "Tema", "contenido_es": tema,
+                    "solo_lectura": True})
+    return out
+
+
+def pregunta_evento(text: str) -> bool:
+    """Лид спрашивает про ивент («¿hay algún evento?», «¿cuándo es la fiesta?»)."""
+    return bool(_EVENTO_RE.search(text or "")) or bool(servicio.es_codigo(text or ""))
+
+
+def etiquetas(bubbles: list[str]) -> list[str]:
+    return [m for b in bubbles for m in ETIQUETA_RE.findall(b or "")]
+
+
+def quitar_etiquetas(bubbles: list[str]) -> list[str]:
+    out = []
+    for b in bubbles:
+        b = re.sub(r"[ \t]{2,}", " ", ETIQUETA_RE.sub("", b or "")).strip()
+        b = re.sub(r"\s+([,.;:!?])", r"\1", b)
+        if b:
+            out.append(b)
+    return out
+
+
+# ───────────────────────── интерес ─────────────────────────
+
+def senales(text: str) -> tuple[bool, bool]:
+    """(слова ивента, слова услуги) в сообщении."""
+    t = text or ""
+    return bool(_EVENTO_RE.search(t)), bool(_SERVICIO_RE.search(t))
+
+
+def necesita_modelo(text: str, interest: str | None, last_bot: str) -> bool:
+    """Звать ли модель интереса. Кодовое слово, реакции, данные, фото, «sí» — нет."""
+    t = (text or "").strip()
+    if not t or servicio.es_codigo(t) or "[фото" in t:
+        return False
+    if PREGUNTA_PREFERENCIA in (last_bot or ""):
+        return True
+    ev, srv = senales(t)
+    if not interest:
+        return ev and srv                 # первое сообщение: только если названы обе ветки
+    if interest == "event":
+        return srv
+    if interest == "agency":
+        return ev
+    return ev or srv                      # both
+
+
+def confirmado(nuevo: str, viejo: str | None, text: str, last_bot: str, vigente: bool) -> str | None:
+    """Страховка кодом поверх ответа модели. None — интерес не меняем."""
+    if nuevo not in VALORES or nuevo == viejo:
+        return None
+    if nuevo in ("event", "both") and not vigente:
+        return None                       # ивента нет — в ивент не переключаем
+    ev, srv = senales(text)
+    respuesta = PREGUNTA_PREFERENCIA in (last_bot or "")
+    if nuevo == "agency" and not (srv or respuesta):
+        return None
+    if nuevo == "event" and not (ev or respuesta):
+        return None
+    if nuevo == "both" and not (ev or srv):
+        return None
+    return nuevo
+
+
+async def clasificar(historial: list[dict], text: str, viejo: str | None, chat, cost) -> str:
+    """Один вызов модели интереса. Возврат event/agency/both/unclear; сбой — unclear."""
+    user = {"interes_guardado": viejo or "ninguno",
+            "conversacion": [{"de": "cliente" if m.get("lead") else "anna", "texto": (m.get("texto") or "")[:300]}
+                             for m in historial[-8:]],
+            "ultimo_mensaje": text}
+    try:
+        raw = await chat(ROUTER_MODEL, ROUTER_SYSTEM, user, cost, max_tokens=30, temperature=0.0, retries=1)
+    except Exception:
+        logger.exception("interes: модель интереса упала — интерес не меняю")
+        return "unclear"
+    v = str((raw or {}).get("interes") or "").strip().lower()
+    return v if v in VALORES else "unclear"
+
+
+ROUTER_MODEL = "gpt-4.1-mini"

@@ -32,6 +32,7 @@ import conversation_rules
 import cuestionario
 import db
 import filters
+import interes
 import knowledge
 import memory
 import sender
@@ -180,10 +181,21 @@ AGENCY_ONLY_IDS = frozenset({"agency_site", "anya_instagram", "agency_about", "a
                              "agency_languages", "agency_years"})
 
 
+def _kb(recs: list[dict]) -> list[dict]:
+    """Записи для поиска по базе: без фактов ивента «только для чтения» (их нет в поиске)."""
+    return [r for r in recs if not r.get("solo_lectura")]
+
+
 def es_agencia(lead: dict, cal: dict | None = None) -> bool:
-    """Лид ветки агентства (интерес «agency» или путь услуги без «both»)."""
-    return lead.get("interest") == "agency" or (
-        (cal or {}).get("ruta") == "servicio" and lead.get("interest") != "both")
+    """Лид ветки агентства: интерес «agency»; «both», кроме хода с кодовым словом (решение
+    2026-10-26: оба интереса — ответ в ветке агентства, факты ивента для чтения); путь услуги
+    без сохранённого интереса."""
+    interest, ruta = lead.get("interest"), (cal or {}).get("ruta")
+    if interest == "agency":
+        return True
+    if interest == "both":
+        return ruta != "evento"
+    return ruta == "servicio" and interest != "event"
 
 
 def load_prompt_agencia() -> str:
@@ -1229,7 +1241,10 @@ def check_reply(bubbles: list[str], *, mem: dict, fichas: list[dict], lead: dict
         new = [b for b in new if b.strip() and _words(b)]
         if new and new != bubbles:
             notes.append("убрала предложение созвониться (воронка ивента)")
-            bubbles = new
+            # висящий хвост вырезанного приглашения («¿Te gustaría?») — тоже убираем (2026-10-26)
+            cola = [_drop_sentences(b, lambda x: "?" in x and len(_words(x)) <= 3) for b in new]
+            cola = [b for b in cola if b.strip() and _words(b)]
+            bubbles = cola or new
     # Эмодзи утверждённой фразы темы ивента (🎃) в лимит не считаются (решение 2026-10-23).
     theme = (settings.get("event_theme_phrase") or "").strip()
     hold = "\u0000THEME\u0000"
@@ -1947,6 +1962,7 @@ def build_context(lead: dict, mem: dict, fichas: list[dict], always: dict, user_
 PHOTO_THANKS = "¡Gracias por tu foto, {name}! 😊"
 PHOTO_THANKS_NO_NAME = "¡Gracias por tu foto! 😊"
 CTA_LINK = "Aquí puedes apartar tu lugar: [event_link]"
+ETIQUETA_REASON = "в ответе осталась метка [..]"
 SUMMARY_SENTENCE = "Te espero el [event_date] a las [event_start] en [event_address]"
 _ANGER_RE = re.compile(r"molest|enoj|harto|hart[ao]|fastidi|spam|deja\s+de|no\s+me\s+escrib|"
                        r"no\s+me\s+interesa", re.IGNORECASE)
@@ -2379,7 +2395,7 @@ def servicio_paso(lead: dict, mem: dict, user_text: str) -> dict | None:
         return _result(con_invitacion(servicio.PARA_QUE_LLAMADA, mem, servicio.INVITACION_CORTA))
 
     # Дальше — только лиды агентства (interest=agency); «both» и ивент — как раньше (ревью).
-    agencia = lead.get("interest") == "agency" or (ruta == "servicio" and lead.get("interest") != "both")
+    agencia = es_agencia(lead, {"ruta": ruta})
     if not agencia and not servicio.pregunta_precio(text, "sin_definir"):
         return None
     # Тишина и Аня — только где можно потерять сделку или навредить (решение Арины 2026-10-24)
@@ -2491,13 +2507,95 @@ def salto_a_evento(lead: dict, mem: dict, by_id: dict, user_text: str) -> dict |
     if any("Slavic-Latino Connect Night" in (m.get("text") or "") for m in mem.get("prior") or []
            if memory.autor(m) == "anna_bot"):
         desc = []                       # описание ивента уже звучало — не повторяем
+    return _entrar_evento(lead, mem, desc)
+
+
+def _entrar_evento(lead: dict, mem: dict, desc: list[str]) -> dict | None:
+    """Лид перешёл в ивент (кодовое слово или смена интереса): описание (если не звучало), только
+    недостающее для ивента одним вопросом; всё есть — следующий шаг ивента: фото или ссылка на
+    билет (как после фото), ничего не переспрашивая (решение 2026-10-26)."""
+    ya, settings = mem["ya_hecho"], mem["settings"]
     falta = [k for k in ("name",) if not lead.get(k)] + (["single"] if lead.get("is_single") is not True else [])
     bubbles = list(desc)
+    extra = {}
     if falta:
         bubbles.append(cuestionario.mensaje_faltante(falta, "evento", "").strip())
+    elif not lead.get("photo_received"):
+        bubbles.append(cuestionario.FOTO_PEDIDO)
+    elif not ya.get("enlace_enviado") and not ya.get("boleto_comprado") \
+            and (settings.get("event_link") or "").strip():
+        bubbles.append(CTA_LINK)
+        extra = {"send_event_video": not ya.get("video_enviado")}
     if not bubbles:
         return None
-    return _result(bubbles, funnel_stage="qualifying", extracted={"interest": "event"})
+    return _result(bubbles, funnel_stage="qualifying", extracted={"interest": "event"}, **extra)
+
+
+def _desc_evento(mem: dict, by_id: dict) -> list[str]:
+    """Описание ивента из greeting_event без «Hola, soy Anna» и анкеты; уже звучало — пусто."""
+    if any("Slavic-Latino Connect Night" in (m.get("text") or "") for m in mem.get("prior") or []
+           if memory.autor(m) == "anna_bot"):
+        return []
+    return [b for b in _bubbles_of(by_id.get("greeting_event"))[1:] if not cuestionario.es_compuesta(b)]
+
+
+def cambio_paso(lead: dict, mem: dict, by_id: dict, user_text: str) -> dict | None:
+    """Интерес сменился в этом ходе (решение 2026-10-26): сразу следующий шаг новой ветки. В
+    сообщении вопрос — отвечает обычный путь (модель или готовый шаг), не этот."""
+    cambio = mem.get("cambio_interes")
+    if not cambio or "?" in (user_text or "") or not mem["ya_hecho"].get("presentacion"):
+        return None
+    if _SILENT_TOPIC_RE.search(user_text or "") or servicio.solo_anya(user_text or "") \
+            or servicio.SIN_RESPUESTA_ANYA_RE.search(user_text or ""):
+        return None              # скидка, оплата, гарантии — как раньше, молча Ане (ревью)
+    if cambio[1] == "event":
+        return _entrar_evento(lead, mem, _desc_evento(mem, by_id))
+    if cambio[1] == "agency":
+        falta = [k for k in ("is_single", "age", "profession")
+                 if (lead.get(k) is not True if k == "is_single" else not lead.get(k))]
+        if falta:
+            preguntas = servicio.preguntas_faltantes(falta)
+            if any(_bot_ya_dijo(mem, q) for q in preguntas):
+                return None      # уже спрашивала — не переспрашиваем (ревью)
+            return _result(preguntas, extracted={"interest": "agency"})
+        if not lead.get("photo_received"):
+            return _result([servicio.FOTOS], extracted={"interest": "agency"})
+        inv = con_invitacion([], mem, servicio.INVITACION)
+        return _result(inv, funnel_stage="pitched", extracted={"interest": "agency"}) if inv else None
+    return None
+
+
+def ambos_primero(lead: dict, mem: dict) -> dict | None:
+    """Первое сообщение про обе ветки («el evento y también el servicio»): текст
+    greeting_hola_evento_4p — ивент, личный подбор и один вопрос «¿Qué te interesa más…?»."""
+    cambio = mem.get("cambio_interes")
+    if not cambio or cambio[1] != "both" or mem["ya_hecho"].get("presentacion"):
+        return None
+    return _result(list(interes.AMBOS_PRIMERO), funnel_stage="qualifying", extracted={"interest": "both"})
+
+
+def tras_interes(result: dict, lead: dict, mem: dict, user_text: str) -> dict:
+    """После ответа (решение 2026-10-26): без второго «Muchas gracias!» подряд; ветка агентства на
+    вопрос об ивенте, когда ивента нет, — её фраза про подбор; оба интереса — один раз вопрос
+    «¿Qué te interesa más…?», если в ответе ещё нет вопроса."""
+    msgs = list(result.get("messages") or [])
+    if result.get("action") != "respond" or not msgs:
+        return result
+    paso_fijo = bool(result.get("agenda") or result.get("llamada_lista"))
+    last = (mem.get("ultimo_mensaje_anna") or "").strip().lower()
+    if len(msgs) > 1 and msgs[0].strip() == servicio.GRACIAS and last.startswith("muchas gracias"):
+        msgs = msgs[1:]
+    dichos = " ".join(_salientes(mem))
+    settings = mem.get("settings") or {}
+    if es_agencia(lead, mem.get("calificacion")) and interes.pregunta_evento(user_text) \
+            and not interes.evento_vigente(settings) and servicio.MIERCOLES[1] not in dichos \
+            and servicio.MIERCOLES[1] not in msgs:
+        msgs.append(servicio.MIERCOLES[1])
+    if lead.get("interest") == "both" and not paso_fijo and interes.evento_vigente(settings) \
+            and interes.PREGUNTA_PREFERENCIA not in dichos \
+            and not any(interes.PREGUNTA_PREFERENCIA in m for m in msgs) and "?" not in msgs[-1]:
+        msgs.append(interes.PREGUNTA_PREFERENCIA)
+    return {**result, "messages": msgs} if msgs != result.get("messages") else result
 
 
 def interes_tras_saludo(lead: dict, mem: dict, by_id: dict, user_text: str) -> dict | None:
@@ -2811,6 +2909,12 @@ async def generate_reply(lead: dict, history: list[dict], user_text: str) -> dic
         return result
     try:
         result = await _generate(lead, user_text, prompt, cost)
+        nuevo = lead.pop("_interes_nuevo", None)
+        if nuevo:
+            result["extracted"] = {**(result.get("extracted") or {}), "interest": nuevo}
+            if nuevo == "agency" and lead.get("funnel_stage") != "event_attended":
+                # ушёл из ивента в агентство: напоминания об ивенте ему не нужны (ревью)
+                result["extracted"]["selected_service"] = "agency"
     except Exception as e:
         logger.exception("rag: сбой режима")
         await _tech_alert(repr(e), lead.get("phone"))
@@ -2828,8 +2932,35 @@ async def generate_reply(lead: dict, history: list[dict], user_text: str) -> dic
     return result
 
 
+async def _interes_del_turno(lead: dict, mem: dict, user_text: str, cost: Cost) -> tuple | None:
+    """Текущий интерес по всему разговору (решение 2026-10-26): модель интереса только при словах
+    другой ветки, страховка кодом. Возврат (было, стало) или None — интерес не меняется."""
+    viejo = lead.get("interest")
+    last = mem.get("ultimo_mensaje_anna") or ""
+    if not interes.necesita_modelo(user_text, viejo, last):
+        return None
+    historial = [{"lead": memory.autor(m) == "lead", "texto": m.get("text") or ""}
+                 for m in mem.get("prior") or []]
+    propuesta = await interes.clasificar(historial, user_text, viejo, _chat, cost)
+    nuevo = interes.confirmado(propuesta, viejo, user_text, last,
+                               interes.evento_vigente(mem.get("settings") or {}))
+    logger.info("interes [%s]: %s → модель %s → %s", lead.get("phone"), viejo, propuesta, nuevo or viejo)
+    return (viejo, nuevo) if nuevo else None
+
+
 async def _generate(lead: dict, user_text: str, prompt: str, cost: Cost) -> dict:
     mem = await memory.build(lead, user_text)
+    cambio = await _interes_del_turno(lead, mem, user_text, cost)
+    if cambio:
+        lead["interest"] = cambio[1]
+        lead["_interes_nuevo"] = cambio[1]          # generate_reply кладёт в extracted (main сохранит)
+        mem = await memory.build(lead, user_text)   # анкета и маршрут — по новому интересу
+        mem["cambio_interes"] = cambio
+    result = await _generate_turno(lead, user_text, prompt, cost, mem)
+    return tras_interes(result, lead, mem, user_text)
+
+
+async def _generate_turno(lead: dict, user_text: str, prompt: str, cost: Cost, mem: dict) -> dict:
     pre = pre_repeticion(mem, user_text)
     if pre is not None:
         return pre
@@ -3189,6 +3320,12 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
         reply["rag_meta"] = {**meta, "fuentes": [f"scenario:{top['id']}"]}
         return await _literal_checked(reply, lead, f"scenario:{top['id']}", meta)
 
+    # 1.5. Первое сообщение про обе ветки — её текст про ивент и подбор, один вопрос (2026-10-26).
+    ambos = ambos_primero(lead, mem)
+    if ambos:
+        ambos["rag_meta"] = {**meta, "fuentes": ["interes_ambos"], "literal": True}
+        return await _literal_checked(ambos, lead, "interes_ambos", meta)
+
     # 2. base_script при точном совпадении ситуации.
     recs = knowledge.usable(await knowledge.records(), settings, knowledge.today_cdmx())
     by_id = {r["id"]: r for r in recs}
@@ -3242,7 +3379,7 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
 
     # 2.39. Кодовое слово «novia rusa» от лида, который уже в разговоре (в том числе в ветке
     # агентства): переход в ветку ивента без повторов (раунд 2026-10-24).
-    salto = salto_a_evento(lead, mem, by_id, user_text)
+    salto = salto_a_evento(lead, mem, by_id, user_text) or cambio_paso(lead, mem, by_id, user_text)
     if salto:
         salto["rag_meta"] = {**meta, "fuentes": ["codigo_novia_rusa"], "literal": True}
         return await _literal_checked(salto, lead, "codigo_novia_rusa", meta)
@@ -3346,7 +3483,7 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
 
     # 2.8. Ветка агентства только её словами (решение 2026-10-24): на что у Ани нет готового
     # ответа — не модель, а тишина, ручной режим и алерт Ане.
-    if lead.get("interest") == "agency" or (cal.get("ruta") == "servicio" and lead.get("interest") != "both"):
+    if es_agencia(lead, cal):
         if "[фото" in (user_text or ""):
             # фото без анкеты в истории — тот же её порядок: недостающий вопрос или приглашение
             datos = {k: lead.get(k) for k in ("is_single", "age", "profession")}
@@ -3377,6 +3514,12 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
         # ФАКТЫ агентства — все активные записи AGENCY_FACT_IDS (их ~20): по близости к вопросу,
         # но без отсечения, чтобы нужный факт не потерялся при поиске (раунд 2026-10-24)
         fichas = await knowledge.search(vec, recs, embed_records, top_k=len(recs), min_score=-1.0)
+        if interes.pregunta_evento(user_text):
+            # вопрос об ивенте в ветке агентства: факты ивента для чтения, метки подставлены;
+            # ивента нет — «Ahora no hay un evento próximo.» (решение 2026-10-26). Мимо поиска —
+            # всегда в ФАКТАХ и в источниках проверки.
+            evento = interes.hechos_evento(by_id, settings, user_text)
+            fichas, recs = fichas + evento, recs + evento
     else:
         fichas = await knowledge.search(vec, recs, embed_records, top_k=TOP_K)
     always = ({"estilo": [], "ejemplos_buenos": []} if agencia else knowledge.always_in_context(recs))
@@ -3413,7 +3556,7 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
             out = await _chat_robust(MODEL, FALLBACK_MODEL, prompt, context, cost, parse=_parse_model)
             if out["falta_dato"] and out["query_extra"]:
                 vec2 = (await _embed_batch([out["query_extra"]], cost))[0]
-                more = await knowledge.search(vec2, recs, embed_records, top_k=TOP_K)
+                more = await knowledge.search(vec2, _kb(recs), embed_records, top_k=TOP_K)
                 seen = {f["id"] for f in fichas}
                 fichas = fichas + [f for f in more if f["id"] not in seen]
                 context["fichas"] = [knowledge.ficha_for_model(f) for f in fichas]
@@ -3545,6 +3688,16 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
                 if new != bubbles:
                     notes.append("убрала имя лида (было в последних 3 ответах)")
                     bubbles = [b for b in new if b.strip()] or bubbles
+        if agencia and not reason and interes.etiquetas(bubbles):
+            # метка вида [event_date] в ответе агентства: брак — одна повторная попытка, потом
+            # метка вырезается (решение 2026-10-26)
+            if intento == 1:
+                reason = ETIQUETA_REASON
+            else:
+                notes.append(f"вырезала метки {interes.etiquetas(bubbles)}")
+                bubbles = interes.quitar_etiquetas(bubbles)
+                if not bubbles:
+                    reason = "после проверок ответ пустой"
         meta["notas"] = notes
         if reason:
             fallo = (reason, "числа" in reason)
@@ -3608,7 +3761,7 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
         if intento == 1:
             # повторная попытка: поиск по одному тексту лида, шире, и подсказка модели
             logger.info("rag: проверка не прошла (%s) — повторная попытка с другим поиском", fallo[0])
-            more = await knowledge.search(vec_user, recs, embed_records, top_k=TOP_K * 2)
+            more = await knowledge.search(vec_user, _kb(recs), embed_records, top_k=TOP_K * 2)
             seen = {f["id"] for f in fichas}
             fichas = fichas + [f for f in more if f["id"] not in seen]
             context["fichas"] = [knowledge.ficha_for_model(f) for f in fichas]
@@ -3621,6 +3774,10 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
                     "Tu respuesta anterior no contestó lo que preguntó el cliente. Contesta "
                     "exactamente cada pregunta que tenga dato en las fichas, en un solo mensaje "
                     "(una o dos burbujas). Si ninguna pregunta tiene dato: falta_dato=true.")
+            if fallo[0] == ETIQUETA_REASON:
+                context["reintento"] = (
+                    "Tu respuesta anterior tenía una etiqueta entre corchetes (como [event_date]). "
+                    "Escribe los datos reales tal como vienen en las fichas, sin corchetes.")
             if fallo[0] == MONEY_REASON:
                 context["reintento"] = (
                     "Tu respuesta anterior tenía un monto o una moneda. Del servicio nunca das "

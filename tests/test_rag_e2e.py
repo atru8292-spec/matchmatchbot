@@ -216,7 +216,7 @@ async def test_c_service_path(monkeypatch):
     assert all_text(r) == [rag.servicio.FOTOS]
     r = await d.say("", photo=True)
     assert r["rag_meta"]["fuentes"] == ["service_pitch"]
-    assert all_text(r) == [rag.servicio.GRACIAS, rag.servicio.INVITACION]
+    assert all_text(r) == [rag.servicio.INVITACION], "без второго «Muchas gracias!» подряд (2026-10-26)"
     assert not any(rag.suma_no_evento(x) for x in r["messages"]), "цены услуги нет"
     from tests import agenda_stub
     import agenda

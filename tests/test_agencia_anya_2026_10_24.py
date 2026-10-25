@@ -90,7 +90,8 @@ async def test_full_agency_dialog(monkeypatch):
     r = await d.say("35, abogado, soltero")
     assert all_text(r) == [servicio.FOTOS]
     r = await d.say("", photo=True)
-    assert all_text(r) == [servicio.GRACIAS, servicio.INVITACION]
+    # прошлое сообщение — её «Muchas gracias! Y por último…»: второго «Muchas gracias!» нет (2026-10-26)
+    assert all_text(r) == [servicio.INVITACION]
     r = await d.say("¿para qué la foto?")
     assert all_text(r) == [servicio.PARA_QUE_FOTO]
     r = await d.say("¿cuánto cuesta?")

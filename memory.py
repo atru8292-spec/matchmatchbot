@@ -478,7 +478,11 @@ def ruta(lead: dict, user_text: str) -> str:
     if interest == "agency":
         return "servicio"
     if interest == "both":
-        return "evento" if _EVENT_WORD_RE.search(user_text or "") else "servicio"
+        # оба интереса — ветка агентства, факты ивента для чтения (решение 2026-10-26); гость
+        # ивента (купил билет) — путь ивента, как раньше (ревью: старые лиды с both)
+        if lead.get("funnel_stage") == "event_attended":
+            return "evento"
+        return "servicio"
     return "evento" if _EVENT_WORD_RE.search(user_text or "") else "sin_definir"
 
 
