@@ -29,6 +29,7 @@ import ai_conversation as rag  # noqa: E402
 import escalation  # noqa: E402
 import filters  # noqa: E402
 import knowledge  # noqa: E402
+import memory  # noqa: E402
 import main as bot_main  # noqa: E402
 import sender  # noqa: E402
 import servicio  # noqa: E402
@@ -153,6 +154,7 @@ async def say(d, text, photo=False, dialog=""):
             return None
     r = await d.say(text, photo=photo)
     used = STATE["calls"] - calls0
+    ruta = memory.ruta(d.lead, text or "")
     meta = r.get("rag_meta") or {}
     msgs = list(r.get("messages") or []) + list(r.get("after_media") or [])
     if STATE["stopped"] and r["action"] == "silent" and "техническ" in (r.get("silent_reason") or ""):
@@ -173,6 +175,9 @@ async def say(d, text, photo=False, dialog=""):
         "llamada_lista": r.get("llamada_lista"),
         "sin_respuesta": r.get("sin_respuesta"),
         "idioma": (r.get("rag_estado") or {}).get("idioma"),
+        "interest": d.lead.get("interest"), "ruta": ruta,
+        "agencia": rag.es_agencia(d.lead, {"ruta": ruta}),
+        "agenda": r.get("agenda"), "action": r.get("action"),
     })
     return r
 
@@ -184,6 +189,10 @@ async def main() -> int:
     prep = [("Hola, busco conocer una mujer eslava para algo serio", 0), ("Luis, 35, abogado, soltero", 0), ("", 1)]
     # раунд «только испанский» (2026-10-24)
     solo = os.environ.get("LIVE_ONLY")          # «3,4,5» — только эти диалоги
+    if os.environ.get("LIVE_SET") == "route":
+        await dialogos_ruta(solo)
+        print(json.dumps({"rows": ROWS, "state": STATE}, ensure_ascii=False, indent=1, default=str))
+        return 0
     if os.environ.get("LIVE_SET") == "pitched":
         await dialogos_pitched()
         print(json.dumps({"rows": ROWS, "state": STATE}, ensure_ascii=False, indent=1, default=str))
@@ -230,6 +239,79 @@ async def dialogos_pitched():
         pitched(d)
         for t in turnos:
             await say(d, t, False, nombre)
+        mp.undo()
+
+
+# Смена интереса посреди переписки (диагностика 2026-10-26). ANKETA — ответ на вопрос бота:
+# фото, если просит фото, иначе данные лида; до трёх раз, пока бот спрашивает анкету.
+ANKETA = "ANKETA"
+DATOS = "Carlos, soltero, 38, ingeniero"
+RUTAS = (
+    ("1·агентство→ивент", ["Busco una mujer eslava", ANKETA, "y hay algún evento?", "me interesa el evento"]),
+    ("2·ивент→агентство", ["Vi el evento", ANKETA, "no puedo ir en esa fecha, tienen algo más personal?",
+                           "sí, platícame del servicio", "sí", "SI_OFERTA"]),
+    ("3·оба сразу", ["Me interesa el evento y también el servicio", "cómo funciona el servicio?"]),
+    ("4·кодовое слово в агентстве", ["Busco una mujer eslava para algo serio", ANKETA, "vi novia rusa en instagram"]),
+    ("5·novia rusa→услуга", ["novia rusa", ANKETA, "mejor quiero el servicio personalizado, cuánto cuesta?"]),
+    ("6·общее→агентство", ["Hola, quiero una novia", "la agencia", ANKETA, "sí", "SI_OFERTA"]),
+    ("7·ивент дорого→услуга", ["Hola, me interesa el evento", ANKETA, "es muy caro",
+                               "y el servicio personalizado cuánto cuesta?"]),
+)
+_PIDE_FOTO = re.compile(r"\bfoto", re.IGNORECASE)
+_PIDE_DATOS = re.compile(r"soltero|edad|a[nñ]os|dedicas|nombre|llamas|platicame de ti", re.IGNORECASE)
+
+
+def _ultimo_bot(d) -> str:
+    out = []
+    for m in reversed(d.history):
+        if m["sender"] != "anna":
+            break
+        out.append(m["text"] or "")
+    return "\n".join(reversed(out))
+
+
+async def _anketa(d, nombre):
+    dado = False
+    for _ in range(3):
+        last = _ultimo_bot(d)
+        if _PIDE_FOTO.search(last) and not d.lead.get("photo_received"):
+            await say(d, "", True, nombre)
+        elif _PIDE_DATOS.search(last) and "?" in last:
+            await say(d, DATOS if not dado else "ya te dije: soltero, 38, ingeniero", False, nombre)
+            dado = True
+        else:
+            return
+
+
+async def dialogos_ruta(solo=None):
+    from tests import agenda_stub
+    for nombre, turnos in RUTAS:
+        if solo and nombre.split("·")[0] not in solo.split(","):
+            continue
+        mp, d = new_dialog()
+        agenda_stub.Calendario(mp, d.lead)
+        if os.environ.get("LIVE_FAKE"):
+            # бесплатный предпросмотр: модель — заглушка (сколько ходов уйдёт в модель)
+            from tests.test_rag_e2e import model as fake_model
+
+            async def fake_chat(model_name, system, user, cost, **kw):
+                STATE["calls"] += 1
+                if model_name == rag.CHECK_MODEL:
+                    return {"afirmaciones": []}
+                return fake_model(["[ответ модели]"])
+            mp.setattr(rag, "_chat", fake_chat)
+
+            async def fake_embed(texts, cost=None):
+                return [[1.0, float(len(t) % 7)] for t in texts]
+            mp.setattr(rag, "_embed_batch", fake_embed)
+        for t in turnos:
+            if t == ANKETA:
+                await _anketa(d, nombre)
+            elif t == "SI_OFERTA":
+                if "Estas disponible" in _ultimo_bot(d) or "te queda" in _ultimo_bot(d):
+                    await say(d, "sí", False, nombre)
+            else:
+                await say(d, t, False, nombre)
         mp.undo()
 
 
