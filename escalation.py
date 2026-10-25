@@ -360,19 +360,25 @@ async def notify_partial_answer(lead: dict, last_msg: str, preguntas: list[str])
 
 
 async def notify_call_ready(lead: dict, last_msg: str, nombre: str | None = None,
-                            email: str | None = None) -> None:
-    """Лид согласился на звонок и дал имя и почту — время и приглашение делает Аня
-    (2026-10-24). Ане и Арине."""
+                            email: str | None = None, cuando: str | None = None) -> None:
+    """Лид дал имя и почту для звонка. Ане и Арине. cuando — бот уже записал его на звонок
+    (agenda, 2026-10-26): «📞 Лид записан на …», Аня шлёт ссылку. Без записи — как раньше
+    (2026-10-24): время и приглашение делает Аня."""
     phone = (lead or {}).get("phone", "")
     digits = "+" + phone[3:] if phone.startswith("wa_") else phone
+    if cuando:
+        head = f"📞 Лид записан на {cuando}. Отправь ему ссылку на звонок\n"
+        tail = f"👉 Открыть чат: {_wa_link(phone)}"
+    else:
+        head = "📞 Лид готов к созвону\n⏰ Ответь лиду, он ждёт времени звонка\n"
+        tail = f"👉 Назначь время и пришли приглашение: {_wa_link(phone)}"
     text = (
-        "📞 Лид готов к созвону\n"
-        "⏰ Ответь лиду, он ждёт времени звонка\n"
+        head +
         f"Имя: {nombre or _lead_name(lead)}\n"
         f"Email: {email or 'не дал'}\n"
         f"Номер: {digits}\n"
         f"Последнее сообщение: «{(last_msg or '')[:200]}»\n"
-        f"👉 Назначь время и пришли приглашение: {_wa_link(phone)}"
+        + tail
     )
     await _send_business_alert(text, lead_action_kb(phone) if phone else None,
                                phone=phone, also_dev=True)

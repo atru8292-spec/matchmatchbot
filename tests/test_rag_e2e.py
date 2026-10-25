@@ -203,7 +203,7 @@ async def test_b2_buy_without_name(monkeypatch):
 async def test_c_service_path(monkeypatch):
     """(в) услуга словами Ани (2026-10-24): «hola» → «quiero conocer mujeres rusas» → её первый
     ответ и её анкета → её вопрос по недостающему → фото → «Muchas gracias!» и приглашение на
-    звонок без времени → «sí» → её вопрос про имя и почту."""
+    звонок без времени → «sí» → бот предлагает ближайший час (2026-10-26)."""
     d = Dialog(monkeypatch)
     await d.say("hola")
     r = await d.say("quiero conocer mujeres rusas")
@@ -218,8 +218,11 @@ async def test_c_service_path(monkeypatch):
     assert r["rag_meta"]["fuentes"] == ["service_pitch"]
     assert all_text(r) == [rag.servicio.GRACIAS, rag.servicio.INVITACION]
     assert not any(rag.suma_no_evento(x) for x in r["messages"]), "цены услуги нет"
+    from tests import agenda_stub
+    import agenda
+    agenda_stub.Calendario(monkeypatch, d.lead)
     r = await d.say("sí")
-    assert r["messages"] == [rag.servicio.NOMBRE_EMAIL]
+    assert r["messages"] == [agenda.oferta_texto(agenda_stub.NOW.replace(hour=11))], "запись на звонок (2026-10-26): бот предлагает время"
 
 @pytest.mark.asyncio
 async def test_d_age_profession_answer(monkeypatch):

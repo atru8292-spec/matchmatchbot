@@ -13,12 +13,14 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+import agenda
 import ai_conversation as rag
 import db
 import escalation
 import knowledge
 import main
 import servicio
+from tests import agenda_stub
 from tests.test_rag_e2e import SETTINGS, Dialog, all_text, model
 
 THEME = "Esta vez es temática de Halloween 🎃"
@@ -82,6 +84,7 @@ async def test_full_agency_dialog(monkeypatch):
     """Сухой прогон (2026-10-24, третья итерация): услуга → анкета → фото → для чего фото → цена →
     для чего звонок → как работает → Канкун → «sí, llámame» → имя и почта."""
     d = Dialog(monkeypatch, settings=EV)
+    cal = agenda_stub.Calendario(monkeypatch, d.lead)
     r = await d.say("Hola, busco conocer una mujer eslava para algo serio")
     assert all_text(r) == [servicio.BIENVENIDA, servicio.ANKETA]
     r = await d.say("35, abogado, soltero")
@@ -98,8 +101,11 @@ async def test_full_agency_dialog(monkeypatch):
     assert all_text(r) == servicio.COMO_FUNCIONA, "приглашение было в прошлом ответе"
     r = await d.say("no vivo en CDMX, estoy en Cancún")
     assert all_text(r) == ["en Cancún te podemos ayudar con matchmaking personalizado"]
+    # запись на звонок (решение владелицы 2026-10-26): бот предлагает ближайший час, лид соглашается
     r = await d.say("sí, llámame")
-    assert all_text(r) == [servicio.NOMBRE_EMAIL]
+    assert all_text(r) == [agenda.oferta_texto(agenda_stub.NOW.replace(hour=11))]
+    r = await d.say("sí")
+    assert all_text(r)[-1] == servicio.NOMBRE_EMAIL and len(cal.created) == 1
     r = await d.say("Luis Pérez García, luis.perez@gmail.com")
     assert r["messages"] == [servicio.GRACIAS] and r["llamada_lista"] is True
     assert r["llamada_datos"] == {"nombre": "Luis Pérez García", "email": "luis.perez@gmail.com"}
@@ -111,9 +117,12 @@ async def test_full_agency_dialog(monkeypatch):
 @pytest.mark.asyncio
 async def test_name_without_email_asks_email_then_alert(monkeypatch):
     d = started(Dialog(monkeypatch, lead=AGENCIA))
+    agenda_stub.Calendario(monkeypatch, d.lead)
     d._add("anna", servicio.INVITACION)
     r = await d.say("sí")
-    assert all_text(r) == [servicio.NOMBRE_EMAIL]
+    assert all_text(r) == [agenda.oferta_texto(agenda_stub.NOW.replace(hour=11))]
+    r = await d.say("ok")
+    assert all_text(r)[-1] == servicio.NOMBRE_EMAIL
     r = await d.say("Luis Pérez")
     assert all_text(r) == [servicio.CORREO]
     r = await d.say("luis@gmail.com")
@@ -132,7 +141,7 @@ async def test_main_name_email_manual_and_alert_nothing_to_lead(monkeypatch):
     await main._apply_ai_result("wa_5215512345678", {"phone": "wa_5215512345678"}, "Luis Pérez, l@x.com", result)
     upd.assert_any_await("wa_5215512345678", mode="manual")
     alert.assert_awaited_once()
-    assert alert.call_args.kwargs == {"nombre": "Luis Pérez", "email": "l@x.com"}
+    assert alert.call_args.kwargs == {"nombre": "Luis Pérez", "email": "l@x.com", "cuando": None}
     send.assert_not_awaited()
 
 
@@ -320,10 +329,11 @@ async def test_dogon_reply_no_gives_profiles_and_call(monkeypatch):
     d = started(Dialog(monkeypatch, lead={**AGENCIA, "is_single": True, "age": 35, "profession": "abogado"}))
     for b in servicio.DOGON:
         d._add("anna", b)
+    agenda_stub.Calendario(monkeypatch, d.lead)
     r = await d.say("No, nada")
     assert all_text(r) == servicio.DOGON_NO
     r = await d.say("sí")
-    assert all_text(r) == [servicio.NOMBRE_EMAIL]
+    assert all_text(r) == [agenda.oferta_texto(agenda_stub.NOW.replace(hour=11))]
 
 
 @pytest.mark.asyncio

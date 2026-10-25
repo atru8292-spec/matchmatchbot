@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import pytest
 
+import agenda
 import ai_conversation as rag
 import knowledge
 import servicio
 from tests.test_agencia_anya_2026_10_24 import AGENCIA, lead_ready, pitched, started
+from tests import agenda_stub
 from tests.test_rag_e2e import Dialog, all_text, model
 
 BY = {r["id"]: r for r in knowledge.load_seed()}
@@ -106,8 +108,9 @@ async def test_second_hola_hola_de_nuevo(monkeypatch):
 @pytest.mark.asyncio
 async def test_ok_after_invite_is_acceptance(monkeypatch):
     d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 0)
+    agenda_stub.Calendario(monkeypatch, d.lead)
     r = await d.say("ok")
-    assert all_text(r) == [servicio.NOMBRE_EMAIL]
+    assert all_text(r) == [agenda.oferta_texto(agenda_stub.NOW.replace(hour=11))]
 
 
 # ── 4. повторный вопрос и ссылка ──

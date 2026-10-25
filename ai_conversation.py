@@ -25,6 +25,7 @@ from pathlib import Path
 
 import httpx
 
+import agenda
 import ai
 import antirepeticion
 import conversation_rules
@@ -2301,8 +2302,8 @@ def _repite(mem: dict, text: str, detector, tema: str) -> dict | None:
 
 def servicio_paso(lead: dict, mem: dict, user_text: str) -> dict | None:
     """Ветка агентства словами Ани (решения Арины 2026-10-24), кодом, без модели.
-    До звонка с Аней и не дальше: время, контракт, документы, оплата, суммы — только Аня.
-    None — не наш случай."""
+    До звонка с Аней и не дальше: контракт, документы, оплата, суммы — только Аня. Время звонка
+    назначает agenda.paso (решение владелицы 2026-10-26), он стоит раньше. None — не наш случай."""
     text = user_text or ""
     cal, settings, ya = mem["calificacion"], mem["settings"], mem["ya_hecho"]
     ruta = cal.get("ruta") or memory.ruta(lead, text)
@@ -2323,9 +2324,11 @@ def servicio_paso(lead: dict, mem: dict, user_text: str) -> dict | None:
                 estado["nombre_completo"] = nombre
             return _result([servicio.CORREO], rag_estado=estado)
         # её «Muchas gracias!» один раз, дальше молчим (ручной режим, алерт Ане)
+        # записан на звонок (agenda) — стадия остаётся «Записан на звонок»
+        etapa = "videocall_set" if lead.get("videocall_event_id") else "pitched"
         return _result([servicio.GRACIAS], llamada_lista=True,
                        llamada_datos={"nombre": nombre, "email": email},
-                       extracted={"email": email} if email else {}, funnel_stage="pitched")
+                       extracted={"email": email} if email else {}, funnel_stage=etapa)
 
     # Догон (её цепочка): «Estas saliendo con alguien?» → «no» — профили и видеозвонок.
     if last.endswith(servicio.DOGON[-1]):
@@ -2971,6 +2974,9 @@ async def guardia_repeticion(result: dict, mem: dict, lead: dict, user_text: str
     в 4 ответа."""
     if result.get("action") != "respond" or not result.get("messages"):
         return result
+    if (result.get("agenda") or {}).get("paso") in agenda.RESERVA:
+        # запись на звонок уже сделана (Google + БД) — подтверждение лиду не вырезаем
+        return result
     meta_r = result.get("rag_meta") or {}
     modelo = not meta_r.get("literal") and not (set(meta_r.get("fuentes") or []) & _FUENTES_CODIGO)
     original = list(result["messages"])
@@ -3282,6 +3288,14 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     # 2.515. Услуга без цены: звонок вместо суммы, согласие на звонок — Ане (решения 2026-10-24);
     # после скидок/оплаты (2.5) и тем вне базы (2.51) — они важнее (ревью 2026-10-24).
     mem["by_id"] = by_id
+    # 2.514. Запись на звонок (решение владелицы 2026-10-26): согласие на звонок, наше
+    # предложение времени, его время, перенос — кодом через booking и Google Календарь.
+    # Только ветка агентства; ивент — как раньше.
+    paso_agenda = await agenda.paso(lead, mem, user_text, agencia)
+    if paso_agenda is not None:
+        extra = {k: v for k, v in paso_agenda.items() if k != "messages"}
+        return _result(paso_agenda["messages"], **extra,
+                       rag_meta={**meta, "fuentes": ["agenda"], "literal": True})
     paso_srv = servicio_paso(lead, mem, user_text)
     if paso_srv is not None:
         if paso_srv["action"] == "silent":
@@ -3661,7 +3675,8 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     if out["send_event_photo"] and not mem["ya_hecho"].get("foto_enviada") and not mem.get("agencia"):
         result["send_event_photo"] = True
     await _attach_media_captions(result, lead)
-    # Время звонка бот не назначает (решение Арины 2026-10-24): лид согласился — Аня сама.
-    if out["proposed_videocall_at"]:
+    # Ивент: время звонка модель не назначает. Ветка агентства записывает на звонок кодом
+    # (agenda, решение владелицы 2026-10-26), время модели там не используется.
+    if out["proposed_videocall_at"] and not agencia:
         notes.append("запись на звонок не делаю (время назначает Аня)")
     return result

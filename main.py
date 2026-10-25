@@ -16,6 +16,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
 
 import actions
+import agenda
 import ai
 import ai_conversation
 import booking
@@ -736,8 +737,11 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
             await db.update_lead_fields(phone, mode="manual")
         except Exception:
             logger.exception("не смог поставить manual (готов к созвону) [%s]", phone)
+        cuando = None
+        if lead.get("videocall_event_id") and isinstance(lead.get("videocall_at"), datetime):
+            cuando = booking.fmt_es(lead["videocall_at"])     # записан ботом (agenda, 2026-10-26)
         await escalation.notify_call_ready(lead, combined, nombre=datos.get("nombre"),
-                                           email=datos.get("email"))
+                                           email=datos.get("email"), cuando=cuando)
         if result.get("funnel_stage"):
             try:
                 await db.set_funnel_stage(phone, result["funnel_stage"], meta={"scenario_id": None})
@@ -796,6 +800,12 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
             fresh = None
         if fresh and fresh.get("mode") == "manual":
             logger.info("rag [%s]: пока бот думал, лид ушёл в ручной режим — ответ не шлю", phone)
+            info = result.get("agenda") or {}
+            if info.get("paso") in agenda.RESERVA and info.get("when"):
+                # звонок уже записан в календарь, а подтверждение лиду не ушло — сказать Ане
+                await escalation.notify_escalation(
+                    lead, f"Бот записал лида на звонок ({booking.fmt_es(datetime.fromisoformat(info['when']))}), "
+                    "но подтверждение не ушло: чат уже у тебя", combined)
             return
 
     # respond / escalate — стадию ставит AI (если вернул валидную).
@@ -811,6 +821,14 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
             await escalation.notify_partial_answer(lead, combined, result["sin_respuesta"])
         except Exception:
             logger.exception("алерт «ответил не на всё» не ушёл [%s]", phone)
+    if result.get("agenda_error"):
+        # Запись на звонок не удалась (Google не настроен или упал): лиду её тёплое «Déjame
+        # confirmar…», ручной режим, время назначает Аня (решение владелицы 2026-10-26).
+        try:
+            await db.update_lead_fields(phone, mode="manual")
+        except Exception:
+            logger.exception("agenda ERROR: не смог поставить manual [%s]", phone)
+        await escalation.notify_escalation(lead, agenda.ALERTA_ERROR, combined)
     if result.get("pasar_a_manual"):
         # «Suerte! 😍» лиду, который уже с кем-то встречается, — дальше бот молчит (2026-10-24).
         try:
