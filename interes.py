@@ -121,6 +121,19 @@ def hechos_evento(by_id: dict, settings: dict, user_text: str) -> list[dict]:
     return out
 
 
+def tarjeta_evento(settings: dict) -> dict:
+    """Карточка ивента для ветки агентства, когда лид спросил про ивент: реальные значения (метки
+    подставлены). Ивента нет или прошёл — только «нет ближайшего ивента»."""
+    if not evento_vigente(settings):
+        return {"hay_evento": False, "nota": SIN_EVENTO}
+    card = {"hay_evento": True, "nombre": "Slavic-Latino Connect Night",
+            "cuando": render_evento("[event_weekday] [event_date], [event_start]", settings),
+            "lugar": render_evento("[event_address]", settings),
+            "tema": (settings.get("event_theme_phrase") or "").strip() or None,
+            "nota": "El cliente pregunta por el evento: contesta con estos datos y las fichas del evento."}
+    return {k: v for k, v in card.items() if v}
+
+
 def pregunta_evento(text: str) -> bool:
     """Лид спрашивает про ивент («¿hay algún evento?», «¿cuándo es la fiesta?»)."""
     return bool(_EVENTO_RE.search(text or "")) or bool(servicio.es_codigo(text or ""))

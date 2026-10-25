@@ -3542,6 +3542,10 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
                                        "preguntas": mem["no_responder"]}
         context["invite_allowed"] = invite_ok
         context["evento_actual"] = None        # ивент не упоминаем, если лид сам не спросил
+        if interes.pregunta_evento(user_text):
+            # спросил про ивент (решение 2026-10-26): реальные данные или «ивента нет» — иначе
+            # модель без карточки пишет «ahora no tenemos evento» (живой прогон 2026-10-26)
+            context["evento_actual"] = interes.tarjeta_evento(settings)
     meta["memoria_tokens"] = len(json.dumps(
         {k: context[k] for k in ("memoria", "historial", "calificacion")},
         ensure_ascii=False, default=str)) // 4

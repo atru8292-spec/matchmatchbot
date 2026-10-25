@@ -291,7 +291,8 @@ def preguntas_faltantes(falta: list[str]) -> list[str]:
 def ofrecio_llamada(last_bot: str | None) -> bool:
     """Последнее сообщение бота предлагало звонок вопросом."""
     last = last_bot or ""
-    return bool(_CALL_OFFER_RE.search(last)) and "?" in last
+    # «Si quieres, podemos agendar una llamada…» без «?» — тоже предложение (прогон 2026-10-26)
+    return bool(_CALL_OFFER_RE.search(last)) and ("?" in last or bool(_OFERTA_RE.search(last)))
 
 
 def acepta_llamada(text: str, ofrecida: bool = True) -> bool:

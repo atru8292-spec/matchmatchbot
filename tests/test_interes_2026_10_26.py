@@ -337,3 +337,37 @@ def test_legacy_both_ticket_buyer_stays_event():
     import memory
     assert memory.ruta({"interest": "both", "funnel_stage": "event_attended"}, "¿dónde es?") == "evento"
     assert memory.ruta({"interest": "both"}, "¿dónde es?") == "servicio"
+
+
+# ───────────────────────── по живому прогону 2026-10-26 ─────────────────────────
+
+@pytest.mark.parametrize("settings,hay", [(SETTINGS, True), ({**SETTINGS, "event_active": "0"}, False),
+                                          ({**SETTINGS, "event_date": "2026-01-10"}, False)],
+                         ids=["активен", "не активен", "прошёл"])
+@pytest.mark.asyncio
+async def test_agency_event_question_gets_event_card(monkeypatch, settings, hay):
+    """Без карточки модель агентства писала «ahora no tenemos evento»: теперь карточка с реальными
+    данными, а если ивента нет — только «нет ближайшего ивента»."""
+    router(monkeypatch, {"y hay algún evento?": "both"})
+    d = pitched(started(Dialog(monkeypatch, lead={**lead_ready(), "name": "Carlos"}, settings=settings)))
+    seen = capture_context(monkeypatch, d)
+    d.models["y hay algún evento?"] = model(["Sí."] if hay else ["Por ahora no hay un evento próximo."])
+    await d.say("y hay algún evento?")
+    card = seen[-1]["evento_actual"]
+    assert card["hay_evento"] is hay
+    if hay:
+        assert card["cuando"] == "miércoles 18 de noviembre, 8:30 PM" and card["lugar"] == "Roma Norte, CDMX"
+    else:
+        assert "cuando" not in card and card["nota"] == interes.SIN_EVENTO
+
+
+@pytest.mark.asyncio
+async def test_model_invitation_without_question_mark_then_yes_books(monkeypatch):
+    """Модель позвала «Si quieres, podemos agendar una llamada…» без «?» — «sí, platícame del
+    servicio» это согласие: бот предлагает время."""
+    router(monkeypatch, {})
+    d = pitched(started(Dialog(monkeypatch, lead={**lead_ready(), "name": "Carlos"})))
+    agenda_stub.Calendario(monkeypatch, d.lead)
+    d._add("anna", "Si quieres, podemos agendar una llamada corta y te platico en más detalle cómo funciona.")
+    r = await d.say("sí, platícame del servicio")
+    assert all_text(r) == [agenda.oferta_texto(agenda_stub.NOW.replace(hour=11))]

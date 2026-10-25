@@ -189,8 +189,10 @@ async def main() -> int:
     prep = [("Hola, busco conocer una mujer eslava para algo serio", 0), ("Luis, 35, abogado, soltero", 0), ("", 1)]
     # раунд «только испанский» (2026-10-24)
     solo = os.environ.get("LIVE_ONLY")          # «3,4,5» — только эти диалоги
-    if os.environ.get("LIVE_SET") == "route":
+    if os.environ.get("LIVE_SET") in ("route", "route2"):
         await dialogos_ruta(solo)
+        if os.environ.get("LIVE_SET") == "route2":
+            await dialogos_regresion(solo)
         print(json.dumps({"rows": ROWS, "state": STATE}, ensure_ascii=False, indent=1, default=str))
         return 0
     if os.environ.get("LIVE_SET") == "pitched":
@@ -312,6 +314,39 @@ async def dialogos_ruta(solo=None):
                     await say(d, "sí", False, nombre)
             else:
                 await say(d, t, False, nombre)
+        mp.undo()
+
+
+# Регрессия 2026-10-26 (после маршрута по интересу): подготовка кодом, как LIVE_SET=pitched.
+REGRESION = (
+    # по стоимости и важности: без модели — первыми, при лимите не прогонятся последние
+    ("R·english", None, ["Hi, I'm looking for a serious relationship with a Slavic woman"]),
+    ("R·ok×2", "pitched", ["ok", "ok"]),
+    ("R·4 вопроса", "pitched", ["¿cómo eligen? ¿dónde viven? ¿hablan español? ¿cuánto tiempo toma?"]),
+    ("R·es real", "pitched", ["¿es real? ¿no es estafa?", "¿es real? ¿no es estafa?"]),
+    ("R·hola×3", "pitched", ["hola", "hola", "hola"]),
+    ("R·gracias", "pitched", ["gracias"]),
+)
+
+
+async def dialogos_regresion(solo=None):
+    from tests import agenda_stub
+    from tests.test_agencia_anya_2026_10_24 import lead_ready, pitched
+    for nombre, prep, turnos in REGRESION:
+        if solo and nombre.split("·")[0] not in solo.split(","):
+            continue
+        if prep:
+            mp, d = new_dialog(lead={**lead_ready(), "name": "Luis", "whatsapp_name": "Luis"})
+            d._add("lead", "Hola, busco conocer una mujer eslava para algo serio")
+            d._add("anna", servicio.BIENVENIDA)
+            d._add("anna", servicio.ANKETA)
+            d._add("lead", "Luis, 35, abogado, soltero")
+            pitched(d)
+        else:
+            mp, d = new_dialog(lead={"phone": "wa_5215500000099", "whatsapp_name": "John"})
+        agenda_stub.Calendario(mp, d.lead)
+        for t in turnos:
+            await say(d, t, False, nombre)
         mp.undo()
 
 
