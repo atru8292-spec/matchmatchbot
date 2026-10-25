@@ -78,7 +78,12 @@ OPENAI_API_KEY="$(ssh -o BatchMode=yes root@2.26.71.254 'grep -E "^OPENAI_API_KE
 
 ## б) Прод и локальное
 
-**На проде:** коммит `70f2f9b` (`git log -1` на сервере, 2026-10-24 и 2026-10-26).
+**На проде:** коммит `eceb870` (деплой 2026-10-26 по разрешению владелицы, все коммиты после `70f2f9b`;
+`git log -1` на сервере = `eceb870`, сервис active, `/health` ok, в журнале без Traceback). Коммиты привезены
+на сервер бандлом (`git fetch <bundle> rag-funnel` и `git reset --hard eceb870`), на GitHub не пушились.
+Бэкап: метка `pre-deploy-2026-10-26` (= `70f2f9b`) и копия каталога `/opt/matchmatch-bot.bak-20261026`.
+Откат: `cd /opt/matchmatch-bot && git reset --hard 70f2f9b && systemctl restart matchmatch-bot`
+(до `70f2f9b` на проде был `53b38ae`, по reflog сервера). `go_live.py` не запускался, `bot_live_since` нет.
 Настройки `app_settings`: `reply_mode=rag_test`, `bot_paused=1`, `scheduler_enabled=0`, `event_active=1`
 (прочитаны из прод-БД 2026-10-24).
 
@@ -94,7 +99,7 @@ OPENAI_API_KEY="$(ssh -o BatchMode=yes root@2.26.71.254 'grep -E "^OPENAI_API_KE
 **Окна в мини-CRM** (`app_settings`, 2026-10-26): Аня 07:00–16:00, Мила 07:00–14:00, Рита 07:00–14:00,
 все `America/Mexico_City`. Дней недели в настройках нет: окна действуют каждый день, включая выходные.
 
-**Только локально, не задеплоено** (rag-funnel после `70f2f9b`):
+**Задеплоено 2026-10-26** (rag-funnel после `70f2f9b`, до `eceb870` включительно):
 `8708b7d`, `2b38e90`, `d12a77b`, `31abfc2`, `315e5d3`, `d648cad`, `6af91ee`, `3c5e887`, `cf6b816`,
 `fc42f1f`, `8ee5505`, `211da52`, `dc2237d`, `e8c6220`, `49e3e24`, `c0ad5cc`, `3202b71`, `956d66d` и
 следующий (2026-10-26).
@@ -269,7 +274,7 @@ OPENAI_API_KEY="$(ssh -o BatchMode=yes root@2.26.71.254 'grep -E "^OPENAI_API_KE
 2c. Граница запуска (2026-10-26) — локально, не задеплоено. На проде не запускались `go_live.py` и SQL включения;
    выборка списка проверена только чтением (39 строк). Включать по шагам из `docs/go_live_2026-10-26.md`, `--commit` — только по «пускаем в прод».
 3. Патч сценариев `scripts/patch_scenarios_no_service_price.py --commit` — ждёт «ок» владелицы.
-4. Деплой rag-funnel — ждёт «деплой ок».
+4. ~~Деплой rag-funnel~~ — выкачен `eceb870` 2026-10-26. Дальше: ручная проверка владелицей на тестовом номере …8880.
 5. Вопросы к Ане: гарантии, число знакомств, сроки, «что если никто не понравится»; подтвердить 180 пар и 3 года.
 6. Ивент, ждут ответа владелицы:
    - после ответа про Instagram бот переспрашивает возраст («¿Cuántos años tienes y a qué te dedicas?»);
