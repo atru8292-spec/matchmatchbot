@@ -36,14 +36,14 @@ def _lead_name(lead: dict) -> str:
 
 
 async def _send_telegram(token: str, chat_id: str, text: str,
-                         reply_markup: dict | None = None) -> None:
-    """Отправить сообщение ботом. Пустой токен/сбой — лог, НЕ бросает.
+                         reply_markup: dict | None = None) -> bool:
+    """Отправить сообщение ботом. Пустой токен/сбой — лог, НЕ бросает. True — ушло.
 
     reply_markup — inline-клавиатура Telegram (кнопки под сообщением), опционально.
     """
     if not token or not chat_id:
         logger.debug("Telegram не настроен (нет токена/chat_id), алерт не отправлен: %s", text[:80])
-        return
+        return False
     payload: dict = {"chat_id": chat_id, "text": text, "disable_web_page_preview": True}
     if reply_markup:
         payload["reply_markup"] = reply_markup
@@ -54,12 +54,14 @@ async def _send_telegram(token: str, chat_id: str, text: str,
                 json=payload,
             )
             r.raise_for_status()
+            return True
     except httpx.HTTPStatusError as e:
         # НЕ логируем исключение целиком: его текст содержит URL с токеном бота.
         logger.error("Telegram API вернул %s (алерт не отправлен)", e.response.status_code)
     except Exception:
         # Сетевые ошибки (таймаут/обрыв) URL с токеном не раскрывают.
         logger.exception("не смог отправить Telegram-алерт")
+    return False
 
 
 # Тестовый номер разработки (Арина, решение 2026-10-22): все business-алерты по нему идут
@@ -82,7 +84,7 @@ def alert_recipients(phone: str | None) -> tuple[str, ...]:
 
 
 async def _send_business_alert(text: str, reply_markup: dict | None = None, *,
-                               phone: str | None = None, also_dev: bool = False) -> None:
+                               phone: str | None = None, also_dev: bool = False) -> int:
     """Business-алерт получателям alert_recipients(phone): команде или, по номеру разработки,
     только ей. also_dev — по реальному лиду ещё и в её личный чат (оплата, готов к созвону:
     «Ане и мне», решение 2026-10-24). Каждая отправка независима (_send_telegram сама не бросает)."""
@@ -90,8 +92,11 @@ async def _send_business_alert(text: str, reply_markup: dict | None = None, *,
     dev = (settings.tg_alerts_chat_id or "").strip()
     if also_dev and dev and dev not in chats:
         chats.append(dev)
+    ok = 0
     for chat_id in chats:
-        await _send_telegram(settings.tg_manager_bot_token, chat_id, text, reply_markup)
+        if await _send_telegram(settings.tg_manager_bot_token, chat_id, text, reply_markup):
+            ok += 1
+    return ok          # сколько получателей получили (список при включении проверяет, 2026-10-26)
 
 
 async def send_to_manager(text: str, reply_markup: dict | None = None) -> None:

@@ -158,10 +158,23 @@ class TestAuxEndpoints:
         setter.assert_awaited_once_with("bot_paused", "1")
 
     def test_bot_pause_off(self, client, monkeypatch):
+        """Включение — через golive.activar: граница запуска и список (решение 2026-10-26)."""
+        import golive
         setter = AsyncMock(); monkeypatch.setattr(db, "set_setting", setter)
+        monkeypatch.setattr(db, "get_settings", AsyncMock(return_value={"bot_paused": "1"}))
+        act = AsyncMock(); monkeypatch.setattr(golive, "activar", act)
         r = client.post("/api/mini/bot/pause", json={"paused": False})
         assert r.status_code == 200 and r.json()["botPaused"] is False
-        setter.assert_awaited_once_with("bot_paused", "0")
+        act.assert_awaited_once_with("мини-CRM")
+        setter.assert_not_awaited()
+
+    def test_bot_pause_off_when_already_on_no_new_boundary(self, client, monkeypatch):
+        import golive
+        monkeypatch.setattr(db, "get_settings", AsyncMock(return_value={"bot_paused": "0"}))
+        act = AsyncMock(); monkeypatch.setattr(golive, "activar", act)
+        r = client.post("/api/mini/bot/pause", json={"paused": False})
+        assert r.status_code == 200
+        act.assert_not_awaited()
 
     def test_scheduler_on(self, client, monkeypatch):
         setter = AsyncMock(); monkeypatch.setattr(db, "set_setting", setter)

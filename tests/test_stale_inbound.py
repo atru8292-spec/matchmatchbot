@@ -30,6 +30,15 @@ def _msg(mid: str, hours_ago: float | None, text: str = "Hola") -> dict:
             "created_at": datetime.now(timezone.utc)}
 
 
+
+@pytest.fixture(autouse=True)
+def _claim_via_mark(monkeypatch):
+    """Закрытие старых входящих атомарным захватом (2026-10-26) — через ту же заглушку пометки."""
+    async def claim(ids):
+        await db.mark_messages_processed(ids)
+        return set(ids)
+    monkeypatch.setattr(db, "claim_unprocessed", claim)
+
 @pytest.fixture()
 def burst(monkeypatch):
     """Обычный лид, AI отвечает 'ok'. Возвращает (mark, gen, send) для проверок."""

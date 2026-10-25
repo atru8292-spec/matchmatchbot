@@ -3528,6 +3528,12 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     if card and name_rec:
         card["nombre"] = name_rec["contenido_es"]
     context = build_context(lead, mem, fichas, always, user_text, card)
+    if any(h.get("solo_contexto") for h in context.get("historial") or []):
+        # сообщения до включения бота — только контекст (решение владелицы 2026-10-26)
+        context["antes_del_inicio"] = (
+            "Los mensajes del cliente marcados solo_contexto llegaron antes de que empezaras a "
+            "contestar: son solo contexto. No contestes preguntas de esos mensajes, salvo que el "
+            "cliente las repita en su mensaje actual.")
     if mem.get("repregunta"):
         context["repregunta"] = (
             "El cliente vuelve a preguntar algo que ya le respondiste. Contesta en UNA frase corta, "

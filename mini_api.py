@@ -110,7 +110,12 @@ async def set_bot_pause(body: BotPauseIn, _: dict = Depends(require_admin)) -> d
     if not db.is_ready():
         raise HTTPException(status_code=503, detail="Database not connected")
     try:
-        await db.set_setting("bot_paused", "1" if body.paused else "0")
+        if body.paused:
+            await db.set_setting("bot_paused", "1")
+        elif (await db.get_settings(["bot_paused"])).get("bot_paused") == "1":
+            # включение: граница запуска и список Ане и Арине (решение владелицы 2026-10-26)
+            import golive
+            await golive.activar("мини-CRM")
     except Exception as e:
         await _alert_500("set_bot_pause", e)
     return {"botPaused": body.paused}

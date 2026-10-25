@@ -751,9 +751,16 @@ class TestBotControl:
 
     async def test_confirm_yes_unpauses_and_notifies(self, ctl):
         ctl["store"].update(bot_paused="1", tg_resume_enabled="1")
-        await mb.handle_update(_cb(_fresh_yes()))
+        import golive
+
+        async def activar(actor, now=None):
+            ctl["store"]["bot_paused"] = "0"
+        act = AsyncMock(side_effect=activar)
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(golive, "activar", act)
+            await mb.handle_update(_cb(_fresh_yes()))
         assert ctl["store"]["bot_paused"] == "0"
-        ctl["set"].assert_awaited_once_with("bot_paused", "0")
+        act.assert_awaited_once()     # граница запуска и список — через golive (2026-10-26)
         assert "Бот включён" in _texts(ctl["reply"])[0]
         assert [c.args[1] for c in ctl["tg"].call_args_list] == [str(ADMIN2_ID)]
         ctl["edit"].assert_awaited_once()  # кнопки подтверждения убраны

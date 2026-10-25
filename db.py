@@ -1317,6 +1317,117 @@ async def count_manual_leads() -> int:
         raise
 
 
+async def set_settings_atomic(values: dict[str, str], conn=None) -> None:
+    """Записать несколько ключей app_settings одной транзакцией (включение бота, 2026-10-26)."""
+    async def _write(c):
+        async with c.transaction():
+            for key, value in values.items():
+                await c.execute(
+                    "INSERT INTO app_settings (key, value, updated_at) VALUES ($1, $2, now()) "
+                    "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+                    key, value)
+    try:
+        if conn is not None:
+            await _write(conn)
+        else:
+            async with _get_pool().acquire() as c:
+                await _write(c)
+    except Exception:
+        logger.exception("set_settings_atomic failed: keys=%s", list(values))
+        raise
+    logger.info("app_settings (одной транзакцией): %s", values)
+
+
+async def activate_live(live_iso: str, live_key: str, from_key: str) -> bool:
+    """Включение бота одной транзакцией (2026-10-26): если bot_paused = '1' — bot_paused = '0',
+    live_key = live_iso, from_key = момент начала паузы (updated_at ключа). Иначе ничего. True —
+    включили мы. Строка bot_paused блокируется (FOR UPDATE): параллельные включения не пересекутся."""
+    try:
+        async with _get_pool().acquire() as c:
+            async with c.transaction():
+                row = await c.fetchrow(
+                    "SELECT value, updated_at FROM app_settings WHERE key = 'bot_paused' FOR UPDATE")
+                if row is None or row["value"] != "1":
+                    return False
+                for key, value in (("bot_paused", "0"), (live_key, live_iso),
+                                   (from_key, row["updated_at"].isoformat())):
+                    await c.execute(
+                        "INSERT INTO app_settings (key, value, updated_at) VALUES ($1, $2, now()) "
+                        "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+                        key, value)
+    except Exception:
+        logger.exception("activate_live failed")
+        raise
+    logger.info("app_settings: бот включён, %s = %s", live_key, live_iso)
+    return True
+
+
+async def claim_unprocessed(ids: list) -> set:
+    """Атомарно пометить обработанными только ещё не обработанные (вебхук и склейка не закроют
+    одно сообщение дважды, ревью 2026-10-26). Вернуть id, которые пометили мы."""
+    if not ids:
+        return set()
+    try:
+        rows = await _get_pool().fetch(
+            "UPDATE messages SET processed = true, processed_at = now() "
+            "WHERE id = ANY($1::uuid[]) AND COALESCE(processed, false) = false RETURNING id", ids)
+    except Exception:
+        logger.exception("claim_unprocessed failed: ids=%s", ids)
+        raise
+    return {r["id"] for r in rows}
+
+
+async def setting_updated_at(key: str):
+    """Когда ключ app_settings менялся последний раз (None — ключа нет)."""
+    try:
+        return await _get_pool().fetchval("SELECT updated_at FROM app_settings WHERE key = $1", key)
+    except Exception:
+        logger.exception("setting_updated_at failed: key=%s", key)
+        raise
+
+
+async def claim_setting(key: str, value: str) -> bool:
+    """Поставить key = value, только если там другое значение (или ключа нет). True — поставили мы:
+    флаг «уже сделано» без гонки двух процессов (список при включении — один раз)."""
+    try:
+        row = await _get_pool().fetchrow(
+            "INSERT INTO app_settings (key, value, updated_at) VALUES ($1, $2, now()) "
+            "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now() "
+            "WHERE app_settings.value IS DISTINCT FROM EXCLUDED.value RETURNING key",
+            key, value)
+    except Exception:
+        logger.exception("claim_setting failed: key=%s", key)
+        raise
+    return row is not None
+
+
+async def unanswered_before(since, until) -> list[dict]:
+    """Лиды, у которых последнее входящее в [since, until) и после него нет исходящего (кроме
+    автоприветствия WhatsApp): phone, last_in, n, manual. Без whitelist и do_not_contact
+    (решение владелицы 2026-10-26: им бот и так не пишет). Тестовые номера отсекает вызывающий."""
+    try:
+        rows = await _get_pool().fetch(
+            # время сообщения — по Wazzup (meta.received_at), как граница в main (ревью)
+            "WITH m AS (SELECT lead_phone, CASE WHEN meta->>'received_at' ~ '^\\d{4}-\\d{2}-\\d{2}T' "
+            "                  THEN (meta->>'received_at')::timestamptz ELSE created_at END AS t "
+            "           FROM messages WHERE direction = 'inbound' AND created_at >= $1), "
+            "     li AS (SELECT lead_phone, max(t) AS last_in, count(*) AS n FROM m GROUP BY lead_phone) "
+            "SELECT l.phone, li.last_in, li.n, "
+            "       (l.mode = 'manual' AND (l.manual_until IS NULL OR l.manual_until > now())) AS manual "
+            "FROM li JOIN leads l ON l.phone = li.lead_phone "
+            f"LEFT JOIN bot_whitelist w ON {_WL_JOIN} "
+            "WHERE li.last_in < $2 AND w.phone IS NULL AND COALESCE(l.do_not_contact, false) = false "
+            "  AND NOT EXISTS (SELECT 1 FROM messages o WHERE o.lead_phone = l.phone "
+            "                  AND o.direction = 'outbound' AND o.created_at > li.last_in "
+            "                  AND COALESCE(o.meta->>'source', '') <> 'auto_greeting') "
+            "ORDER BY li.last_in DESC",
+            since, until)
+    except Exception:
+        logger.exception("unanswered_before failed")
+        raise
+    return [dict(r) for r in rows]
+
+
 async def inbound_since(since) -> list[dict]:
     """Входящие от лидов после since, по лиду: phone, name, n (сводка «пауза»).
 

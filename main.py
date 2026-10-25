@@ -24,6 +24,7 @@ import db
 import escalation
 import filters
 import funnel
+import golive
 import manager_bot
 import mini_api
 import pago_recibo
@@ -176,6 +177,62 @@ def _split_stale(msgs: list[dict], hours: float, now: datetime) -> tuple[list[di
     return fresh, stale
 
 
+def _split_before_live(msgs: list[dict], live: datetime | None) -> tuple[list[dict], list[dict]]:
+    """(после границы запуска, до неё). Время — по Wazzup (meta.received_at), иначе запись в БД.
+    Ровно на границе — уже после. Границы нет — всё после."""
+    if live is None:
+        return msgs, []
+    after, before = [], []
+    for m in msgs:
+        (before if golive.anterior(_message_time(m), live) else after).append(m)
+    return after, before
+
+
+async def _close_without_reply(phone: str, old: list[dict], why: str) -> None:
+    """Пометить входящие обработанными без ответа (модель не зовём). Отказ («не пиши») и просьбу
+    позвонить в них чтим, как раньше: do_not_contact молча или ручной режим и алерт Ане."""
+    mine = await db.claim_unprocessed([m["id"] for m in old])
+    old = [m for m in old if m["id"] in mine]
+    if not old:
+        return          # эти сообщения уже закрыл параллельный проход (вебхук или склейка)
+    old_text = "\n".join((m.get("text") or "") for m in old)
+    # Просьба позвонить приоритетнее opt-out и в старом: не баним, ручной режим +
+    # алерт Ане (лиду не пишем). Whitelist и do_not_contact — молча, как в decide.
+    # Сбой здесь не должен ронять залп: свежие сообщения ещё не обработаны.
+    try:
+        if filters.is_call_request(old_text):
+            old_lead = await db.get_lead_by_phone(phone) or {}
+            if not old_lead.get("do_not_contact") and not await db.is_whitelisted(phone):
+                await _hand_off_call_request(phone, old_lead, old_text)
+                logger.warning("входящие %s [%s]: просит позвонить → manual + алерт", why, phone)
+        elif filters.is_optout(old_text):
+            await db.block_lead(phone, f"opt-out (входящее {why})")
+            logger.warning("входящие %s [%s]: opt-out → do_not_contact без ответа", why, phone)
+    except Exception as e:
+        logger.exception("входящие %s [%s]: сбой обработки opt-out/звонка", why, phone)
+        await escalation.notify_error("старые входящие: opt-out/звонок", repr(e), phone)
+    times = [t for t in (_message_time(m) for m in old) if t]
+    logger.warning("входящие %s [%s]: %d сообщ. (самое старое %s) — без ответа бота",
+                   why, phone, len(old), min(times).isoformat() if times else "?")
+
+
+async def _close_before_live(phone: str) -> bool:
+    """Вебхук принёс сообщение раньше границы запуска (досылка Wazzup, серия до включения): закрыть
+    такие входящие этого лида сразу, в очередь не ставить. True — закрыли хоть одно."""
+    try:
+        live = await golive.live_since()
+        if live is None or canonical_phone(phone) in await db.bypass_phone_set():
+            return False
+        msgs = await db.get_unprocessed_inbound(phone)
+    except Exception:
+        logger.exception("граница запуска при приёме [%s] — решит обработка залпа", phone)
+        return False
+    _, before = _split_before_live(msgs, live)
+    if before:
+        await _close_without_reply(phone, before, "до включения бота")
+    return bool(before)
+
+
 async def _process_burst_impl(phone: str) -> None:
     """Собрать залп непроцессенных inbound, принять решение (filters.decide) и исполнить.
 
@@ -194,33 +251,23 @@ async def _process_burst_impl(phone: str) -> None:
     except Exception:
         bypass_phones = settings.silent_bypass_set
 
-    # Старые входящие (дослал Wazzup после простоя) — сохраняем, но НЕ отвечаем.
+    # Старые входящие (дослал Wazzup после простоя) и всё, что пришло раньше включения бота
+    # (граница bot_live_since, решение владелицы 2026-10-26), — сохраняем, но НЕ отвечаем.
     # Тестовые bypass-номера правило обходят (иначе мешало бы тестам с подменой времени).
     if canonical_phone(phone) not in bypass_phones:
-        msgs, stale = _split_stale(msgs, await _stale_inbound_hours(), datetime.now(timezone.utc))
-        if stale:
-            await db.mark_messages_processed([m["id"] for m in stale])
-            # Просьбу «не пиши» чтим и в старом сообщении: молча ставим do_not_contact
-            # (без ответа лиду), иначе после запуска его догонят/ответят.
-            stale_text = "\n".join((m.get("text") or "") for m in stale)
-            # Просьба позвонить приоритетнее opt-out и в старом: не баним, ручной режим +
-            # алерт Ане (лиду не пишем). Whitelist и do_not_contact — молча, как в decide.
-            # Сбой здесь не должен ронять залп: свежие сообщения ниже ещё не обработаны.
-            try:
-                if filters.is_call_request(stale_text):
-                    stale_lead = await db.get_lead_by_phone(phone) or {}
-                    if not stale_lead.get("do_not_contact") and not await db.is_whitelisted(phone):
-                        await _hand_off_call_request(phone, stale_lead, stale_text)
-                        logger.warning("старые входящие [%s]: просит позвонить → manual + алерт", phone)
-                elif filters.is_optout(stale_text):
-                    await db.block_lead(phone, "opt-out (старое входящее после простоя)")
-                    logger.warning("старые входящие [%s]: opt-out → do_not_contact без ответа", phone)
-            except Exception as e:
-                logger.exception("старые входящие [%s]: сбой обработки opt-out/звонка", phone)
-                await escalation.notify_error("старые входящие: opt-out/звонок", repr(e), phone)
-            oldest = min(t for t in (_message_time(m) for m in stale) if t)
-            logger.warning("старые входящие [%s]: %d сообщ. (самое старое %s) — без ответа бота",
-                           phone, len(stale), oldest.isoformat())
+        try:
+            live = await golive.live_since()
+        except Exception as e:
+            # не знаем границу — не отвечаем сейчас и ничего не помечаем: следующий проход повторит
+            logger.exception("не прочитала %s [%s] — залп отложен", golive.LIVE_KEY, phone)
+            await escalation.notify_error("main: граница запуска не прочиталась", repr(e), phone)
+            return
+        now = datetime.now(timezone.utc)
+        msgs, stale = _split_stale(msgs, await _stale_inbound_hours(), now)
+        msgs, antes = _split_before_live(msgs, live)
+        if stale or antes:
+            await _close_without_reply(phone, stale + antes,
+                                       "до включения бота" if antes else "старые после простоя")
         if not msgs:
             return
     content_types = [(m.get("meta") or {}).get("content_type") for m in msgs]
@@ -1199,6 +1246,15 @@ async def _handle_echo(echo) -> None:
                             processed=True)
 
 
+async def _live_since_safe() -> datetime | None:
+    """Граница запуска для быстрой проверки при приёме; сбой — None (проверит обработка залпа)."""
+    try:
+        return await golive.live_since()
+    except Exception:
+        logger.exception("не прочитала %s при приёме", golive.LIVE_KEY)
+        return None
+
+
 async def _handle_incoming(msg) -> None:
     """Обработать одно входящее: normalize → persist → debounce.
 
@@ -1257,6 +1313,10 @@ async def _handle_incoming(msg) -> None:
             nm.external_message_id, nm.phone, nm.content_type, inserted,
         )
 
+        # Время по Wazzup раньше включения бота — без очереди и без ответа (решение 2026-10-26).
+        if inserted and golive.anterior(_parse_dt(nm.received_at), await _live_since_safe()):
+            if await _close_before_live(nm.phone):
+                return
         if inserted and debouncer is not None:
             delay, cap = await _debounce_window(nm.content_type)
             await debouncer.trigger(nm.phone, delay, cap)

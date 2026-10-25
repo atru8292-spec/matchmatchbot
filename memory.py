@@ -210,8 +210,20 @@ def split_current_burst(msgs: list[dict], user_text: str) -> tuple[list[dict], l
     return msgs[:i], msgs[i:]
 
 
-def historial(prior: list[dict]) -> list[dict]:
-    """Последние WINDOW сообщений хронологически, с отметками пауз > GAP_HOURS."""
+LIVE_KEY = "bot_live_since"     # граница запуска бота (golive.LIVE_KEY, решение 2026-10-26)
+
+
+def _antes_de(m: dict, live: datetime | None) -> bool:
+    """Сообщение лида пришло раньше включения бота — для модели только контекст."""
+    if live is None or autor(m) != "lead":
+        return False
+    ts = m.get("created_at")
+    return isinstance(ts, datetime) and _aware(ts) < live
+
+
+def historial(prior: list[dict], live: datetime | None = None) -> list[dict]:
+    """Последние WINDOW сообщений хронологически, с отметками пауз > GAP_HOURS. Сообщения лида
+    до включения бота (live) — с пометкой solo_contexto (решение 2026-10-26)."""
     window = prior[-WINDOW:]
     out: list[dict] = []
     prev = None
@@ -223,9 +235,12 @@ def historial(prior: list[dict]) -> list[dict]:
                 out.append({"pausa": gap_text(gap)})
         who = autor(m)
         # текст автоприветствия модели не показываем: фактов из него не берём
-        out.append({"fecha": fecha(ts) if isinstance(ts, datetime) else None, "autor": who,
-                    "texto": "(saludo automático de WhatsApp)" if who == "auto_saludo"
-                    else m.get("text") or ""})
+        item = {"fecha": fecha(ts) if isinstance(ts, datetime) else None, "autor": who,
+                "texto": "(saludo automático de WhatsApp)" if who == "auto_saludo"
+                else m.get("text") or ""}
+        if _antes_de(m, live):
+            item["solo_contexto"] = True
+        out.append(item)
         if isinstance(ts, datetime):
             prev = ts
     return out
@@ -612,11 +627,22 @@ async def _evento_desde() -> datetime | None:
     return max(dates) if dates else None
 
 
+def _live(raw) -> datetime | None:
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
 async def build(lead: dict, user_text: str, now: datetime | None = None) -> dict:
     """Собрать память лида из БД. Номера нет (песочница) — пустая история."""
     now = now or datetime.now(timezone.utc)
     phone = lead.get("phone")
-    settings = await db.get_settings(EVENT_KEYS)
+    settings = await db.get_settings(EVENT_KEYS + [LIVE_KEY])
+    live = _live(settings.get(LIVE_KEY))
     msgs, notes, desde = [], [], None
     if phone:
         msgs = await db.get_conversation_history(phone, FULL_HISTORY_LIMIT)
@@ -653,7 +679,8 @@ async def build(lead: dict, user_text: str, now: datetime | None = None) -> dict
         "inicios_recientes": [r for r in inicios[-3:] if r],
         "anna_reciente": anna_reciente,
         "settings": settings,
-        "historial": historial(prior),
+        "historial": historial(prior, live),
+        "live_since": live,
         "mensajes_totales": len(prior),
         "regreso": regreso(prior, now),
         "ya_hecho": ya,

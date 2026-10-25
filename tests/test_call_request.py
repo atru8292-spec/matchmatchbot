@@ -123,6 +123,15 @@ def _msg(mid: str, text: str, hours_ago: float = 0.05) -> dict:
             "meta": {"content_type": "text", "received_at": t.strftime("%Y-%m-%dT%H:%M:%S.000Z")}}
 
 
+
+@pytest.fixture(autouse=True)
+def _claim_via_mark(monkeypatch):
+    """Закрытие старых входящих атомарным захватом (2026-10-26) — через ту же заглушку пометки."""
+    async def claim(ids):
+        await db.mark_messages_processed(ids)
+        return set(ids)
+    monkeypatch.setattr(db, "claim_unprocessed", claim)
+
 @pytest.fixture()
 def burst(monkeypatch):
     """Обычный лид в auto, бот не на паузе. Возвращает моки для проверок."""

@@ -373,6 +373,13 @@ class TestHandleIncoming:
 # Часть 2: async-тесты _process_burst (on_flush)
 # ---------------------------------------------------------------------------
 
+@pytest.fixture(autouse=True)
+def _no_live_boundary(monkeypatch):
+    """Граница запуска (golive, 2026-10-26) в этих тестах не задана: настройки не читаем."""
+    import golive
+    monkeypatch.setattr(golive, "live_since", AsyncMock(return_value=None))
+
+
 class TestProcessBurst:
 
     async def test_personal_contact_no_lead_silent_no_alert(self, monkeypatch):

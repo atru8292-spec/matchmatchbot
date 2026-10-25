@@ -507,7 +507,9 @@ async def _cb_bot_control(chat_id, cb_id, action, frm, message_id=None) -> None:
         await _answer_callback(cb_id, "Уже включён")
         await _reply(chat_id, "Бот уже включён и отвечает лидам.")
         return
-    await db.set_setting("bot_paused", "0")
+    # граница запуска и список Ане и Арине одной операцией (решение владелицы 2026-10-26)
+    import golive
+    await golive.activar(f"Telegram: {_actor(frm)}")
     logger.warning("manager_bot: бот включён (%s)", _actor(frm))
     await _answer_callback(cb_id, "Включён")
     await _reply(chat_id, "▶️ Бот включён и отвечает лидам. Кто писал во время паузы, "

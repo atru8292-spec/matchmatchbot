@@ -437,6 +437,13 @@ async def tick() -> None:
             logger.exception("run_pause_digest упал")
             await escalation.notify_error("scheduler.pause_digest", repr(e))
         return
+    # Список при включении (golive): если процесс упал между включением и отправкой — здесь.
+    try:
+        import golive
+        await golive.enviar_lista()
+    except Exception as e:
+        logger.exception("golive.enviar_lista упал")
+        await escalation.notify_error("scheduler.golive_lista", repr(e))
     # Сводки памяти лидов (режим rag): лиду ничего не уходит, поэтому не зависит от
     # scheduler_enabled. Только при reply_mode=rag (при rag_test сводка строится перед ответом).
     try:
