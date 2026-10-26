@@ -253,8 +253,9 @@ async def test_anketa_one_message_then_her_fotos(monkeypatch, anketa):
 # ───────────────────────── 5. факты агентства ─────────────────────────
 
 def test_agency_sees_enabled_facts():
-    for i in ("service_women_ages", "agency_clients_countries", "service_couples", "obj_no_photo",
-              "event_frequency", "service_courses"):
+    # 2026-10-26: agency_clients_countries выключена (заменена agency_clients_main, решение владелицы)
+    for i in ("service_women_ages", "agency_clients_main", "agency_women_origin", "agency_women_location",
+              "service_couples", "obj_no_photo", "event_frequency", "service_courses"):
         assert i in rag.AGENCY_FACT_IDS and BY[i].get("activo", True), i
 
 
@@ -263,7 +264,7 @@ def test_agency_facts_all_enabled_and_not_event_only():
         assert BY[i].get("activo", True), f"{i} выключена"
         assert BY[i]["tipo"] != "event", i
     for i in ("service_women_3000", "service_duration", "service_vip", "obj_service_price",
-              "service_women_location"):
+              "service_women_location", "agency_clients_countries"):
         assert i not in rag.AGENCY_FACT_IDS, i
 
 

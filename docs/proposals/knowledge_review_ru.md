@@ -1,6 +1,6 @@
 # База знаний режима rag: ревью
 
-Источник: `knowledge/seed.json`, версия 2026-10-22b. Записей: 113, ждут Аню: 9.
+Источник: `knowledge/seed.json`, версия 2026-10-22b. Записей: 117, ждут Аню: 9.
 Документ собран скриптом `scripts/knowledge_review.py`, руками не править.
 
 - Записи с `confirmado=false` в ответы не подаются, пока Аня не подтвердит.
@@ -172,6 +172,19 @@
 - **Когда:** ¿cómo son las mujeres?, ¿de dónde son?, ¿viven aquí?, ¿qué buscan?, ¿quiénes van?
 - **Флаги:** действие: ответить; действует до 2026-11-18
 - **Источник:** автоответ владелицы 2026-10-22 (подтверждено, приоритет над сайтом)
+
+### `event_women_location` · Dónde viven las mujeres del evento · ✅ подтверждено
+
+**Текст (es):**
+
+> Las mujeres que vienen al evento viven en la Ciudad de México o cerca.
+
+**Перевод:** Женщины, которые приходят на ивент, живут в Мехико или рядом.
+
+- **Когда:** ¿las mujeres del evento viven aquí?, ¿son de CDMX?, ¿de dónde vienen las mujeres del evento?, ¿viven en México?
+- **Как отвечать (для модели):** Directo, en una frase. Solo cuando se habla del evento.
+- **Флаги:** действие: ответить
+- **Источник:** подтверждено владелицей 2026-10-26
 
 ### `event_location` · Lugar · ✅ подтверждено
 
@@ -489,6 +502,19 @@
 - **Флаги:** действие: ответить
 - **Источник:** промпт, №3, №46
 
+### `agency_women_origin` · De dónde son las mujeres de la agencia · ✅ подтверждено
+
+**Текст (es):**
+
+> Las mujeres de la agencia son rusas, bielorrusas y ucranianas.
+
+**Перевод:** Женщины агентства: русские, белоруски и украинки.
+
+- **Когда:** ¿de dónde son las mujeres?, ¿de qué países son?, ¿son rusas?, ¿qué nacionalidad tienen?
+- **Как отвечать (для модели):** Directo, en una frase. Solo sobre la búsqueda personalizada.
+- **Флаги:** действие: ответить
+- **Источник:** подтверждено владелицей 2026-10-26
+
 ### `service_couples` · Parejas formadas · ✅ подтверждено
 
 **Текст (es):**
@@ -677,7 +703,20 @@
 
 - **Когда:** ¿dónde viven?, ¿están en México?
 - **Флаги:** действие: ответить
-- **Источник:** №20, №46, документ Ани
+- **Источник:** №20, №46, документ Ани; выключена 2026-10-26: заменена фактом владелицы (agency_women_location)
+
+### `agency_women_location` · Dónde viven las mujeres de la agencia · ✅ подтверждено
+
+**Текст (es):**
+
+> Muchas ya viven en el extranjero, pero también hay quienes viven en sus países. Te platico más en la llamada.
+
+**Перевод:** Многие уже живут за границей, но есть и те, кто живет в своих странах; подробнее Аня рассказывает на звонке.
+
+- **Когда:** ¿dónde viven las mujeres?, ¿viven en México?, ¿están en Rusia?, ¿se mudarían?, ¿viven aquí?
+- **Как отвечать (для модели):** Directo, en una o dos frases. Solo sobre la búsqueda personalizada. No digas ciudades ni países concretos.
+- **Флаги:** действие: ответить
+- **Источник:** подтверждено владелицей 2026-10-26
 
 ### `service_duration` · Duración del servicio · ⏳ ждёт Аню
 
@@ -701,7 +740,20 @@
 
 - **Когда:** ¿tienen clientes de otros países?, ¿es confiable?
 - **Флаги:** действие: ответить
-- **Источник:** №22
+- **Источник:** №22; выключена 2026-10-26: заменена фактом владелицы (agency_clients_main)
+
+### `agency_clients_main` · De dónde son los clientes · ✅ подтверждено
+
+**Текст (es):**
+
+> Nuestros clientes son principalmente de México, Estados Unidos y Europa.
+
+**Перевод:** Клиенты агентства в основном из Мексики, США и Европы.
+
+- **Когда:** ¿de dónde son sus clientes?, ¿trabajan con extranjeros?, ¿tienen clientes de otros países?, ¿solo mexicanos?
+- **Как отвечать (для модели):** Directo, en una frase.
+- **Флаги:** действие: ответить
+- **Источник:** подтверждено владелицей 2026-10-26
 
 ### `agency_social_followers` · Seguidores en redes · ⏳ ждёт Аню
 

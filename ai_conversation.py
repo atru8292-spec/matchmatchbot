@@ -153,8 +153,8 @@ AGENCY_FACT_IDS = frozenset({
     "service_what", "service_origin", "tariff_service", "agency_instagram", "agency_site",
     "anya_instagram", "agency_about", "agency_call_duration", "agency_languages", "agency_years",
     "greeting_service",            # «a partir de 6 meses» из её первого сообщения
-    "service_couples", "service_courses", "service_women_ages", "agency_clients_countries",
-    "agency_social_followers",
+    "service_couples", "service_courses", "service_women_ages", "agency_social_followers",
+    "agency_women_origin", "agency_women_location", "agency_clients_main",   # факты владелицы 2026-10-26
     "obj_no_interest", "obj_no_photo",
     "event_frequency",             # ивенты примерно раз в месяц — общий факт для обеих веток (2026-10-26)
     "policy_age", "policy_single", "policy_companion", "policy_discount", "policy_cash_transfer",

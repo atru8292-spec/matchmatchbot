@@ -432,18 +432,30 @@ async def test_search_never_returns_excluded_or_disabled(monkeypatch):
     assert "service_women_location" not in ids and "service_women_3000" not in ids
 
 
-@pytest.mark.parametrize("rid,consulta,cifra", [("service_women_ages", "edad de las mujeres", "24"),
-                                                ("agency_clients_countries", "paises de los clientes", "Chile")])
 @pytest.mark.asyncio
-async def test_ages_and_countries_from_base_once_confirmed(monkeypatch, rid, consulta, cifra):
-    """Возраст девушек и страны клиентов: модель находит факт в базе (когда Аня его подтвердила; сейчас
-    в базе confirmado=false, такие записи бот не берёт)."""
+async def test_clients_countries_owner_fact_found(monkeypatch):
+    """Страны клиентов — факт владелицы agency_clients_main (2026-10-26), старая запись выключена."""
+    d, g = dialogo(monkeypatch, guion={"clientes": [("buscar", "de dónde son los clientes"),
+                                                    r([BY["agency_clients_main"]["contenido_es"]])]})
+    en_agencia(d, invitado=True)
+    res = await d.say("¿de dónde son sus clientes?")
+    ids = [f["id"] for f in g.ultimas_fichas()]
+    assert "agency_clients_main" in ids and "agency_clients_countries" not in ids
+    assert "Europa" in all_text(res)[0]
+
+
+@pytest.mark.parametrize("rid", ["service_women_ages", "agency_languages", "event_women_languages"])
+@pytest.mark.asyncio
+async def test_pending_anna_facts_never_given_even_if_confirmed(monkeypatch, rid):
+    """Возраст и язык девушек ждут ответа Ани: агенту не даются, даже если запись подтверждена."""
     seed = [{**x, "confirmado": True} if x["id"] == rid else x for x in SEED]
     monkeypatch.setattr(knowledge, "load_seed", lambda *a, **k: seed)
-    d, g = dialogo(monkeypatch, guion={"?": [("buscar", consulta), r([BY[rid]["contenido_es"]])]})
-    en_agencia(d, invitado=True)
-    res = await d.say(f"¿{consulta}?")
-    assert rid in [f["id"] for f in g.ultimas_fichas()] and cifra in all_text(res)[0]
+    d, g = dialogo(monkeypatch, EVENTO if rid.startswith("event") else None,
+                   guion={"?": [("buscar", "edad idioma español inglés mujeres"), r(["Eso te lo platico en la llamada 😊"],
+                                                                                  sin_dato=["?"])]})
+    ya_saludo(d) if rid.startswith("event") else en_agencia(d, invitado=True)
+    await d.say("¿qué edad tienen y hablan español?")
+    assert rid not in [f["id"] for f in g.ultimas_fichas()]
 
 
 @pytest.mark.asyncio
@@ -456,14 +468,23 @@ async def test_unconfirmed_fact_not_found(monkeypatch):
 
 # ───────────────────────── ревью 2026-10-26 ─────────────────────────
 
-@pytest.mark.parametrize("anketa,ex", [("Soltero, 25, estudiante", {"age": 25, "is_single": True}),
-                                       ("casado, 45, ingeniero", {"age": 45, "is_single": False})])
 @pytest.mark.asyncio
-async def test_age_and_single_filters_block(monkeypatch, anketa, ex):
-    d, g = dialogo(monkeypatch, guion={anketa: [r(["Gracias!"], extracted=ex)]})
+async def test_age_filter_blocks(monkeypatch):
+    d, g = dialogo(monkeypatch, guion={"25": [r(["Gracias!"], extracted={"age": 25, "is_single": True})]})
     en_agencia(d)
-    res = await d.say(anketa)
+    res = await d.say("Soltero, 25, estudiante")
     assert res["action"] in ("block", "silent", "escalate") and servicio.FOTOS not in all_text(res)
+
+
+@pytest.mark.parametrize("texto,ex", [("casado, 45, ingeniero", {"age": 45, "is_single": False}),
+                                      ("ya estoy con alguien, gracias", {})])
+@pytest.mark.asyncio
+async def test_not_single_suerte_then_anna(monkeypatch, texto, ex):
+    """Не холост / «ya estoy con alguien» (решение владелицы 2026-10-26): «Suerte! 😍», ручной режим и алерт Ане."""
+    d, g = dialogo(monkeypatch, guion={texto: [r(["Gracias!"], extracted=ex)]})
+    en_agencia(d)
+    res = await d.say(texto)
+    assert all_text(res) == [servicio.SUERTE] and res.get("pasar_a_manual") and res.get("needs_escalation")
 
 
 @pytest.mark.asyncio
@@ -574,3 +595,92 @@ async def test_bubbles_as_string(monkeypatch):
     en_agencia(d, invitado=True)
     res = await d.say("y tú qué tal?")
     assert all_text(res) == ["Muy bien, gracias 😊"]
+
+
+# ───────────────────────── решения владелицы 2026-10-26 (шаги 1, 1б, 2) ─────────────────────────
+
+@pytest.mark.asyncio
+async def test_photo_no_compliment_thanks_then_invitation(monkeypatch):
+    d, g = dialogo(monkeypatch, {"interest": "agency", "is_single": True, "age": 40, "profession": "contador"},
+                   guion={"": [r(["¡Qué buena foto! Te ves muy bien."])]})
+    en_agencia(d)
+    d._add("lead", "Soltero, 40, contador")
+    d._add("anna", servicio.FOTOS)
+    res = await d.say("", photo=True)
+    assert all_text(res) == [agente.GRACIAS_FOTOS, servicio.INVITACION]
+
+
+def test_prompt_has_owner_decisions():
+    txt = open("anna_prompt_agencia_modelo.md", encoding="utf-8").read()
+    assert "Sin «guapo», sin coqueteo" in txt and "por chat" in txt and "«¡Qué buena foto!»" in txt
+    assert "Eso te lo platico en la llamada 😊" in txt and "Idioma y edad de las mujeres" in txt
+    assert "Antes del evento no propongas ni menciones una llamada" in txt
+
+
+@pytest.mark.asyncio
+async def test_event_route_never_proposes_call(monkeypatch):
+    d, g = dialogo(monkeypatch, EVENTO, guion={"llamada": [r(["Claro 😊"], acepta_llamada=True)]})
+    ya_saludo(d)
+    res = await d.say("¿podemos hacer una llamada antes del evento?")
+    assert not res.get("agenda") and not any("disponible" in x.lower() for x in all_text(res))
+
+
+@pytest.mark.asyncio
+async def test_agency_call_duration_only_in_agency(monkeypatch):
+    d, g = dialogo(monkeypatch, guion={"dura": [("buscar", "cuánto dura la llamada"), r(["Son 30 minutos y es gratis."])]})
+    en_agencia(d, invitado=True)
+    await d.say("¿cuánto dura la llamada?")
+    assert "agency_call_duration" in [f["id"] for f in g.ultimas_fichas()]
+    d2, g2 = dialogo(monkeypatch, EVENTO, guion={"dura": [("buscar", "cuánto dura la llamada"), r(["Eso te lo platico 😊"])]})
+    ya_saludo(d2)
+    await d2.say("¿cuánto dura la llamada?")
+    assert "agency_call_duration" not in [f["id"] for f in g2.ultimas_fichas()]
+
+
+@pytest.mark.parametrize("ruta,esperado,no", [("evento", "event_women_location", "agency_women_location"),
+                                              ("agencia", "agency_women_location", "event_women_location")])
+@pytest.mark.asyncio
+async def test_where_women_live_fact_by_branch(monkeypatch, ruta, esperado, no):
+    lead = EVENTO if ruta == "evento" else None
+    d, g = dialogo(monkeypatch, lead, guion={"viven": [("buscar", "dónde viven las mujeres"), r(["Claro."])]})
+    ya_saludo(d) if ruta == "evento" else en_agencia(d, invitado=True)
+    await d.say("¿dónde viven las mujeres?")
+    pool = {r_["id"] for r_ in agente._pool([x for x in SEED if x.get("activo", True)],
+                                            "evento" if ruta == "evento" else "servicio", "¿dónde viven las mujeres?")}
+    assert esperado in pool and no not in pool
+
+
+def test_owner_facts_in_seed():
+    for rid, txt in (("event_women_location", "Ciudad de México o cerca"), ("agency_women_origin", "rusas, bielorrusas"),
+                     ("agency_women_location", "en el extranjero"), ("agency_clients_main", "Europa"),
+                     ("event_frequency", "una vez al mes")):
+        assert BY[rid]["activo"] and BY[rid]["confirmado"] and txt in BY[rid]["contenido_es"], rid
+    assert not BY["service_women_location"]["activo"] and not BY["agency_clients_countries"]["activo"]
+    for rid in ("agency_languages", "event_women_languages"):
+        assert BY[rid]["activo"] and rid in agente.EXCLUIDOS, "язык ждёт Аню: не удаляем, но агенту не даём"
+
+
+def test_owner_facts_script(monkeypatch):
+    import sys
+    from scripts import add_facts_2026_10_26 as sc, import_knowledge
+    assert set(sc.FACT_IDS) == {"event_frequency", "event_women_location", "agency_women_origin",
+                                "agency_women_location", "agency_clients_main", "service_women_location",
+                                "agency_clients_countries"}
+    assert sc.main(["--commit"]) == 2
+    called = {}
+
+    async def fake_main():
+        called["argv"] = list(sys.argv)
+        return 0
+    monkeypatch.setattr(import_knowledge, "main", fake_main)
+    assert sc.main([]) == 0 and "--write" not in called["argv"], "по умолчанию сухой прогон"
+
+
+@pytest.mark.asyncio
+async def test_safety_question_without_fact_honest_and_alert(monkeypatch):
+    q = "¿es seguro? ¿tienen opiniones de otros clientes?"
+    d, g = dialogo(monkeypatch, guion={"seguro": [("buscar", "seguridad opiniones"),
+                                                  r(["Eso te lo platico en la llamada 😊"], sin_dato=[q])]})
+    en_agencia(d, invitado=True)
+    res = await d.say(q)
+    assert res["action"] == "respond" and res.get("sin_respuesta")

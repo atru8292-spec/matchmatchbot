@@ -44,8 +44,20 @@ MIN_SCORE = 0.2
 HISTORIAL = 20                 # сообщений истории модели (как n8n)
 MAX_BURBUJAS = 3
 MODELO: str | None = None      # модель агента; None — rag.MODEL (gpt-4.1). Для сравнения моделей в прогоне
-# Владелица считает выключенной (2026-10-26); в базе запись активна, но не подтверждена — не даём в любом случае.
-EXCLUIDOS = {"service_women_location"}
+# Не даём агенту (решения владелицы 2026-10-26): ждут ответа Ани — язык девушек (факты агентства и ивента
+# противоречат друг другу) и их возраст; «где живут» (старая) заменена agency_women_location и выключена.
+EXCLUIDOS = {"agency_languages", "event_women_languages", "service_women_ages", "service_women_location"}
+# Факты одной ветки (решение владелицы 2026-10-26): ивентовый — только когда речь про ивент, агентский — про агентство.
+SOLO_AGENCIA = {"agency_women_origin", "agency_women_location", "agency_clients_main", "agency_call_duration"}
+SOLO_EVENTO = {"event_women_location", "event_women_profile"}
+_FOTO_PIROPO_RE = re.compile(r"qu[eé]\s+(?:buena|bonita|linda|padre)s?\s+fotos?|qu[eé]\s+guap|\bguap[oa]\b|"
+                             r"te\s+ves\s+(?:muy\s+)?(?:bien|guapo|genial)|sales\s+(?:muy\s+)?bien|"
+                             r"(?:buenas|lindas|bonitas)\s+fotos", re.IGNORECASE)
+GRACIAS_FOTOS = "¡Gracias por las fotos! 😊"
+# «ya estoy con alguien», «tengo esposa», «soy casado» (servicio.ya_sale_con_alguien их не ловит; templates не трогаем)
+_CON_ALGUIEN_RE = re.compile(r"\b(?:ya\s+)?estoy\s+con\s+alguien|\btengo\s+(?:novia|pareja|esposa)\b|"
+                             r"\b(?:soy|estoy)\s+casado\b", re.IGNORECASE)
+_AGENCIA_RE = re.compile(r"servicio|agencia|b[uú]squeda|personalizad|matchmak", re.IGNORECASE)
 TIPOS_FUERA = {"base_script", "style", "style_pair"}     # приветствия шлёт код, стиль — в промпте
 
 TOOLS = [{
@@ -151,8 +163,21 @@ async def buscar(consulta: str, pool: list[dict], settings: dict, cost) -> list[
     return out
 
 
-def _pool(recs: list[dict]) -> list[dict]:
-    return [r for r in recs if r["id"] not in EXCLUIDOS and r.get("tipo") not in TIPOS_FUERA]
+def _pool(recs: list[dict], ruta: str = "", texto: str = "") -> list[dict]:
+    """Факты для поиска: без приветствий и стиля, без EXCLUIDOS; ивентовые — только когда речь про ивент,
+    агентские — про агентство (лид без интереса — агентство, вопрос об ивенте — и ивент)."""
+    evento = ruta == "evento" or interes.pregunta_evento(texto)
+    agencia = ruta != "evento" or bool(_AGENCIA_RE.search(texto or ""))
+    out = []
+    for r in recs:
+        if r["id"] in EXCLUIDOS or r.get("tipo") in TIPOS_FUERA:
+            continue
+        if not evento and (r["id"] in SOLO_EVENTO or r.get("tipo") == "event"):
+            continue
+        if not agencia and r["id"] in SOLO_AGENCIA:
+            continue
+        out.append(r)
+    return out
 
 
 async def conversar(context: dict, pool: list[dict], settings: dict, cost) -> tuple[dict, list[dict], list[str]]:
@@ -429,6 +454,12 @@ def _siguiente(lead: dict, mem: dict, user_text: str, ruta: str) -> str:
     return rag.siguiente_paso(lead, mem, user_text)
 
 
+def suerte(meta: dict) -> dict:
+    """«Ya estoy con alguien» / не холост: её «Suerte! 😍», дальше тишина, ручной режим и алерт Ане."""
+    return rag._result([servicio.SUERTE], pasar_a_manual=True, needs_escalation=True, funnel_stage="nurture",
+                       rag_meta={**meta, "fuentes": ["suerte"], "literal": True})
+
+
 async def _agenda(coro) -> dict | None:
     """Шаг записи на звонок; его сбой не роняет ответ (без слота, Аня увидит техалерт)."""
     try:
@@ -475,9 +506,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         if settings.get("event_seats_available") == "1":
             return rag._result([rag.SEATS_YES], rag_meta={**meta, "fuentes": ["event_seats"], "literal": True})
         return rag._silent("лид спрашивает про места", kind=rag.FUERA_DE_BASE, rag_meta={**meta, "fuentes": ["seats"]})
-    if servicio.ya_sale_con_alguien(texto) and ruta != "evento":
-        return rag._result([servicio.SUERTE], pasar_a_manual=True, funnel_stage="nurture",
-                           rag_meta={**meta, "fuentes": ["suerte"], "literal": True})
+    if servicio.ya_sale_con_alguien(texto) or _CON_ALGUIEN_RE.search(texto):
+        return suerte(meta)
     rep = rag.pre_repeticion(mem, texto)
     if rep is not None and rep.get("action") == "silent":
         return rep
@@ -528,7 +558,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     sig = _siguiente(lead_turno, mem, texto, ruta)
     context = _contexto(lead_turno, mem, texto, ruta, sig, codigo, settings)
     try:
-        out, fichas, consultas = await conversar(context, _pool(recs), settings, cost)
+        out, fichas, consultas = await conversar(context, _pool(recs, ruta, texto), settings, cost)
     except rag.TechFailure as e:
         return rag._silent(f"техническая ошибка: {e.motivo}", kind=rag.TECNICO, rag_meta=meta)
     meta.update(fuentes=[f["id"] for f in fichas] or ["agente"], busquedas=consultas, notas=[])
@@ -565,9 +595,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         reply.update(extracted=extracted, rag_meta={**meta, "fuentes": ["filtro_edad"]})
         return reply
     if extracted.get("is_single") is False:
-        reply = await rag._scenario_reply(9) or rag._result([rag.NOT_SINGLE_FALLBACK], "block")
-        reply.update(extracted=extracted, rag_meta={**meta, "fuentes": ["filtro_soltero"]})
-        return reply
+        # не холост (решение владелицы 2026-10-26, как в HANDOFF, новее «блока»): «Suerte! 😍», Аня
+        return {**suerte(meta), "extracted": extracted}
     suyos = precio + textos_de_paso(paso, lead_fin, {**mem, "datos_turno": mem["datos_turno"] or
                                                     {k: v for k, v in ex_modelo.items() if v}},
                                     texto, ruta)
@@ -575,6 +604,12 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     if not cita and out.get("acepta_llamada") and ruta != "evento" and not lead.get("videocall_event_id"):
         cita = await _agenda(agenda.slot_para_modelo(lead_fin, texto, agenda.HORA_MIN_LEAD))
         cita_msgs = list((cita or {}).get("messages") or [])
+    if "[фото" in texto:
+        # фото лида: без комплиментов («¡Qué buena foto!»), коротко спасибо перед её приглашением (2026-10-26)
+        burbujas = [b for b in (rag._drop_sentences(b, lambda x: bool(_FOTO_PIROPO_RE.search(x))) for b in burbujas)
+                    if b.strip() and not re.fullmatch(r"[\W_]*", b)]
+        if not burbujas and servicio.INVITACION in suyos + cita_msgs and not saludo:
+            burbujas = [GRACIAS_FOTOS]
     if suyos and any(x == servicio.FOTOS for x in suyos):
         # перед её «Muchas gracias!…» — без своего спасибо и без своей просьбы о фото
         # и без своего вопроса: следующий вопрос — её просьба о фото (два вопроса подряд — анкета)

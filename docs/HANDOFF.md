@@ -73,7 +73,7 @@ SSH по ключу. Серверный `.env` не перезаливать л�
 cd /Users/arina/Documents/matchmatch-bot-funnel
 /Users/arina/Documents/matchmatch-bot/venv/bin/python -m pytest -q
 ```
-После правок 2l (реальные вопросы, 2026-10-26): 3847 passed, 13 skipped.
+После правок 2n (решения владелицы, 2026-10-26): 3935 passed, 13 skipped.
 
 **Живой прогон** (только с разрешения владелицы и в её лимите). Ключ сервера кладётся только
 в окружение процесса, никуда не печатается и не сохраняется:
@@ -417,6 +417,12 @@ OPENAI_API_KEY="$(ssh -o BatchMode=yes root@2.26.71.254 'grep -E "^OPENAI_API_KE
    (`agente.py`), прежний режим model стал `model_v1`. Свод правил `docs/ANNA_RULES.md`, 36 противоречий ждут
    владелицу. Живьем не проверено: нужен прогон `scripts/live_agente_run.py` (разрешение и лимит владелицы).
    Отчет: `docs/agente_2026-10-26.md`.
+2n. Решения владелицы по противоречиям и 4 новых факта (2026-10-26, заглушки, не задеплоено): свод обновлен
+   (10 закрыто, 26 ждут Аню); «не холост» = «Suerte! 😍» и Аня; факты event_women_location, agency_women_origin,
+   agency_women_location, agency_clients_main (старые service_women_location и agency_clients_countries выключены);
+   язык и возраст девушек агенту не даются до ответа Ани; на фото без комплиментов. В прод-БД не записано:
+   `scripts/add_facts_2026_10_26.py --write` по «ок» (включает и event_frequency). Отчет: раздел в
+   `docs/agente_2026-10-26.md`.
 2l. Правки по прогону на реальных вопросах (2026-10-26, заглушки, не задеплоено, сейчас это режим `model_v1`):
    - «Te platico…» и «ℹ️» только когда правда не ответил (`sin_respuesta_real`: «отвечено без факта» по теме — ответ,
      вежливые «¿cómo estás?» не вопросы, хвост до вопроса в конце);
