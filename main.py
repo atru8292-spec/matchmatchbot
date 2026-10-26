@@ -302,14 +302,24 @@ async def _process_burst_impl(phone: str) -> None:
     # 0) Оплата (решение Арины 2026-10-24): «ya pagué» вместе с фото/документом — один ответ и
     #    один алерт; чек (фото/документ без текста, «te mando el comprobante») после ссылки на
     #    билет — «возможно оплатил», без модели и без просьбы о селфи.
+    reembolso = ai_conversation.es_reembolso(combined)
+    if decision.action == "payment_claim" and reembolso:
+        # «ya pagué pero quiero mi dinero» — возврат, не оплата (решение владелицы 2026-10-26)
+        decision = dataclasses.replace(decision, action="needs_ai")
     if decision.action == "payment_claim":
+        if await _pago_hecho(phone, lead, combined):
+            logger.info("оплата [%s]: лид уже оплатил ивент — бот молчит", phone)
+            return
         media = pago_recibo.media_en_rafaga(msgs)
         await _payment_reply(phone, lead, posible=False,
                              detalle=f"Вместе с сообщением прислал: {', '.join(media)}" if media else None)
         return
-    if decision.action == "needs_ai":
+    if decision.action == "needs_ai" and not reembolso:
         detalle = await _recibo_en_rafaga(phone, msgs)
         if detalle:
+            if await _pago_hecho(phone, lead, combined):
+                logger.info("чек [%s]: лид уже оплатил ивент — бот молчит", phone)
+                return
             await _payment_reply(phone, lead, posible=True, detalle=detalle)
             return
 
@@ -326,6 +336,10 @@ async def _process_burst_impl(phone: str) -> None:
     #    молча терялись без анализа (реальный кейс: 3 фото за секунду → в БД попало
     #    только 1). Теперь анализируем КАЖДОЕ фото с content_uri.
     photo_msgs = [m for m in msgs if (m.get("meta") or {}).get("content_type") == "photo"]
+    if photo_msgs and reembolso:
+        # фото с текстом о возврате — не анкетное фото: сразу шаг возврата (её №42 и Аня)
+        await _run_ai(phone, lead, combined)
+        return
     if photo_msgs:
         content_uris = [m["meta"]["content_uri"] for m in photo_msgs
                         if (m.get("meta") or {}).get("content_uri")]
@@ -390,6 +404,18 @@ async def _recibo_en_rafaga(phone: str, msgs: list[dict]) -> str | None:
         return None
     ctx = pago_recibo.contexto(history, {m.get("id") for m in msgs}, link)
     return pago_recibo.es_recibo(msgs, ctx)
+
+
+async def _pago_hecho(phone: str, lead: dict, combined: str) -> bool:
+    """Лид уже оплатил текущий ивент (Аня подтвердила или бот уже ответил ACK) — решение
+    владелицы 2026-10-26: оплатившему бот больше не отвечает. Сбой — False (обычный путь)."""
+    try:
+        import memory
+        ya = (await memory.build({**(lead or {}), "phone": phone}, combined))["ya_hecho"]
+    except Exception:
+        logger.exception("оплата [%s]: не проверила, оплачен ли ивент — обычный путь", phone)
+        return False
+    return bool(ya.get("boleto_comprado") or ya.get("pago_avisado"))
 
 
 async def _payment_reply(phone: str, lead: dict, *, posible: bool, detalle: str | None) -> None:
@@ -901,7 +927,10 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
             except Exception:
                 logger.exception("не смог поставить manual после эскалации [%s]", phone)
             title = await db.get_scenario_title(result.get("used_scenario_id"))
-            await escalation.notify_escalation(lead, title or "Нужна твоя помощь", combined)
+            if result.get("reembolso"):
+                await escalation.notify_reembolso(lead, combined)
+            else:
+                await escalation.notify_escalation(lead, title or "Нужна твоя помощь", combined)
         return
     if sent == 0:
         # ИСПРАВЛЕНО (2026-08-06, аудит): если render_bubbles дропнул ВСЕ бабблы (напр.
@@ -972,7 +1001,10 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
             await db.update_lead_fields(phone, mode="manual")
         except Exception:
             logger.exception("не смог поставить manual после эскалации [%s]", phone)
-        await escalation.notify_escalation(lead, title or "Нужна твоя помощь", combined)
+        if result.get("reembolso"):
+            await escalation.notify_reembolso(lead, combined)      # возврат: Ане и Арине (2026-10-26)
+        else:
+            await escalation.notify_escalation(lead, title or "Нужна твоя помощь", combined)
     else:
         logger.info("AI respond [%s] (scenario=%s, funnel=%s)",
                     phone, result["used_scenario_id"], result["funnel_stage"])

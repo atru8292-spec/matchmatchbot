@@ -210,7 +210,8 @@ def split_current_burst(msgs: list[dict], user_text: str) -> tuple[list[dict], l
     return msgs[:i], msgs[i:]
 
 
-LIVE_KEY = "bot_live_since"     # граница запуска бота (golive.LIVE_KEY, решение 2026-10-26)
+LIVE_KEY = "bot_live_since"
+PAGO_ACK = "¡Genial! 🤍 Ahora lo confirmo y te escribo"     # pago_recibo.ACK (её ответ на оплату)     # граница запуска бота (golive.LIVE_KEY, решение 2026-10-26)
 
 
 def _antes_de(m: dict, live: datetime | None) -> bool:
@@ -660,6 +661,15 @@ async def build(lead: dict, user_text: str, now: datetime | None = None) -> dict
             logger.exception("memory: не прочитала смены стадий [%s]", phone)
     ya = ya_hecho(prior, lead, settings, desde, now,
                   boleto_actual=boleto_del_evento_actual(lead, eventos, settings, desde))
+    # лид прислал «ya pagué» или скрин, бот ответил её ACK (по текущему ивенту) — решение 2026-10-26:
+    # оплатившему бот больше не отвечает
+    # без даты объявления ивента — только ACK за последние 45 дней (ревью: иначе старый ACK
+    # прошлого ивента глушил бы навсегда)
+    corte = _aware(desde) if desde is not None else now - timedelta(days=45)
+    ya["pago_avisado"] = any(
+        autor(m) == "anna_bot" and PAGO_ACK in (m.get("text") or "")
+        and isinstance(m.get("created_at"), datetime) and _aware(m["created_at"]) >= corte
+        for m in prior)
     last_out = ultima_respuesta(prior)
     lead_lines = [m.get("text") or "" for m in prior if autor(m) == "lead"]
     # Последние ответы Анны (бот или вручную) по текущему ивенту — источник для сверки.

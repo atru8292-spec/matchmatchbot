@@ -496,8 +496,10 @@ class TestPipeline:
         r = await rag.generate_reply(p.lead, [], "¿en qué calle exactamente?")
         assert r["action"] == "silent" and "политика" in r["silent_reason"]
 
-    @pytest.mark.parametrize("text", ["¿aceptan efectivo?", "¿hay descuento?", "¿puedo pagar en OXXO?",
-                                      "quiero mi reembolso", "¿puedo hacer transferencia?"])
+    # 2026-10-26: «efectivo» — прямой ответ фактом (на ивенте платить нельзя), возврат — её №42
+    # и Аня; остальное по-прежнему тишина (tests/test_pago_evento_2026_10_26.py)
+    @pytest.mark.parametrize("text", ["¿hay descuento?", "¿puedo pagar en OXXO?",
+                                      "¿puedo hacer transferencia?"])
     async def test_owner_silent_topics_without_model(self, monkeypatch, text):
         p = Pipe(monkeypatch, history=[msg("anna", "Hola", 5)])
         r = await rag.generate_reply(p.lead, [], text)
@@ -1123,8 +1125,9 @@ class TestOwnerRisks:
         assert r["action"] == "silent" and r["messages"] == []
         # «cómo se paga» с 2026-10-22 — прямой вопрос о покупке: ссылка, OXXO не подтверждаем
         r = await rag.generate_reply(p.lead, OLD_LIES, "¿entonces cómo se paga al final?")
-        # 2026-10-23: на «¿cómo se paga?» — «¿tarjeta o transferencia?» (решение владелицы)
-        assert r["messages"] == [rag.PAYMENT_QUESTION]
+        # 2026-10-26: на «¿cómo se paga?» — страница билета (решение владелицы, было «¿tarjeta o
+        # transferencia?»); OXXO не подтверждаем
+        assert r["messages"][:2] == [rag.BUY_LINK, rag.BUY_PAGE]
 
     async def test_anya_promise_goes_to_anya(self, monkeypatch):
         hist = [msg("anna", "Te guardo un lugar hasta el viernes si me confirmas hoy.", 30, manual=True)]
@@ -2098,8 +2101,8 @@ async def test_run9_d12_como_se_paga_is_purchase(monkeypatch):
                                                         "interest": "event"})
     r = await rag.generate_reply(p.lead, OLD_LIES, "¿y cómo se paga el boleto, como me dijiste?")
     assert p.model_calls() == []
-    # 2026-10-23: сначала «¿tarjeta o transferencia?», ссылка — после выбора карты
-    assert r["messages"] == [rag.PAYMENT_QUESTION]
+    # 2026-10-26: сразу страница билета (решение владелицы, было «¿tarjeta o transferencia?»)
+    assert r["messages"][:2] == [rag.BUY_LINK, rag.BUY_PAGE]
     assert "OXXO" not in " ".join(r["messages"])
     assert rag.wants_to_buy("¿cómo se paga?", None)
 
@@ -2318,8 +2321,8 @@ class TestYesNoAndDomain:
     async def test_pipeline_card_in_tarjeta_question_silent_before_model(self, monkeypatch):
         p = Pipe(monkeypatch, history=RUN2_BASE, lead_extra=CARLOS)
         r = await rag.generate_reply(p.lead, RUN2_BASE, "¿Aceptan tarjeta?")
-        # 2026-10-23: «¿tarjeta o transferencia?» без модели (решение владелицы)
-        assert r["messages"] == [rag.PAYMENT_QUESTION] and p.model_calls() == []
+        # 2026-10-26: страница билета без модели (решение владелицы, было «¿tarjeta o transferencia?»)
+        assert r["messages"][:2] == [rag.BUY_LINK, rag.BUY_PAGE] and p.model_calls() == []
 
     @pytest.mark.asyncio
     async def test_pipeline_confirmed_yes_passes(self, monkeypatch):

@@ -560,6 +560,65 @@ _AFFIRM_RE = re.compile(r"^\W*(?:s[ií]|claro|ok|okay|dale|por\s+favor|me\s+inte
 # Решения владелицы: скидки, наличные, перевод, возврат — молча Ане (не полагаемся на модель).
 # «promo» — только вопрос о скидке («¿hay promo?», «¿tienen alguna promoción?», «¿y la promo?»),
 # не «vi la promo en Instagram» / «vi su promoción» (решение владелицы 2026-10-21).
+def _sin_acento(text: str | None) -> str:
+    import unicodedata
+    t = unicodedata.normalize("NFD", (text or "").lower())
+    return "".join(c for c in t if unicodedata.category(c) != "Mn")
+
+
+# Возврат (решение владелицы 2026-10-26): кодом, с опечатками и без акцентов, — её №42, Аня.
+_REEMBOLSO_RE = re.compile(
+    r"\bre+n?m?bol[sz]\w*|\brembols\w*|\brefund\w*|\bdevoluci\w*|"
+    r"\bdevu?el?v[ae]n?(?:me|nos)?\s+(?:mi|el|mis|los|lo|la)?\s*(?:dinero|lana|pago|varo|boleto)|"
+    r"\bdevolver(?:me|nos)?\s+(?:mi|el|los|la)\s+(?:dinero|lana|pago)|"
+    r"\bregres(?:en|ar|a|ame|enme|arme|eme)\w*\s+(?:mi|el)\s+(?:dinero|lana|pago|varo)|"
+    r"\bquiero\s+(?:mi|el)\s+(?:dinero|lana|varo)\b|"
+    r"\bcancel\w*\s+(?:mi\s+|el\s+)?(?:boleto|lugar|compra|reserv\w*|entrada)")
+# Другие способы оплаты — тишина и Аня, причина «оплата, способ».
+_PAGO_METODO_RE = re.compile(
+    r"transferencia|\btransferir|\bdeposit\w*|\boxxo\b|\bwalmart\b|\ba\s+meses\b|meses\s+sin\s+intereses|"
+    r"\bmsi\b|\b(?:en|a)\s+(?:pagos|parcialidades|cuotas|plazos)\b|\bpaypal\b|mercado\s*pago|\bspei\b|"
+    r"\bclabe\b")
+# Оплата на ивенте: на месте, в двери, наличными — прямой ответ фактом (решение 2026-10-26).
+# Место без слова об оплате («te veo en la entrada») — не про оплату.
+_PAGO_PALABRA_RE = re.compile(r"\bpag\w*|\bcobr\w*|\bcompr\w*|\bboleto\w*|\bentrada\s+se\s+paga")
+_PAGO_LUGAR_RE = re.compile(r"\ben\s+(?:el\s+)?evento\b|\ben\s+la\s+(?:puerta|entrada|fiesta)\b|\ben\s+taquilla\b|"
+                            r"\bal\s+llegar\b|\bahi\s+mismo\b|\bel\s+mismo\s+dia\b|\ben\s+el\s+lugar\b|"
+                            r"\ben\s+persona\b")
+_PAGO_EFECTIVO_RE = re.compile(r"\befectivo\b|\bcash\b")
+
+
+class _PagoEnEvento:
+    """search() как у регулярки: оплата на ивенте (слово об оплате + место) или наличные."""
+    @staticmethod
+    def search(t: str) -> bool:
+        return bool(_PAGO_EFECTIVO_RE.search(t) or (_PAGO_PALABRA_RE.search(t) and _PAGO_LUGAR_RE.search(t)
+                                                     and not _PAGO_METODO_RE.search(t)))
+
+
+_PAGO_EN_EVENTO_RE = _PagoEnEvento()
+# Скидка и промо — молчать всегда, даже внутри вопроса об оплате на месте (ревью 2026-10-26).
+_DESCUENTO_RE = re.compile(r"descuento|\bcupon|\bpromo|rebaja|mas\s+barato|precio\s+especial|\bcodigo")
+REEMBOLSO_FRASE = "Déjame revisar tu caso, te respondo pronto 🤍"     # №42 в прод-БД (запасная)
+
+
+def es_reembolso(text: str | None) -> bool:
+    return bool(_REEMBOLSO_RE.search(_sin_acento(text)))
+
+
+async def reembolso_paso(meta: dict) -> dict:
+    """Возврат: её фраза сценария №42 дословно (из БД, тем же путём, что дословные сценарии),
+    дальше ручной режим и алерт Ане и Арине «возврат» (main, флаг reembolso)."""
+    try:
+        reply = await _scenario_reply(42)
+    except Exception:
+        logger.exception("rag: сценарий №42 не прочитался — её запасная фраза")
+        reply = None
+    msgs = (reply or {}).get("messages") or [REEMBOLSO_FRASE]
+    return _result(msgs, "escalate", used_scenario_id=42, reembolso=True,
+                   rag_meta={**meta, "fuentes": ["scenario:42"], "literal": True})
+
+
 _SILENT_TOPIC_RE = re.compile(
     r"\bdescuento|\bcup[oó]n|c[oó]digo\s+(?:de\s+)?(?:descuento|promo\w*)|alg[uú]n\s+c[oó]digo|"
     r"c[oó]digo\s*\?|"
@@ -1377,7 +1436,9 @@ def check_reply(bubbles: list[str], *, mem: dict, fichas: list[dict], lead: dict
         return "[event_link]" in b or bool(link and _norm_url(link) in b.lower())
     if any(has_link(b) for b in bubbles):
         reason = None
-        if not (mem.get("compra_pendiente") or wants_to_buy(
+        if mem.get("pago_en_evento"):
+            pass                 # «¿puedo pagar en el evento?» — ответ со ссылкой на страницу билета
+        elif not (mem.get("compra_pendiente") or wants_to_buy(
                 user_text, mem.get("ultimo_mensaje_anna"), (mem.get("lead_texts") or [])[:-1])):
             reason = "лид не спрашивал, как купить"
         elif cal["etapa"] == "calificacion":
@@ -2078,6 +2139,7 @@ _ALERT_CAUSES = [
     (("третий раз подряд не по теме",), "Лид третий раз подряд пишет не по теме"),
     (("время окончания",), "Лид спрашивает, когда заканчивается ивент, а этого нет в базе"),
     (("хочет оплатить переводом",), "Лид хочет оплатить переводом, нужны реквизиты"),
+    (("оплата, способ",), "Оплата, способ: лид спрашивает про перевод, депозит, Oxxo или рассрочку, это решаешь ты"),
     (("спрашивает про места",), "Лид спрашивает про места"),
     (("второй раз возражает по цене",), "Лид второй раз говорит, что дорого (по цене), реши сама"),
     (("нет данных в базе",), "На этот вопрос в базе нет ответа"),
@@ -2463,6 +2525,18 @@ def pago_paso(lead: dict, mem: dict, user_text: str) -> dict | str | None:
                 cuestionario.pregunta_compuesta("evento", _foto(lead, text))]
             return _result([BUY_ONLINE_SENTENCE] + extra)
     if has_question(text) and _PAY_ASK_RE.search(text):
+        # «¿cómo pago el boleto?» — страница билета, как «¿cómo compro?» (решение владелицы
+        # 2026-10-26; раньше «¿tarjeta o transferencia?»)
+        settings = mem["settings"]
+        if settings.get("event_active") == "1" and (settings.get("event_link") or "").strip():
+            compra = venta_por_compra({**lead, "interest": lead.get("interest") or "event"}, mem,
+                                      text + " boleto")
+            if compra:
+                return compra
+            ya = mem["ya_hecho"]
+            extra = [] if ya.get("cuestionario") is not None else [
+                cuestionario.pregunta_compuesta("evento", _foto(lead, text))]
+            return _result([BUY_ONLINE_SENTENCE] + extra)
         return _result([PAYMENT_QUESTION])
     return None
 FILTRO = "filtro"
@@ -3578,6 +3652,18 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     vecs = await _embed_batch(texts, cost)
     vec_user, vec = vecs[0], vecs[-1]
 
+    # 0. Возврат (решение владелицы 2026-10-26): кодом, обе ветки, до и после оплаты — её фраза
+    # сценария №42, ручной режим и алерт Ане и Арине «возврат».
+    if es_reembolso(user_text):
+        return await reembolso_paso(meta)
+    # 0.1. Лид оплатил текущий ивент (Аня подтвердила или бот уже ответил на скрин её ACK) — бот
+    # молчит: без ответа, без ручного режима и без алерта (решение 2026-10-26). Напоминание перед
+    # ивентом шлёт планировщик, как раньше.
+    ya0 = mem.get("ya_hecho") or {}
+    if ya0.get("boleto_comprado") or ya0.get("pago_avisado"):
+        logger.info("rag [%s]: лид оплатил ивент — бот молчит", lead.get("phone"))
+        return {**_result([]), "sin_envio": True, "rag_meta": {**meta, "fuentes": ["pagado_silencio"]}}
+
     # 1. Дословные сценарии (бот?, блоки) — как в legacy, без модели.
     try:
         top = await _verbatim_scenario(vec_user)
@@ -3667,8 +3753,15 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
         interes_paso["rag_meta"] = {**meta, "fuentes": ["cuestionario"], "literal": True}
         return await _literal_checked(interes_paso, lead, "cuestionario", meta)
 
-    # 2.45. Оплата: «¿tarjeta o transferencia?»; tarjeta — ссылка; transferencia — Ане.
-    pago = pago_paso(lead, mem, user_text)
+    # 2.44. Способ оплаты ивента (решение владелицы 2026-10-26): перевод, депозит, Oxxo, рассрочка —
+    # тишина и Аня; «¿puedo pagar en el evento / en la puerta / en efectivo?» — прямой ответ модели
+    # фактом: на ивенте платить нельзя, регистрация и оплата заранее на странице билета.
+    if _PAGO_METODO_RE.search(_sin_acento(user_text)) and not agencia:
+        return _silent("оплата, способ: лид спрашивает про перевод, депозит, Oxxo или рассрочку",
+                       kind=FUERA_DE_BASE, rag_meta={**meta, "fuentes": ["policy_cash_transfer"]})
+    mem["pago_en_evento"] = bool(_PAGO_EN_EVENTO_RE.search(_sin_acento(user_text))) and not agencia
+    # 2.45. Оплата: «¿cómo pago?» и «con tarjeta» — страница билета; transferencia — Ане.
+    pago = None if mem["pago_en_evento"] else pago_paso(lead, mem, user_text)
     if pago == "transfer":
         return _silent("лид хочет оплатить переводом, нужны реквизиты", kind=FUERA_DE_BASE,
                        rag_meta={**meta, "fuentes": ["pago_transferencia"]})
@@ -3679,7 +3772,8 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
         return await _literal_checked(pago, lead, "pago_pregunta", meta)
 
     # 2.5. Скидки, наличные, перевод, возврат — решение владелицы: молча Ане.
-    if _SILENT_TOPIC_RE.search(user_text or ""):
+    if _SILENT_TOPIC_RE.search(user_text or "") and not (
+            mem["pago_en_evento"] and not _DESCUENTO_RE.search(_sin_acento(user_text))):
         return _silent("скидка, способ оплаты или возврат (решение владелицы)",
                        rag_meta={**meta, "fuentes": ["policy_silent_topic"]})
     # 2.51. Безопасность, отзывы, отбор гостей, остались ли места — в базе этого нет: молча Ане
@@ -3733,13 +3827,14 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     # 2.55. Прямой вопрос о покупке в этом сообщении, имя и «холост ли» есть — ссылка сразу,
     # без фото (решение владелицы 2026-10-22). Давний «¿y cómo pago?» в переписке не считается:
     # иначе ссылка ушла бы в ответ на «¿cuántas mujeres van?».
-    if wants_to_buy(user_text, mem["ultimo_mensaje_anna"]) and solo_compra(user_text):
+    if wants_to_buy(user_text, mem["ultimo_mensaje_anna"]) and solo_compra(user_text) \
+            and not mem["pago_en_evento"]:
         compra = venta_por_compra(lead, mem, user_text)
         if compra:
             return await _venta_por_compra_lista(compra, lead, meta)
 
     # 2.6. Ивент: фото не прислал после двух просьб — ссылки без фото нет, решает Аня.
-    if cal.get("foto_agotada") and cal["etapa"] == "calificacion":
+    if cal.get("foto_agotada") and cal["etapa"] == "calificacion" and not mem["pago_en_evento"]:
         return _silent("Лид без фото хочет билет, реши сама (две просьбы прислать фото без ответа)",
                        rag_meta={**meta, "fuentes": ["foto_agotada"]})
 
@@ -3752,7 +3847,8 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
             return _silent("лид второй раз спрашивает цену услуги — ответь сама", kind=FUERA_DE_BASE,
                            rag_meta={**meta, "fuentes": ["servicio_sin_precio"]})
         mem["precio_primera"] = True
-    paso = None if modelo_ag else await cuestionario_paso(lead, mem, by_id, user_text, meta)
+    paso = None if (modelo_ag or mem["pago_en_evento"]) else \
+        await cuestionario_paso(lead, mem, by_id, user_text, meta)
     if paso is not None:
         return paso
 
@@ -3809,6 +3905,11 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
             fichas, recs = fichas + evento, recs + evento
     else:
         fichas = await knowledge.search(vec, recs, embed_records, top_k=TOP_K)
+        if mem.get("pago_en_evento"):
+            # «¿puedo pagar en el evento?» — факт об оплате заранее и страница билета (2026-10-26)
+            seen = {f["id"] for f in fichas}
+            fichas = fichas + [by_id[i] for i in ("event_pay_onsite", "event_how_to_buy")
+                               if i in by_id and i not in seen]
     if modelo_ag:
         # режим model: выбранные образцы Ани — её утверждённые тексты, тоже источник для проверок
         # (живой прогон 2026-10-26: верификатор резал её же «no manejamos un catálogo…»)
@@ -3843,6 +3944,11 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     if mem.get("no_repetir"):
         context["no_repetir"] = {"aviso": "Esto ya se lo dijiste. No lo repitas ni con otras palabras.",
                                  "ya_dicho": mem["no_repetir"]}
+    if mem.get("pago_en_evento"):
+        context["pago_en_evento"] = (
+            "El cliente pregunta si puede pagar en el evento (en la puerta, en efectivo). Contesta directo, "
+            "en 1 o 2 frases cortas, con la ficha event_pay_onsite: no se puede pagar en el evento, el "
+            "registro y el pago se hacen antes en la página del boleto. Pon el link del boleto con [event_link].")
     if agencia:
         context["rama"] = "agencia"
         if mem.get("no_responder"):
@@ -4158,6 +4264,10 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
             bubbles = bubbles + [modo["pedir"]]
     if mem.get("modelo_agencia"):
         bubbles = frases_de_ana(bubbles, out, mem, user_text, invite_ok)
+    if mem.get("pago_en_evento") and settings.get("event_active") == "1" \
+            and (settings.get("event_link") or "").strip() \
+            and not any("[event_link]" in b or settings["event_link"].strip() in b for b in bubbles):
+        bubbles = bubbles + [CTA_LINK]       # ссылка на страницу билета — из фактов (решение 2026-10-26)
     result = _result(bubbles, extracted=out["extracted"], funnel_stage=out["funnel_stage"],
                      rag_estado=estado, rag_meta=meta)
     if agencia:

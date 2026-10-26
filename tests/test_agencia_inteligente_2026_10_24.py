@@ -60,7 +60,7 @@ def test_partial_alert_is_info_not_urgent():
                                   "voy a demandar", "¿cuántos matches me garantizan?",
                                   "¿qué pasa si no me gusta ninguna?", "¿cuántas mujeres me van a presentar?",
                                   "¿me mandas el contrato?", "¿tengo que pagar antes de la llamada?",
-                                  "¿me das un descuento?", "¿hay reembolso?"])
+                                  "¿me das un descuento?"])     # возврат с 2026-10-26 — её №42 и Аня
 @pytest.mark.asyncio
 async def test_danger_list_silent_no_model(monkeypatch, text):
     d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 1)

@@ -153,10 +153,10 @@ async def test_ya_te_dije_when_nothing_to_ask(monkeypatch):
 @pytest.mark.asyncio
 async def test_payment_card_gives_link(monkeypatch):
     d = Dialog(monkeypatch, {"name": "Luis", "is_single": True, "interest": "event"}, settings=EV)
+    # 2026-10-26 (решение владелицы): вопрос об оплате — сразу страница билета, без «¿tarjeta o
+    # transferencia?»
     r = await d.say("¿aceptan tarjeta?")
-    assert all_text(r) == [rag.PAYMENT_QUESTION] and d.model_calls == []
-    r = await d.say("con tarjeta")
-    assert r["messages"] == [rag.BUY_LINK, rag.BUY_PAGE]
+    assert all_text(r)[:2] == [rag.BUY_LINK, rag.BUY_PAGE] and d.model_calls == []
 
 
 @pytest.mark.asyncio
@@ -166,7 +166,7 @@ async def test_payment_transfer_silent(monkeypatch, text):
     d._add("anna", rag.PAYMENT_QUESTION)
     r = await d.say(text)
     assert r["action"] == "silent"
-    assert rag.silent_alert(r["silent_reason"]).endswith("Лид хочет оплатить переводом, нужны реквизиты")
+    assert "Оплата, способ" in rag.silent_alert(r["silent_reason"])    # причина «оплата, способ» (2026-10-26)
 
 
 @pytest.mark.asyncio

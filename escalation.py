@@ -364,6 +364,21 @@ async def notify_partial_answer(lead: dict, last_msg: str, preguntas: list[str])
     await _send_business_alert(text, lead_action_kb(phone) if phone else None, phone=phone)
 
 
+async def notify_reembolso(lead: dict, last_msg: str) -> None:
+    """Лид просит возврат — бот ответил её фразой №42 и замолчал (ручной режим). Ане и Арине
+    (решение владелицы 2026-10-26), причина «возврат»."""
+    phone = (lead or {}).get("phone", "")
+    text = (
+        "💸 Возврат\n"
+        f"{_lead_name(lead)}\n"
+        f"Стадия: {funnel.stage_label((lead or {}).get('funnel_stage'))}\n"
+        f"Сообщение: «{(last_msg or '').strip()[:300]}»\n"
+        "⚠️ Бот ответил «Déjame revisar tu caso…» и замолчал: дальше ты\n"
+        f"👉 {_wa_link(phone)}"
+    )
+    await _send_business_alert(text, lead_action_kb(phone) if phone else None, phone=phone, also_dev=True)
+
+
 async def notify_agenda_alerta(lead: dict, motivo: str, oferta: str | None = None) -> None:
     """Слот предложен без календаря или по окнам по умолчанию — Ане и Арине проверить вручную
     (решение 2026-10-26)."""

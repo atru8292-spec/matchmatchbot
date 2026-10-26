@@ -1,6 +1,6 @@
 # База знаний режима rag: ревью
 
-Источник: `knowledge/seed.json`, версия 2026-10-22b. Записей: 111, ждут Аню: 9.
+Источник: `knowledge/seed.json`, версия 2026-10-22b. Записей: 112, ждут Аню: 9.
 Документ собран скриптом `scripts/knowledge_review.py`, руками не править.
 
 - Записи с `confirmado=false` в ответы не подаются, пока Аня не подтвердит.
@@ -315,6 +315,19 @@
 - **Как отвечать (для модели):** Úsalo cuando el lead pregunta cómo comprar y todavía no toca el enlace (falta nombre, estado civil o foto); junto con la pregunta pendiente.
 - **Флаги:** действие: ответить; действует до 2026-11-18
 - **Источник:** решение и подтверждение владелицы 2026-10-22 (ответ до фото)
+
+### `event_pay_onsite` · No se paga en el evento · ✅ подтверждено
+
+**Текст (es):**
+
+> El pago no se puede hacer en el evento: el registro y el pago se hacen antes en la página del boleto, y el boleto te llega a tu correo.
+
+**Перевод:** Оплатить на ивенте нельзя: регистрация и оплата заранее на странице билета, билет приходит на почту.
+
+- **Когда:** ¿puedo pagar en el evento?, ¿pago en la puerta?, ¿en la entrada?, ¿en efectivo?, ¿pago al llegar?
+- **Как отвечать (для модели):** Directo, en 1 o 2 frases cortas, y el link del boleto. Otros métodos (transferencia, depósito, Oxxo, a meses) los ve Anna.
+- **Флаги:** действие: ответить; действует до 2026-11-18
+- **Источник:** подтверждено владелицей 2026-10-26: на ивенте платить нельзя, регистрация и оплата заранее на странице билета, билет приходит на почту
 
 ### `event_number_30` · Evento número 30 · ✅ подтверждено
 

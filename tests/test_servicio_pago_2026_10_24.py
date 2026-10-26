@@ -195,11 +195,13 @@ class TestReciboMain:
         self.photos.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_ya_pague_after_11_min_new_reply(self, monkeypatch):
+    async def test_ya_pague_after_11_min_silent_after_ack(self, monkeypatch):
+        """2026-10-26 (решение владелицы): после её ACK лид оплатил — повторное «ya pagué» без ответа
+        и без второго алерта (первый алерт с кнопкой «Подтвердить оплату» уже ушёл)."""
         hist = AFTER_LINK + [_h("outbound", pago_recibo.ACK, 11)]
         self._setup(monkeypatch, [_txt("ya pagué")], hist, decision="real")
         await main._process_burst(self.PHONE)
-        self.send.assert_awaited_once()
+        self.send.assert_not_awaited()
 
 
 @pytest.mark.asyncio
