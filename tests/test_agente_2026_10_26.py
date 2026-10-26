@@ -528,9 +528,11 @@ async def test_event_identification_question_not_silenced(monkeypatch):
     assert res["action"] == "respond"
 
 
+# решение владелицы 2026-10-26 (п. 3): ссылка ивента из настроек разрешена в ответе про ивент; когда её давать —
+# после фото или по прямой просьбе (п. 8, проверка ниже)
 @pytest.mark.parametrize("lead,con_link", [({"interest": "event", "name": "Iván", "is_single": True}, True),
-                                           ({"interest": "event"}, False), ({"interest": "agency", "name": "Iván",
-                                                                             "is_single": True}, False)])
+                                           ({"interest": "event"}, True), ({"interest": "agency", "name": "Iván",
+                                                                            "is_single": True}, False)])
 @pytest.mark.asyncio
 async def test_ticket_link_only_event_with_name_and_single(monkeypatch, lead, con_link):
     d, g = dialogo(monkeypatch, lead, guion={"evento": [r(["Claro 😊"])]})
@@ -573,11 +575,12 @@ async def _nada():
 
 @pytest.mark.asyncio
 async def test_silent_record_used_by_model_forces_silence(monkeypatch):
-    d, g = dialogo(monkeypatch, guion={"cambiar": [("buscar", "cambiar la llamada"),
-                                                   r(["Claro, la movemos."], fuentes=["policy_reschedule_call"])]})
+    # перенос звонка теперь слот кодом (решение 2026-10-26, п. 6); тишина по записи — на «обещании Ани»
+    d, g = dialogo(monkeypatch, guion={"prometiste": [("buscar", "me prometiste como quedamos"),
+                                                      r(["Claro, sigue en pie."], fuentes=["policy_anya_promise"])]})
     en_agencia(d, invitado=True)
-    res = await d.say("¿podemos cambiar la llamada?")
-    if "policy_reschedule_call" in [f["id"] for f in g.ultimas_fichas()]:
+    res = await d.say("me prometiste que me guardabas un lugar, ¿sigue en pie lo que me dijiste?")
+    if "policy_anya_promise" in [f["id"] for f in g.ultimas_fichas()]:
         assert res["action"] == "silent"
 
 
