@@ -59,7 +59,7 @@ def test_datos_de_texto_age_out_of_range_left_to_model():
 def test_alert_kept_for_requests_and_anya_topics():
     assert rag.pregunta_o_pide("pásame el teléfono de una de ellas") and rag.pregunta_o_pide("quiero saber las garantías")
     assert not rag.pregunta_o_pide("soltero, 36, arquitecto") and not rag.pregunta_o_pide("busco pareja eslava")
-    mem = {"prior": [], "ya_hecho": {}, "no_responder": ["garantías"]}
+    mem = {"prior": [{"sender": "anna", "direction": "outbound", "text": "¡Hola! 🤍"}], "ya_hecho": {}, "no_responder": ["garantías"]}
     r = rag.seguro({**rag._result(["x"]), "rag_meta": {}}, [(0, "repite")], mem, "dime de las garantías")
     assert r.get("sin_respuesta")
 
@@ -155,9 +155,11 @@ async def test_ahorita_no_templates_unchanged(monkeypatch):
 # ───────────────────────── 4. «ℹ️» только на вопрос ─────────────────────────
 
 def test_seguro_alert_only_on_question():
-    mem = {"prior": [], "ya_hecho": {}}
-    r = rag.seguro({**rag._result(["x"]), "rag_meta": {}}, [(0, "repite")], mem, "39, soltero, contador")
-    assert not r.get("sin_respuesta")
+    mem = {"prior": [{"sender": "anna", "direction": "outbound", "text": "¡Hola! 🤍"}], "ya_hecho": {}}
+    datos = {"age": 39, "is_single": True, "profession": "contador"}
+    r = rag.seguro({**rag._result(["x"]), "rag_meta": {}, "extracted": datos}, [(0, "repite")], mem,
+                   "39, soltero, contador")
+    assert r["messages"] == [servicio.FOTOS] and not r.get("sin_respuesta"), "её шаг, без «ℹ️» (прогон 4)"
     r = rag.seguro({**rag._result(["x"]), "rag_meta": {}}, [(0, "repite")], mem, "¿es real esto?")
     assert r.get("sin_respuesta")
 
@@ -178,7 +180,7 @@ async def test_no_info_alert_without_question(monkeypatch):
                                   "Cualquier cosa me dices.", "Estoy aquí para lo que necesites.",
                                   "Quedo atenta."])
 def test_tail_flagged(cola):
-    mem = {"prior": [], "ya_hecho": {}, "calificacion": {}}
+    mem = {"prior": [{"sender": "anna", "direction": "outbound", "text": "¡Hola! 🤍"}], "ya_hecho": {}, "calificacion": {}}
     probs = rag.revision_previa([f"Trabajamos con mujeres de Rusia. {cola}"], mem, {}, "de dónde son?")
     assert probs and probs[0][1] == rag.COLA_PROBLEMA
 
