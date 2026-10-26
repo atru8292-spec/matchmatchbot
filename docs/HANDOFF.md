@@ -86,8 +86,32 @@ OPENAI_API_KEY="$(ssh -o BatchMode=yes root@2.26.71.254 'grep -E "^OPENAI_API_KE
 
 ## б) Прод и локальное
 
-**На проде:** коммит `4bc0732` (деплой 2026-10-26 по разрешению владелицы, коммиты после `690c069` до `4bc0732`
-включительно: `49dca4f`, `1c72144`, `4bc0732`).
+**На проде:** коммит `1068ebf` (деплой 2026-10-27 по разрешению владелицы, 10 коммитов после `4bc0732`: агент с
+тремя прогонами, звонок перед ивентом, возраст девушек, маскарад, Polanco, цена с зачеркиванием).
+- **Проверено 2026-10-27:** `git log -1` на сервере = `1068ebf`, сервис active, `/health` ok, в последних 100 строках
+  журнала 0 Traceback и ошибок импорта. Бандлом и `git reset --hard 1068ebf`, без push. Новых зависимостей и миграций нет;
+  мини-CRM не пересобиралась (изменилась только подсказка поля места).
+- **Бэкап:** метка `pre-deploy-2026-10-27` (= `4bc0732`), копия `/opt/matchmatch-bot.bak-20261027`.
+- **Откат кода:** `cd /opt/matchmatch-bot && git reset --hard 4bc0732 && systemctl restart matchmatch-bot`.
+- **Прод-БД 2026-10-27:**
+  - `event_address`: `Roma Norte, CDMX` → `Polanco, CDMX`;
+  - `event_theme_phrase`: «Esta vez es temática de mascarada 🎭» → «Esta vez es una noche de máscaras 🎭»;
+  - бэкап `docs/backups/app_settings_place_theme_before_20261026T182409Z.json`; откат: два `UPDATE app_settings` на старые значения из бэкапа.
+- **Факты** (`scripts/add_facts_2026_10_26.py --write`, 14 записей, бэкап на сервере
+  `docs/backups/knowledge_before_import_20261026T182518Z.json`):
+  - вставлены event_frequency, event_women_location, event_call_duration, event_women_ages, agency_women_origin,
+    agency_women_location, agency_women_ages, agency_clients_main;
+  - обновлены event_halloween (тема), event_costume_optional (дресс-код), event_price («El boleto cuesta [event_precio].»);
+  - выключены service_women_location, agency_clients_countries (event_price_steps уже был выключен).
+
+  Откат: `DELETE FROM knowledge WHERE id IN (…8 новых…)` и вернуть три текста и два `activo` из бэкапа.
+- **Не тронуто:** `greeting_hola.como_responder` и сценарий №15 (инструкции, лиду не идут) еще со старой фразой
+  «temática de mascarada».
+- **Настройки до и после:** `reply_mode=rag_test`, `bot_paused=1`, `scheduler_enabled=0`, `event_active=1`,
+  `agency_mode=model`, `bot_live_since` нет. `go_live.py` не запускался.
+
+**Прошлый деплой:** коммит `4bc0732` (2026-10-26, коммиты после `690c069` до `4bc0732` включительно: `49dca4f`,
+`1c72144`, `4bc0732`).
 - **Проверено:** `git log -1` на сервере = `4bc0732`, сервис active, `/health` ok, в последних 100 строках журнала
   0 Traceback и ошибок импорта.
 - **Как привезено:** бандлом (`git fetch <bundle> rag-funnel` и `git reset --hard 4bc0732`), на GitHub не пушилось.
