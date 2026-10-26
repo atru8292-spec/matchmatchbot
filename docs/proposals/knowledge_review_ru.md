@@ -1,6 +1,6 @@
 # База знаний режима rag: ревью
 
-Источник: `knowledge/seed.json`, версия 2026-10-22b. Записей: 117, ждут Аню: 9.
+Источник: `knowledge/seed.json`, версия 2026-10-22b. Записей: 118, ждут Аню: 9.
 Документ собран скриптом `scripts/knowledge_review.py`, руками не править.
 
 - Записи с `confirmado=false` в ответы не подаются, пока Аня не подтвердит.
@@ -185,6 +185,19 @@
 - **Как отвечать (для модели):** Directo, en una frase. Solo cuando se habla del evento.
 - **Флаги:** действие: ответить
 - **Источник:** подтверждено владелицей 2026-10-26
+
+### `event_call_duration` · Cuánto dura la llamada antes del evento · ✅ подтверждено
+
+**Текст (es):**
+
+> La llamada antes del evento dura unos 15 minutos.
+
+**Перевод:** Звонок перед ивентом длится около 15 минут.
+
+- **Когда:** ¿cuánto dura la videollamada?, ¿cuánto tiempo necesitas para la llamada?, ¿es larga la llamada?, ¿cuánto tiempo es la llamada antes del evento?
+- **Как отвечать (для модели):** Directo: unos 15 minutos. La hora de esa llamada la pone Anna, no la propongas.
+- **Флаги:** действие: ответить
+- **Источник:** подтверждено владелицей 2026-10-26 (Аня: «unos 15 min nada más»)
 
 ### `event_location` · Lugar · ✅ подтверждено
 

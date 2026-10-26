@@ -96,8 +96,8 @@ _PROF_CAMPO_RE = re.compile(rf"(?:^|\bsoy\s+|\btrabajo\s+)(?:en|de|del?\s+[aá]r
 # без отрицания («no tengo negocio» — не профессия, ревью 2026-10-26)
 _PROF_NEGOCIO_RE = re.compile(r"(?<!\bno\s)(?<!\bni\s)\b(?:tengo|manejo|administro|dirijo)\s+"
                               r"(?:mi|mis|un|una|unos|unas|dos|tres|\d+)?\s*"
-                              r"(?:propi[oa]s?\s+)?(?:negocios?|empresas?|compa[nñ][ií]as?)\b|"
-                              r"(?<!\bno\stengo\s)\b(?:negocios?|empresas?)\s+propi[oa]s?\b", re.IGNORECASE)
+                              r"(?:propi[oa]s?\s+)?(?:nego[cs]ios?|empresas?|compa[nñ][ií]as?)\b|"
+                              r"(?<!\bno\stengo\s)\b(?:nego[cs]ios?|empresas?)\s+propi[oa]s?\b", re.IGNORECASE)
 # только про работу: «voy por mi cuenta», «lo pago por mi cuenta» — не профессия (ревью 2026-10-26)
 _PROF_CUENTA_RE = re.compile(r"\btrabajo\s+por\s+mi\s+cuenta\b", re.IGNORECASE)
 

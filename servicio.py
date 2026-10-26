@@ -94,7 +94,8 @@ INVITACIONES = (INVITACION, INVITACION_CORTA, COMO_FUNCIONA_LLAMADA, CATALOGO_LL
 
 # ── сумма или валюта в ответе (услуга: не звучит никогда) ──
 MONEY_RE = re.compile(
-    r"\$\s*\d|\d[\d.,]*\s*(?:usd|mxn|d[oó]lares|dollars?|pesos|dlls?|euros?)\b|"
+    # «$6,000 MXN» — сумма целиком (раньше «$6» и «000 MXN» по отдельности: цена ивента вырезалась, прогон 2026-10-26)
+    r"\$\s*\d[\d.,]*(?:\s*(?:usd|mxn|d[oó]lares|dollars?|pesos|dlls?|euros?)\b)?|\d[\d.,]*\s*(?:usd|mxn|d[oó]lares|dollars?|pesos|dlls?|euros?)\b|"
     r"\b(?:usd|mxn|d[oó]lares|dollars?|dlls)\b|\$|"
     r"\b\d+\s*(?:mil|k|thousand)\b(?!\s+(?:mujeres|personas|solteras|parejas|women|couples))|"
     r"\bthousands?\s+of\s+dollars",

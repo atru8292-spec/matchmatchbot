@@ -109,6 +109,40 @@ _ES_WORDS_RE = re.compile(
     r"en|un|una|para|con|por|es|mi|te|vi|porfa|porque|est[aá]|m[aá]s|buenas|buenos)\b", re.IGNORECASE)
 
 
+# Другие языки (решение владелицы 2026-10-26: любой не испанский — как английский). Слова, которых нет в испанском.
+_OTROS_IDIOMAS = {
+    "немецкий": re.compile(r"\b(?:ich|bin|du|wie|geht|dir|und|nicht|ist|hallo|guten|danke|mit|f[uü]r|eine?|das|der|"
+                           r"sie|wir|ihr|habe|hast|gut|morgen|abend|tag|bitte|sch[oö]n|frau|frauen|liebe)\b", re.I),
+    "португальский": re.compile(r"\b(?:voc[eê]|obrigad[oa]|tudo|bem|n[aã]o|ol[aá]|estou|muito|sim|eu|voc[eê]s|"
+                                r"bom|boa|noite|mulher|mulheres|quero|conhecer|tamb[eé]m)\b", re.I),
+    "французский": re.compile(r"\b(?:je|suis|bonjour|merci|vous|oui|avec|c'est|bonsoir|femme|femmes|"
+                              r"cherche|aussi|beaucoup|comment|allez|salut)\b", re.I),
+    "итальянский": re.compile(r"\b(?:ciao|grazie|sono|sei|stai|buongiorno|buonasera|donna|donne|cerco|anche|"
+                              r"molto|bene|io|voglio)\b", re.I),
+}
+
+
+def idioma_extranjero(text: str) -> str | None:
+    """Язык не испанский: «английский», «немецкий», «португальский», «французский», «итальянский» или None.
+    Правило то же, что у английского: без испанских слов — хватает двух слов языка; с испанскими — в разы больше."""
+    if is_english(text):
+        return "английский"
+    import servicio
+    t = re.sub(r"\[[^\]]*\]", " ", text or "")
+    t = servicio.CODIGO_RE.sub(" ", t)
+    es = len(_ES_WORDS_RE.findall(t)) + (1 if re.search(r"[¿¡ñ]", t) else 0)
+    mejor, n_mejor = None, 0
+    for idioma, rx in _OTROS_IDIOMAS.items():
+        n = len(rx.findall(t))
+        if n > n_mejor:
+            mejor, n_mejor = idioma, n
+    if not mejor:
+        return None
+    if es == 0:
+        return mejor if n_mejor >= 2 else None
+    return mejor if n_mejor >= 4 and n_mejor >= 4 * es else None
+
+
 def is_english(text: str) -> bool:
     """Лид пишет по-английски: по всему сообщению. Кодовое слово «novia rusa» и пометки
     вида «[photo received]» языком не считаются. Без испанских слов — хватает двух английских;
@@ -452,7 +486,7 @@ def decide(lead: dict, is_whitelisted: bool, user_text: str, phone: str = "",
     if bot_paused and not is_bypass:
         return Decision("silent", "бот на паузе (тех. режим) — молчу")
     # Английский и в ручном режиме: алерт Ане (повтор не чаще раза в 3 часа — escalation).
-    if _manual_active(lead) and not is_english(text):
+    if _manual_active(lead) and not idioma_extranjero(text):
         return Decision("silent", f"manual mode — менеджер ведёт: {name}")
 
     # 1.5) Не целевой регион/язык (русский номер +7 или кириллица) → тихо молчим.
@@ -461,8 +495,10 @@ def decide(lead: dict, is_whitelisted: bool, user_text: str, phone: str = "",
     # Английский — решение владелицы (2026-09-15, подтверждено 2026-10-24 для всей воронки, включая
     # ветку агентства и кодовое слово): бот только по-испански. Тишина, ручной режим и алерт Ане,
     # модель не зовём. И для тестовых номеров — чтобы проверка показывала то же, что увидит лид.
-    if is_english(text):
-        return Decision("silent_language", "лид пишет по-английски", alert_manager=True)
+    idioma = idioma_extranjero(text)
+    if idioma:
+        return Decision("silent_language", f"лид пишет не по-испански ({idioma})" if idioma != "английский"
+                        else "лид пишет по-английски", alert_manager=True)
     if not is_bypass:
         if is_russian_number(phone):
             return Decision("silent", "молчу — русский номер +7, не целевой регион")

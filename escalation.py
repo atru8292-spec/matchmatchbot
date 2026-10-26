@@ -271,7 +271,25 @@ def _english_clock() -> float:
     return time.monotonic()
 
 
-async def notify_english_lead(lead: dict, last_msg: str) -> None:
+async def notify_placeholder(phone: str, textos: list[str]) -> None:
+    """Метка в квадратных скобках не подставилась: сообщение лиду не ушло как есть (2026-10-26)."""
+    text = ("⚠️ Бот не отправил сообщение с незаполненной меткой (лиду ушло без нее). Проверь чат и настройки ивента\n"
+            + "\n".join(f"• {t[:200]}" for t in textos[:3]))
+    kb = {"inline_keyboard": [[_btn("📇 Карточка", "card", phone)]]} if phone else None
+    await _send_business_alert(text, kb, phone=phone, also_dev=True)
+
+
+async def notify_low_income(lead: dict, last_msg: str, profesion: str) -> None:
+    """Низкооплачиваемая профессия (решение владелицы 2026-10-26): бот отключился, Ане и Арине, кнопка «Карточка»."""
+    phone = (lead or {}).get("phone", "")
+    text = (f"Бот отключился: у лида низкооплачиваемая профессия ({profesion}), скорее всего не потянет. Посмотри сама\n"
+            f"{_lead_name(lead)}\n"
+            f"Сообщение: «{(last_msg or '').strip()[:200]}»")
+    kb = {"inline_keyboard": [[_btn("📇 Карточка", "card", phone)]]} if phone else None
+    await _send_business_alert(text, kb, phone=phone, also_dev=True)
+
+
+async def notify_english_lead(lead: dict, last_msg: str, idioma: str = "английский") -> None:
     """Лид пишет по-английски — бот молчит, лид в ручном режиме, отвечает Аня (решение владелицы
     2026-09-15, 2026-10-24 — вся воронка). Первый алерт на лида уходит всегда; повторный (лид уже
     в ручном режиме или алерт по нему уже уходил) — не чаще раза в 3 часа (решение владелицы
@@ -283,7 +301,8 @@ async def notify_english_lead(lead: dict, last_msg: str) -> None:
         return
     _ENGLISH_SENT[phone] = now
     number = phone.replace("wa_", "+", 1) if phone else ""
-    lines = ["🇬🇧 Лид пишет по-английски, ответь сама",
+    lines = ["🇬🇧 Лид пишет по-английски, ответь сама" if idioma == "английский"
+             else f"🌐 Лид пишет не по-испански ({idioma}), ответь сама",
              f"{_lead_name(lead)} {number}".strip(),
              f"Сообщение: «{(last_msg or '').strip()[:300]}»"]
     if phone:

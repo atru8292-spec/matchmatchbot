@@ -6,6 +6,7 @@
 
 Пишет из knowledge/seed.json (тот же путь, что scripts/import_knowledge.py --ids …):
 - новые: event_frequency (ивенты раз в месяц), event_women_location (девушки ивента живут в CDMX или рядом),
+  event_call_duration (звонок перед ивентом около 15 минут),
   agency_women_origin (русские, белоруски, украинки), agency_women_location (многие за границей, есть и в своих
   странах), agency_clients_main (клиенты из Мексики, США и Европы);
 - выключает (в seed activo=false): service_women_location (заменена agency_women_location) и
@@ -22,8 +23,8 @@ sys.path.insert(0, ".")
 
 from scripts import import_knowledge  # noqa: E402
 
-NUEVOS = ("event_frequency", "event_women_location", "agency_women_origin", "agency_women_location",
-          "agency_clients_main")
+NUEVOS = ("event_frequency", "event_women_location", "event_call_duration", "agency_women_origin",
+          "agency_women_location", "agency_clients_main")
 APAGAR = ("service_women_location", "agency_clients_countries")
 FACT_IDS = NUEVOS + APAGAR
 

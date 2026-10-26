@@ -614,7 +614,12 @@ async def _hand_off_english(phone: str, lead: dict, text: str) -> None:
         except Exception as e:
             logger.exception("silent_language: не смог поставить manual для %s", phone)
             await escalation.notify_error("silent_language: set_manual", repr(e), phone)
-    await escalation.notify_english_lead({**(lead or {}), "phone": (lead or {}).get("phone") or phone}, text)
+    idioma = filters.idioma_extranjero(text) or "английский"
+    datos = {**(lead or {}), "phone": (lead or {}).get("phone") or phone}
+    if idioma == "английский":
+        await escalation.notify_english_lead(datos, text)
+    else:
+        await escalation.notify_english_lead(datos, text, idioma)      # другой язык (решение 2026-10-26)
 
 
 async def _hand_off_call_request(phone: str, lead: dict, text: str) -> None:
@@ -880,6 +885,10 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
             logger.exception("не смог поставить manual (silent) для %s", phone)
         title = await db.get_scenario_title(result["used_scenario_id"])
         logger.info("AI silent [%s] (scenario=%s) — без ответа лиду", phone, result["used_scenario_id"])
+        if result.get("bajo_ingreso"):
+            # низкооплачиваемая профессия (решение владелицы 2026-10-26): Ане и Арине, кнопка «Карточка»
+            await escalation.notify_low_income(lead, combined, result["bajo_ingreso"])
+            return
         if result.get("rag_meta") is not None:
             # причина в журнал — чтобы разбирать молчание без Telegram
             logger.info("rag silent [%s]: %s | %s", phone, result.get("silent_reason"),

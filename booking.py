@@ -191,7 +191,7 @@ def message_for(res: Result) -> str:
     hours = res.hours_text or "7am a 2pm"
     # Ссылку на звонок лиду НЕ шлём (её отправит la responsable вручную) — только подтверждаем время.
     if res.outcome in (Outcome.BOOKED, Outcome.SAME):
-        return (f"¡Perfecto! Te confirmo la videollamada: {fmt_es(res.when)}. "
+        return (f"¡Listo! Te confirmo la videollamada: {fmt_es(res.when)}. "
                 f"En un ratito te comparto el link para conectarte 🤍")
     if res.outcome == Outcome.RESCHEDULED:
         return (f"¡Listo, lo cambié! Tu videollamada queda para {fmt_es(res.when)}. "

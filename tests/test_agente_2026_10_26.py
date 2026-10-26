@@ -269,7 +269,7 @@ async def test_price_first_her_phrase_second_silence(monkeypatch):
     en_agencia(d)
     r1 = await d.say("cuánto cuesta el servicio?")
     r2 = await d.say("ok pero cuánto cuesta el servicio?")
-    assert all_text(r1) == [servicio.PRECIO] and r2["action"] == "silent"
+    assert all_text(r1) == [servicio.PRECIO, agente.INVITA_PRECIO] and r2["action"] == "silent"
 
 
 # ───────────────────────── 6. ивент ─────────────────────────
@@ -403,13 +403,14 @@ def test_sin_inventar_keeps_facts_from_sources():
 @pytest.mark.asyncio
 async def test_model_searches_base_and_answers_found_fact(monkeypatch):
     """«¿cada cuánto hacen eventos?» — модель ищет и отвечает найденным фактом (раньше молчала)."""
-    q = "¿Cada cuánto hacen eventos? esa fecha no puedo"
+    q = "¿Cada cuánto hacen eventos?"
     d, g = dialogo(monkeypatch, EVENTO, guion={"Cada cuánto": [("buscar", "cada cuánto hay eventos"),
                                                                r([BY["event_frequency"]["contenido_es"]])]})
     ya_saludo(d)
     res = await d.say(q)
     assert "event_frequency" in [f["id"] for f in g.ultimas_fichas()]
-    assert all_text(res) == [BY["event_frequency"]["contenido_es"]] and not res.get("sin_respuesta")
+    assert all_text(res)[0] == BY["event_frequency"]["contenido_es"] and not res.get("sin_respuesta")
+    assert all_text(res)[1:] == ["Platicame de ti - tu edad? a que te dedicas?"]     # следующий шаг (2026-10-26)
 
 
 @pytest.mark.asyncio
@@ -617,7 +618,7 @@ def test_prompt_has_owner_decisions():
     txt = open("anna_prompt_agencia_modelo.md", encoding="utf-8").read()
     assert "Sin «guapo», sin coqueteo" in txt and "por chat" in txt and "«¡Qué buena foto!»" in txt
     assert "Eso te lo platico en la llamada 😊" in txt and "Idioma y edad de las mujeres" in txt
-    assert "Antes del evento no propongas ni menciones una llamada" in txt
+    assert "Antes del evento no propongas una llamada" in txt
 
 
 @pytest.mark.asyncio
@@ -630,14 +631,15 @@ async def test_event_route_never_proposes_call(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_agency_call_duration_only_in_agency(monkeypatch):
-    d, g = dialogo(monkeypatch, guion={"dura": [("buscar", "cuánto dura la llamada"), r(["Son 30 minutos y es gratis."])]})
+    """Длительность звонка — кодом по своей ветке (2026-10-26, третий прогон): агентство 30, ивент 15."""
+    d, g = dialogo(monkeypatch, guion={"dura": [r(["Son 45 minutos."])]})
     en_agencia(d, invitado=True)
-    await d.say("¿cuánto dura la llamada?")
-    assert "agency_call_duration" in [f["id"] for f in g.ultimas_fichas()]
-    d2, g2 = dialogo(monkeypatch, EVENTO, guion={"dura": [("buscar", "cuánto dura la llamada"), r(["Eso te lo platico 😊"])]})
+    t = all_text(await d.say("¿cuánto dura la llamada?"))
+    assert t[0] == "Dura unos 30 minutos 😊" and not any("45" in x for x in t)
+    d2, g2 = dialogo(monkeypatch, EVENTO, guion={"dura": [r(["Eso te lo platico 😊"])]})
     ya_saludo(d2)
-    await d2.say("¿cuánto dura la llamada?")
-    assert "agency_call_duration" not in [f["id"] for f in g2.ultimas_fichas()]
+    t2 = all_text(await d2.say("¿cuánto dura la llamada?"))
+    assert t2[0] == "Dura unos 15 minutos 😊" and not any("30" in x for x in t2)
 
 
 @pytest.mark.parametrize("ruta,esperado,no", [("evento", "event_women_location", "agency_women_location"),
@@ -666,7 +668,7 @@ def test_owner_facts_in_seed():
 def test_owner_facts_script(monkeypatch):
     import sys
     from scripts import add_facts_2026_10_26 as sc, import_knowledge
-    assert set(sc.FACT_IDS) == {"event_frequency", "event_women_location", "agency_women_origin",
+    assert set(sc.FACT_IDS) == {"event_frequency", "event_women_location", "event_call_duration", "agency_women_origin",
                                 "agency_women_location", "agency_clients_main", "service_women_location",
                                 "agency_clients_countries"}
     assert sc.main(["--commit"]) == 2

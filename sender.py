@@ -410,6 +410,18 @@ _SERVICE_PATTERNS = (
 )
 
 
+# Метка в квадратных скобках ([event_date], [что-то]) — не уходит никогда (решение владелицы 2026-10-26).
+_METKA_RE = re.compile(r"\[[^\]\n]{1,40}\]")
+SAFE_TEXT = "Déjame confirmarte los detalles y te escribo en un ratito 🤍"
+
+
+def sin_metkas(text: str) -> str:
+    """Текст без предложений, где осталась метка; пусто — нечего отправлять."""
+    partes = re.split(r"(?<=[.!?¡¿])\s+|\n+", text or "")
+    keep = [p for p in partes if p.strip() and not _METKA_RE.search(p)]
+    return " ".join(keep).strip()
+
+
 def service_text_reason(text: str) -> str | None:
     """Почему баббл нельзя отправлять лиду (служебный текст) или None, если всё чисто."""
     for reason, rx in _SERVICE_PATTERNS:
@@ -457,8 +469,14 @@ async def send(phone: str, messages: list, allow_repeat_links: bool = False) -> 
     """
     chat_id = phone.replace("wa_", "", 1)
     bubbles = await render_bubbles(messages, phone, allow_repeat_links)
-    clean = []
+    clean, con_metka = [], []
     for text in bubbles:
+        if _METKA_RE.search(text):
+            # незаполненная метка: пузырь не уходит как есть — без предложений с меткой, Ане алерт
+            con_metka.append(text)
+            text = sin_metkas(text)
+            if not text:
+                continue
         reason = service_text_reason(text)
         if reason:
             # Лиду не уходит; алерт с куском текста — чтобы найти и починить источник.
@@ -467,6 +485,14 @@ async def send(phone: str, messages: list, allow_repeat_links: bool = False) -> 
             await escalation.notify_error("sender.guard", f"{reason}: {text[:300]!r}", phone)
             continue
         clean.append(text)
+    if con_metka:
+        logger.error("sender: метка не подставилась %s: %r", phone, [t[:200] for t in con_metka])
+        try:
+            await escalation.notify_placeholder(phone, con_metka)
+        except Exception:
+            logger.exception("sender: алерт о метке не ушёл [%s]", phone)
+        if not clean:
+            clean = [SAFE_TEXT]          # лиду — безопасный текст без меток
     bubbles = clean
     sent = 0
     for i, text in enumerate(bubbles):

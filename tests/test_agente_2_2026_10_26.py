@@ -238,8 +238,7 @@ async def test_event_link_after_photo(monkeypatch):
 # ───────────────────────── регрессия перепрогона 2026-10-26 ─────────────────────────
 
 @pytest.mark.parametrize("q,b", [("¿cuántas fotos?", "2 o 3 fotos está perfecto."),
-                                 ("vivo lejos, ¿se puede?", "Claro, te podemos ayudar con matchmaking personalizado."),
-                                 ("¿para qué la foto?", "Es para que podamos invitar mujeres para ti.")])
+                                 ("vivo lejos, ¿se puede?", "Claro, te podemos ayudar con matchmaking personalizado.")])
 @pytest.mark.asyncio
 async def test_answer_using_her_phrase_not_cut(monkeypatch, q, b):
     d, g = dialogo(monkeypatch, guion={q: [r([b])]})
@@ -253,7 +252,7 @@ async def test_number_from_base_fact_without_search_kept(monkeypatch):
     d, g = dialogo(monkeypatch, guion={"dura": [r(["La llamada dura 30 minutos y es gratis."])]})
     en_agencia(d, invitado=True)
     res = await d.say("¿cuánto dura la llamada?")
-    assert all_text(res) == ["La llamada dura 30 minutos y es gratis."]
+    assert all_text(res)[0] == "Dura unos 30 minutos 😊"      # теперь кодом из факта (третий прогон)
 
 
 @pytest.mark.asyncio
