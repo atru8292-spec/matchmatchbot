@@ -247,8 +247,7 @@ async def test_slot_templates_unchanged_early(monkeypatch):
 
 # ───────────────────────── ревью 2026-10-26 ─────────────────────────
 
-@pytest.mark.parametrize("texto,esperado", [("Hola", [servicio.BIENVENIDA]),
-                                            ("Busco pareja", [servicio.BIENVENIDA, servicio.ANKETA]),
+@pytest.mark.parametrize("texto,esperado", [("Busco pareja", [servicio.BIENVENIDA, servicio.ANKETA]),
                                             ("Hola, ¿qué es esto?", [servicio.BIENVENIDA, servicio.ANKETA])])
 @pytest.mark.asyncio
 async def test_first_contact_failed_check_her_greeting(monkeypatch, texto, esperado):
@@ -304,3 +303,12 @@ def test_canceleria_no_false_positives():
     mem = {"prior": [], "ya_hecho": {}, "calificacion": {}}
     assert not rag.revision_previa(["Me encanta, para seguir platicando te propongo una llamada corta."], mem, {}, "ok")
     assert not rag.revision_previa(["Quedó anotada tu llamada para el jueves."], mem, {}, "ok")
+
+
+@pytest.mark.asyncio
+async def test_first_hola_never_reaches_model(monkeypatch):
+    """«Hola» первым сообщением — её greeting_hola без модели (решение 2026-10-26), проверке нечего резать."""
+    d = Dialog(monkeypatch, settings=MODEL)
+    scripted(monkeypatch, d, {"Hola": [INVENTA]})
+    r = await d.say("Hola")
+    assert d.model_calls == [] and len(all_text(r)) == 3

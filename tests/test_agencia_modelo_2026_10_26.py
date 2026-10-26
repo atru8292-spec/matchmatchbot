@@ -65,13 +65,12 @@ async def test_model_no_second_greeting(monkeypatch, hola, segundo):
                   m(["Trabajamos con hombres mexicanos que quieren conocer mujeres de Rusia, Ucrania y Bielorrusia."],
                     paso="datos", paso_extra={"tipo": "pregunta", "texto": "¿Eres soltero, cuántos años tienes y a qué te dedicas?"})]})
     r1 = await d.say(hola)
-    assert all_text(r1)[0].startswith("¡Hola!"), "первое приветствие пишет модель"
+    assert all_text(r1)[0].startswith("¡Hola!") and hola not in d.model_calls, "первое приветствие — её текст"
     r2 = await d.say(segundo)
     assert d.model_calls.count(segundo) == 2, "повторное приветствие поймано — одна повторная генерация"
     assert not any(t.lower().startswith(("hola", "¡hola", "muchas gracias por tu mensaje")) for t in all_text(r2))
     assert "revision_previa" in seen[-1]["user"]
-    assert seen[0]["user"]["modo_agencia"]["mensajes_bot"] == 0
-    assert seen[-1]["user"]["modo_agencia"]["mensajes_bot"] >= 1
+    assert seen[0]["user"]["modo_agencia"]["mensajes_bot"] >= 1
 
 
 @pytest.mark.asyncio
@@ -264,7 +263,8 @@ async def test_switch_model_goes_through_model(monkeypatch):
     scripted(monkeypatch, d, {"hola": [SALUDO], "Quiero conocer mujeres rusas": [m(["Trabajamos con mujeres eslavas."])]})
     await d.say("hola")
     await d.say("Quiero conocer mujeres rusas")
-    assert d.model_calls == ["hola", "Quiero conocer mujeres rusas"]
+    # первый ответ — её приветствие дословно, без модели (решение владелицы 2026-10-26); дальше модель
+    assert d.model_calls == ["Quiero conocer mujeres rusas"]
 
 
 def test_default_mode_is_templates():
@@ -451,12 +451,12 @@ async def test_model_es_real_without_interest_answered(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_r1_first_contact_kept_intact(monkeypatch):
-    """«Hola» — приветствие модели с вопросом уходит целиком (слотовая логика ивента его не режет)."""
+    """«Hola» — её приветствие greeting_hola целиком, дословно, без модели (решение владелицы 2026-10-26)."""
     d = Dialog(monkeypatch, settings=MODEL)
     scripted(monkeypatch, d, {"Hola": [m(["¡Hola! 🤍 Soy Anna, fundadora de Match Match Agency.",
                                           "Cuéntame, ¿qué estás buscando?"])]})
     r = await d.say("Hola")
-    assert all_text(r) == ["¡Hola! 🤍 Soy Anna, fundadora de Match Match Agency.", "Cuéntame, ¿qué estás buscando?"]
+    assert d.model_calls == [] and len(all_text(r)) == 3 and "conozcas a las correctas" in all_text(r)[-1]
 
 
 @pytest.mark.asyncio

@@ -649,6 +649,7 @@ def frases_de_ana(bubbles: list[str], out: dict, mem: dict, user_text: str, invi
             and not _bot_ya_dijo(mem, servicio.PRECIO):
         bubbles = [servicio.PRECIO] + [b for b in bubbles
                                        if not re.search(r"precio|cost|cuesta|paquete", b, re.IGNORECASE)]
+    bubbles = contenido_de_ana(bubbles, mem, user_text)
     if quiere_inv and invite_ok:
         # её приглашение дословно один раз за диалог; дальше — её короткое «estas disponible…»
         for frase in (servicio.INVITACION, servicio.INVITACION_CORTA):
@@ -657,6 +658,38 @@ def frases_de_ana(bubbles: list[str], out: dict, mem: dict, user_text: str, invi
                 break
     return bubbles or list(sin_inv) or texto_de_paso(lead or {}, mem, user_text, out.get("extracted")) \
         or [acuse(mem, False)]
+
+
+_PRECIO_SERVICIO_DICHO_RE = re.compile(r"servicio|agencia|matchmaking|b[uú]squeda|personalizad", re.IGNORECASE)
+_SITIO_RE = re.compile(r"matchmatchagency\.com", re.IGNORECASE)
+
+
+def contenido_de_ana(bubbles: list[str], mem: dict, user_text: str) -> list[str]:
+    """Режим model: содержание её текстов, которое модель теряла при пересказе (аудит живых прогонов
+    2026-10-26), — её фразой дословно, если в ответе его нет и в диалоге оно ещё не звучало:
+    - «¿cómo funciona?» — её ссылка на сайт («aqui puedes verlo en mas detalle: …»);
+    - фото или каталог девушек — её «no manejamos un catalogo… te enseño los perfiles…»;
+    - «¿es real? / ¿estafa?» — аккаунт агентства из фактов (личный Ани добавит con_cuenta_personal)."""
+    todo = " ".join(_salientes(mem))
+    texto = " ".join(bubbles)
+    extra = []
+    # «¿qué incluye el evento?» тоже ловится как «как работает» — ссылку агентства к ответу про ивент не даём
+    if servicio.pregunta_como_funciona(user_text) and not interes.pregunta_evento(user_text) \
+            and not _SITIO_RE.search(todo + " " + texto):
+        extra.append(servicio.COMO_FUNCIONA[1])
+    if servicio.pide_catalogo(user_text) and not re.search(r"cat[aá]logo|fotos?", texto, re.IGNORECASE) \
+            and not _bot_ya_dijo(mem, servicio.CATALOGO):
+        extra.append(servicio.CATALOGO)
+    ficha = (mem.get("by_id") or {}).get("agency_instagram")
+    if _DUDA_RE.search(user_text or "") and ficha and ficha.get("activo", True) \
+            and "@matchmatchagency" not in todo + " " + texto:
+        extra.append(ficha["contenido_es"])
+    if not extra:
+        return list(bubbles)
+    # её фраза — до вопроса в конце ответа, чтобы ответ по-прежнему заканчивался вопросом
+    if bubbles and bubbles[-1].rstrip().endswith("?"):
+        return list(bubbles[:-1]) + extra + [bubbles[-1]]
+    return list(bubbles) + extra
 
 
 async def sin_aplazar(result: dict, lead: dict, mem: dict, user_text: str = "") -> dict:
@@ -3951,9 +3984,15 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     # Ивент, жёсткие рамки, запись на звонок, английский, граница запуска — как раньше.
     modelo_ag = modo_agencia(settings) == "model" and (
         es_agencia(lead, cal) or (not lead.get("interest") and cal.get("ruta") == "sin_definir"))
-    mem["modelo_agencia"] = modelo_ag
+    # Первый ответ бота лиду (решение владелицы 2026-10-26): как в режиме templates — её приветствие
+    # дословно (greeting_hola / greeting_service / greeting_event, тот же выбор и та же логика про ивент),
+    # её готовые шаги на то же сообщение; модель — только там, где templates тоже отвечает моделью.
+    # Живая модель с её образцами — со второго ответа.
+    primer = modelo_ag and not _salientes(mem)
+    modelo_pre = modelo_ag and not primer
+    mem["modelo_agencia"] = modelo_pre
     if modelo_ag:
-        meta["modo"] = "model"
+        meta["modo"] = "model" if modelo_pre else "model_primer_contacto"
         mem["datos_turno"] = datos_de_texto(user_text, mem)
 
     if len(mem["prior"]) > memory.WINDOW:
@@ -4006,7 +4045,7 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     recs = knowledge.usable(await knowledge.records(), settings, knowledge.today_cdmx())
     by_id = {r["id"]: r for r in recs}
     for rid in CODE_LITERAL_IDS:
-        if modelo_ag and rid in ("greeting_hola", "greeting_service", "service_pitch"):
+        if modelo_pre and rid in ("greeting_hola", "greeting_service", "service_pitch"):
             continue                    # режим model: приветствие и шаг после фото пишет модель
         rec = by_id.get(rid)
         if rec and rec.get("literal") and situacion_ok(rec.get("situacion") or {}, mem,
@@ -4036,7 +4075,7 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
 
     # 2.1. Голое приветствие — готовый текст без модели, никогда не тишина.
     agencia = es_agencia(lead, cal)
-    saludo = None if ((agencia and mem["ya_hecho"].get("presentacion")) or modelo_ag) \
+    saludo = None if ((agencia and mem["ya_hecho"].get("presentacion")) or modelo_pre) \
         else saludo_fijo(user_text, mem, by_id)
     if saludo:
         literal = _result(saludo, funnel_stage="qualifying",
@@ -4045,14 +4084,14 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
 
     # 2.2. Только вежливый вопрос — коротко и тепло, дальше вопрос по слоту, если его ещё можно
     # задать (правило «один вопрос — один раз»), без модели.
-    if es_cortesia(user_text) and not modelo_ag:
+    if es_cortesia(user_text) and not modelo_pre:
         q = slot_question(cal)
         literal = _result([COURTESY_REPLY] + ([q] if q else []),
                           rag_meta={**meta, "fuentes": ["cortesia"], "literal": True})
         return await _literal_checked(literal, lead, "cortesia", meta)
 
     # 2.3. «Ya te dije», а спрашивать больше нечего — извиниться, не молчать (решение 2026-10-23).
-    if not modelo_ag and memory.YA_TE_DIJE_RE.search(user_text or "") and not has_question(user_text) \
+    if not modelo_pre and memory.YA_TE_DIJE_RE.search(user_text or "") and not has_question(user_text) \
             and not slot_question(cal) and not cuestionario_pendiente(lead, mem, user_text):
         literal = _result([cuestionario.YA_TE_DIJE_REPLY],
                           rag_meta={**meta, "fuentes": ["ya_te_dije"], "literal": True})
@@ -4062,14 +4101,14 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     # агентства): переход в ветку ивента без повторов (раунд 2026-10-24).
     a_agencia = (mem.get("cambio_interes") or (None, None))[1] == "agency"
     salto = salto_a_evento(lead, mem, by_id, user_text) or (
-        None if (modelo_ag and a_agencia) else cambio_paso(lead, mem, by_id, user_text))
+        None if (modelo_pre and a_agencia) else cambio_paso(lead, mem, by_id, user_text))
     if salto:
         salto["rag_meta"] = {**meta, "fuentes": ["codigo_novia_rusa"], "literal": True}
         return await _literal_checked(salto, lead, "codigo_novia_rusa", meta)
 
     # 2.4. Интерес к ивенту или услуге после приветствия («Hola» → «me interesa el evento»):
     # описание и анкета одним сообщением, как в первом ответе (решение 2026-10-23).
-    interes_paso = None if modelo_ag else interes_tras_saludo(lead, mem, by_id, user_text)
+    interes_paso = None if modelo_pre else interes_tras_saludo(lead, mem, by_id, user_text)
     if interes_paso:
         interes_paso["rag_meta"] = {**meta, "fuentes": ["cuestionario"], "literal": True}
         return await _literal_checked(interes_paso, lead, "cuestionario", meta)
@@ -4100,9 +4139,10 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     # 2.51. Безопасность, отзывы, отбор гостей, остались ли места — в базе этого нет: молча Ане
     # до модели (прогон 2026-10-23: модель уходила от «¿es seguro?» и выдумывала «sí, hay lugares»).
     tema = tema_fuera_de_base(user_text)
-    if agencia or modelo_ag:
+    if agencia or modelo_pre:
         tema = None          # агентство: на общие вопросы отвечает модель фактами (решение 2026-10-24);
-        #                      режим model — и первый контакт без ясного интереса («¿es real esto?»)
+        #                      режим model — и лид без ясного интереса («¿es real esto?»), кроме первого ответа:
+        #                      там границы режима templates (решение 2026-10-26)
     if tema == "остались ли места":
         # места: «Todavía hay lugares» только при app_settings.event_seats_available='1'
         if settings.get("event_seats_available") == "1":
@@ -4121,13 +4161,13 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     # предложение времени, его время, перенос — кодом через booking и Google Календарь.
     # Только ветка агентства; ивент — как раньше. Режим model — и лид без названного интереса
     # (живой прогон 2026-10-26: согласился на звонок, а записи не было — интерес пустой).
-    paso_agenda = await agenda.paso(lead, mem, user_text, agencia or modelo_ag)
+    paso_agenda = await agenda.paso(lead, mem, user_text, agencia or modelo_pre)
     if paso_agenda is not None:
         extra = {k: v for k, v in paso_agenda.items() if k != "messages"}
         return _result(paso_agenda["messages"], **extra,
                        rag_meta={**meta, "fuentes": ["agenda"], "literal": True})
     paso_srv = servicio_paso(lead, mem, user_text)
-    if paso_srv is not None and modelo_ag:
+    if paso_srv is not None and modelo_pre:
         paso_srv = limites_modelo(paso_srv, mem)
     if paso_srv is not None:
         if paso_srv["action"] == "silent":
@@ -4163,7 +4203,10 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     # 2.65. Ответ на анкету (cuestionario): разбор кодом, недостающее одним сообщением один раз,
     # «no»/«solo curiosidad»/неясно про серьёзные отношения — молча Ане; вопрос лида — модель
     # (недостающее добавится к её ответу один раз).
-    if modelo_ag and servicio.pregunta_precio(user_text, "servicio") and not servicio.solo_anya(user_text):
+    # (жёсткая рамка цены; в первом ответе — только если лид прямо спросил про услугу: «cuánto cuesta?»
+    # без услуги может быть про ивент — тогда как в режиме templates, решение 2026-10-26)
+    precio_srv = modelo_pre or (modelo_ag and bool(_PRECIO_SERVICIO_DICHO_RE.search(user_text or "")))
+    if precio_srv and servicio.pregunta_precio(user_text, "servicio") and not servicio.solo_anya(user_text):
         # цена услуги (жёсткая рамка, как в шаблонах): первый раз её фраза дословно, второй — тишина
         if _bot_ya_dijo(mem, servicio.PRECIO):
             return _silent("лид второй раз спрашивает цену услуги — ответь сама", kind=FUERA_DE_BASE,
@@ -4175,7 +4218,7 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
             return _result(con_invitacion([servicio.PRECIO], mem, servicio.INVITACION),
                            rag_meta={**meta, "fuentes": ["servicio_sin_precio"], "literal": True})
         mem["precio_primera"] = True            # цена и ещё вопрос — модель, её фраза вставится кодом
-    paso = None if (modelo_ag or mem["pago_en_evento"]) else \
+    paso = None if (modelo_pre or mem["pago_en_evento"]) else \
         await cuestionario_paso(lead, mem, by_id, user_text, meta)
     if paso is not None:
         return paso
@@ -4192,7 +4235,7 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
 
     # 2.8. Ветка агентства только её словами (решение 2026-10-24): на что у Ани нет готового
     # ответа — не модель, а тишина, ручной режим и алерт Ане.
-    if es_agencia(lead, cal) and not modelo_ag:
+    if es_agencia(lead, cal) and not modelo_pre:
         if "[фото" in (user_text or ""):
             # фото без анкеты в истории — тот же её порядок: недостающий вопрос или приглашение
             datos = {k: lead.get(k) for k in ("is_single", "age", "profession")}
@@ -4210,6 +4253,7 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     invite_ok = None
     agencia = agencia or modelo_ag
     mem["agencia"] = agencia
+    mem["modelo_agencia"] = modelo_ag      # ответ модели — правила и проверки режима model (и в первом ответе)
     # короткая реплика лида («ok», «gracias»); режим model: одно фото — не она (живой прогон 2026-10-26:
     # из ответа модели на фото оставался зачин «Va» перед её приглашением)
     charla = es_charla(user_text) and not (modelo_ag and "[фото" in (user_text or ""))

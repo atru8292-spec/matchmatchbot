@@ -74,7 +74,7 @@ async def test_anketa_after_greeting_fills_profile_no_repeat(monkeypatch):
         "Quiero conocer mujeres rusas, busco pareja": [PIDE_DATOS],
         "soltero, 36, arquitecto": [m([], paso="fotos")]})
     await d.say("Hola")
-    assert seen[0]["user"]["modo_agencia"]["siguiente_paso"]["paso"] == "saludo"
+    assert d.model_calls == [], "первый ответ — её greeting_hola без модели (решение 2026-10-26)"
     r = await d.say("Quiero conocer mujeres rusas, busco pareja")
     assert all_text(r)[-1].endswith("a qué te dedicas?")
     r = await d.say("soltero, 36, arquitecto")
