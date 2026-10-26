@@ -45,14 +45,18 @@ class _Acq:
 
 
 class Calendario:
-    """Календарь в памяти: busy — {datetime: {"Аня", ...}} занятые слоты; error — Google падает."""
+    """Календарь в памяти: busy — {datetime: {"Аня", ...}} занятые слоты; error — Google падает.
+    Calendario.ultimo — последний созданный (dialogo() в тестах его не возвращает)."""
+    ultimo: "Calendario | None" = None
 
     def __init__(self, monkeypatch, lead: dict | None = None, now: datetime = NOW,
                  configured: bool = True):
+        Calendario.ultimo = self
         self.lead = lead
         self.busy: dict[datetime, set[str]] = {}
         self.error = False
         self.created: list[tuple[str, datetime]] = []
+        self.minutes: list[int] = []          # длительность созданных событий (ивент — 15)
         self.patched: list[tuple[str, datetime]] = []
         self.saved: list[dict] = []
         monkeypatch.setattr(agenda, "ahora", lambda: now)
@@ -64,13 +68,14 @@ class Calendario:
                 raise RuntimeError("google caído")
             return set(self.busy.get(start, set()))
 
-        async def create(summary, start, description="", color_id=None):
+        async def create(summary, start, description="", color_id=None, minutes=gcal.DURATION_MIN):
             if self.error:
                 raise RuntimeError("google caído")
             self.created.append((summary, start))
+            self.minutes.append(minutes)
             return {"event_id": f"ev{len(self.created)}", "html_link": "https://calendar.google.com/x"}
 
-        async def patch(event_id, start, summary=None, color_id=None):
+        async def patch(event_id, start, summary=None, color_id=None, minutes=gcal.DURATION_MIN):
             if self.error:
                 raise RuntimeError("google caído")
             self.patched.append((event_id, start))

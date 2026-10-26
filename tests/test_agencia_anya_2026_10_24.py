@@ -23,7 +23,7 @@ import servicio
 from tests import agenda_stub
 from tests.test_rag_e2e import SETTINGS, Dialog, all_text, model
 
-THEME = "Esta vez es temática de Halloween 🎃"
+THEME = "Esta vez es temática de mascarada 🎭"
 EV = {**SETTINGS, "event_theme_phrase": THEME}
 AGENCIA = {"interest": "agency"}
 
@@ -142,7 +142,8 @@ async def test_main_name_email_manual_and_alert_nothing_to_lead(monkeypatch):
     await main._apply_ai_result("wa_5215512345678", {"phone": "wa_5215512345678"}, "Luis Pérez, l@x.com", result)
     upd.assert_any_await("wa_5215512345678", mode="manual")
     alert.assert_awaited_once()
-    assert alert.call_args.kwargs == {"nombre": "Luis Pérez", "email": "l@x.com", "cuando": None}
+    assert alert.call_args.kwargs == {"nombre": "Luis Pérez", "email": "l@x.com", "cuando": None, "evento": False,
+                                      "asignado": None}
     send.assert_not_awaited()
 
 

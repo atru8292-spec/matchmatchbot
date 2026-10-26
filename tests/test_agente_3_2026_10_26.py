@@ -219,7 +219,7 @@ def test_booking_confirmation_listo():
 
 def test_model_perfecto_dropped():
     assert agente.limpiar_frases(["¡Perfecto! Nos vemos ahí."], "ok") == ["Nos vemos ahí."]
-    assert agente.limpiar_frases(["¡Perfecto!"], "ok") == ["¡Listo!"]
+    assert agente.limpiar_frases(["¡Perfecto!"], "ok") == []           # «¡Listo!» — только в booking (2026-10-27)
 
 
 # ───────────────────────── 10. низкооплачиваемая профессия ─────────────────────────
@@ -351,11 +351,12 @@ async def test_flirt_not_followed(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_nothing_after_auto_greeting(monkeypatch):
+async def test_hola_after_auto_greeting_gets_her_greeting(monkeypatch):
+    """Автоответ не считается ответом бота (решение владелицы 2026-10-27): на «Hola» — её приветствие."""
     d, g = dialogo(monkeypatch, guion={"Hola": [r(["Hola 😊"])]})
     d._add("anna", "¡Hola! Gracias por escribir a Match Match.", {"source": "auto_greeting"})
     res = await d.say("Hola")
-    assert not all_text(res) and res.get("sin_envio") and not g.contextos
+    assert all_text(res) == SALUDO and not g.contextos
 
 
 # ───────────────────────── по живому прогону 2026-10-26 (раунд 1) ─────────────────────────
@@ -394,11 +395,14 @@ async def test_model_own_anketa_replaced_by_hers(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_women_age_and_religion_one_en_llamada(monkeypatch):
-    d, g = dialogo(monkeypatch, guion={"edad": [r(["Sobre la religión, eso te lo explico en la llamada."])]})
+async def test_women_age_agency_fact_kept(monkeypatch):
+    """Возраст девушек в агентстве (2026-10-27): факт своими словами, без алерта про возраст."""
+    d, g = dialogo(monkeypatch, guion={"edad": [("buscar", "edad de las mujeres"),
+                                                r(["La búsqueda es a tu medida, según la edad que buscas. Hay unas 6,000 "
+                                                   "mujeres en la base y, si hace falta, buscamos fuera."])]})
     en_agencia(d, invitado=True)
-    res = await d.say("¿qué edad tienen las chicas y de qué religión son?")
-    assert all_text(res) == [agente.EN_LLAMADA]
+    res = await d.say("¿qué edad tienen las chicas?")
+    assert "6,000" in " ".join(all_text(res)) and not res.get("sin_respuesta")
 
 
 @pytest.mark.asyncio
@@ -421,10 +425,11 @@ async def test_photo_not_asked_again_after_ok(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_undecided_lead_after_greeting_gets_her_preference_question(monkeypatch):
-    d, g = dialogo(monkeypatch, guion={"guapa": [r(["Muy bien, gracias 😊"])]})
-    d._add("anna", "¡Hola! Gracias por escribir a Match Match.", {"source": "auto_greeting"})
-    res = await d.say("Hola guapa, ¿qué tal? ¿Platicamos un rato?")
-    assert all_text(res) == ["Muy bien, gracias 😊", rag.interes.PREGUNTA_PREFERENCIA]
+    d, g = dialogo(monkeypatch, guion={"guapa": [r(["Ay, me halagas."])]})
+    ya_saludo(d)
+    res = await d.say("oye guapa, ¿Platicamos un rato?")
+    t = all_text(res)
+    assert t[0] == "Jaja gracias 😊" and "Claro 😊" in t and t[-1] == rag.interes.PREGUNTA_PREFERENCIA
 
 
 # ───────────────────────── по живому прогону 2026-10-26 (раунд 2, только заглушки) ─────────────────────────
@@ -500,4 +505,4 @@ def test_describing_wanted_woman_not_flirt():
 
 
 def test_perfecto_with_emoji_only():
-    assert agente.limpiar_frases(["¡Perfecto! 🙌"], "ok") == ["¡Listo!"]
+    assert agente.limpiar_frases(["¡Perfecto! 🙌"], "ok") == []

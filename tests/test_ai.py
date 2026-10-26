@@ -2925,10 +2925,10 @@ class TestEventThemePhraseToken:
     MSG1 = _S2_TEMPLATE.split("\n\n")[0]
 
     @pytest.mark.parametrize("value,expected_end", [
-        ("Esta vez es temática de Halloween 🎃", "relación seria. Esta vez es temática de Halloween 🎃"),
+        ("Esta vez es temática de mascarada 🎭", "relación seria. Esta vez es temática de mascarada 🎭"),
         ("", "relación seria."),
         (None, "relación seria."),
-        ("  Esta vez es temática de Halloween 🎃  ", "relación seria. Esta vez es temática de Halloween 🎃"),
+        ("  Esta vez es temática de mascarada 🎭  ", "relación seria. Esta vez es temática de mascarada 🎭"),
     ])
     async def test_fill(self, value, expected_end):
         s = dict(self.S)

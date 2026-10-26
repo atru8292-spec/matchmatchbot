@@ -50,7 +50,7 @@ EVENT_SETTINGS = {
     "event_price_member": "", "event_price_nonmember": "6000", "event_price_next": "",
     # автоответ владелицы 2026-10-22: preventa 6,000, зачёркнутая 9,000, без лестницы цен
     "event_price_old": "9,000", "event_link": LINK, "bot_paused": "0",
-    "event_theme_phrase": "Esta vez es temática de Halloween 🎃",
+    "event_theme_phrase": "Esta vez es temática de mascarada 🎭",
 }
 ANNOUNCED = "2026-10-20T17:45:22+00:00"
 # Настройки конкретного диалога поверх EVENT_SETTINGS (диалог 15: без зачёркнутой цены).

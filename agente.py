@@ -48,12 +48,16 @@ MODELO: str | None = None      # модель агента; None — rag.MODEL (
 # противоречат друг другу) и их возраст; «где живут» (старая) заменена agency_women_location и выключена.
 EXCLUIDOS = {"agency_languages", "event_women_languages", "service_women_ages", "service_women_location"}
 # Факты одной ветки (решение владелицы 2026-10-26): ивентовый — только когда речь про ивент, агентский — про агентство.
-SOLO_AGENCIA = {"agency_women_origin", "agency_women_location", "agency_clients_main", "agency_call_duration"}
-SOLO_EVENTO = {"event_women_location", "event_women_profile"}
+# Возраст девушек (2026-10-27): ивент — от 29 до 50, агентство — под его возраст, база около 6000 (agency_about):
+# числа только в своей ветке.
+SOLO_AGENCIA = {"agency_women_origin", "agency_women_location", "agency_clients_main", "agency_call_duration",
+                "agency_women_ages", "agency_about"}
+SOLO_EVENTO = {"event_women_location", "event_women_profile", "event_women_ages"}
 _FOTO_PIROPO_RE = re.compile(r"qu[eé]\s+(?:buena|bonita|linda|padre)s?\s+fotos?|qu[eé]\s+guap|\bguap[oa]\b|"
                              r"te\s+ves\s+(?:muy\s+)?(?:bien|guapo|genial)|sales\s+(?:muy\s+)?bien|"
                              r"(?:buenas|lindas|bonitas)\s+fotos", re.IGNORECASE)
 GRACIAS_FOTOS = "¡Gracias por las fotos! 😊"
+GRACIAS_PIROPO = "Jaja gracias 😊"
 EN_LLAMADA = "Eso te lo platico en la llamada 😊"
 # (7) деловое предложение — тишина, ручной режим и алерт Ане (решение владелицы 2026-10-26)
 _NEGOCIO_RE = re.compile(r"colabora(?:r|ci[oó]n)|alianza|asociarnos|\bsocios?\b|partnership|patrocin|publicidad|"
@@ -63,7 +67,7 @@ _NEGOCIO_RE = re.compile(r"colabora(?:r|ci[oó]n)|alianza|asociarnos|\bsocios?\b
                          re.IGNORECASE)
 # (2) возраст девушек — никогда (решение владелицы 2026-10-26)
 _EDAD_MUJERES_RE = re.compile(r"(?:edad|a[nñ]os|mayores|j[oó]venes)[^.?!]{0,40}(?:mujeres|chicas|muchachas|ellas|invitadas)|"
-                              r"(?:mujeres|chicas|muchachas|ellas|invitadas)[^.?!]{0,40}(?:edad|a[nñ]os|mayores|j[oó]venes)",
+                              r"(?:mujeres|chicas|muchachas|ellas|invitadas)[^.?!]{0,60}(?:edad|a[nñ]os|mayores|j[oó]venes)",
                               re.IGNORECASE)
 # (6) перенос звонка; (6) просьба имени и почты
 _REPROGRAMA_RE = re.compile(r"reprogram|reagend|cambiar\s+(?:la|el)\s+(?:llamada|cita|hora|horario|d[ií]a)|"
@@ -97,7 +101,7 @@ PASOS = ("servicio", "anketa", "fotos", "invitacion", "precio")
 NO_SE = "Déjame confirmarlo y te escribo en un ratito 🤍"      # все пузыри модели вырезаны проверкой
 _DUDA_EVENTO_RE = re.compile(r"\blo\s+(?:voy\s+a\s+)?pens|\blo\s+pienso|^\W*(?:mmm+\W*)?no\s+s[eé]\W*$|\btal\s+vez\b|"
                              r"\bno\s+estoy\s+seguro|\bme\s+lo\s+pienso|\blo\s+checo|\bdeja(?:me)?\s+ver", re.IGNORECASE)
-_APLAZA_RE = re.compile(r"\bte\s+(?:confirmo|aviso|digo|escribo)\b|\b(?:lo|la)\s+consider|\b(?:d[eé]jame|voy\s+a)\s+consider|\bconsidero\s+la\s+oferta|\bdame\s+(?:oportunidad|chance|tiempo|unos\s+d[ií]as)|"
+_APLAZA_RE = re.compile(r"\bte\s+(?:confirmo|confirmar[eé]|aviso|digo|escribo)\b|\bpospon\w*|\bm[aá]s\s+adelante\b|\bd[eé]jame\s+(?:ver|pensarlo|checarlo)\b|\blo\s+(?:pienso|voy\s+a\s+pensar|checo)\b|\b(?:lo|la)\s+consider|\b(?:d[eé]jame|voy\s+a)\s+consider|\bconsidero\s+la\s+oferta|\bdame\s+(?:oportunidad|chance|tiempo|unos\s+d[ií]as)|"
                         r"\b(?:ma[nñ]ana|luego|despu[eé]s|m[aá]s\s+adelante)\s+te\b|\bcoordinar\b|\bas[ei]ntarme\b", re.IGNORECASE)
 _CONTRATO_RE = re.compile(r"contrato|documento|identificaci[oó]n|\bine\b|pasaporte|paquetes?|membres[ií]a|"
                           r"factura|anticipo|meses\s+sin\s+intereses|mensualidad|plazos|cuotas", re.IGNORECASE)
@@ -105,6 +109,7 @@ _PAGO_RE = re.compile(r"\bpag(?:o|ar|ue|u[eé]|os)\b|tarjeta|transferencia|dep[o
 _MES_RE = re.compile(r"\b(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|"
                      r"diciembre)\b", re.IGNORECASE)
 _NUM_RE = re.compile(r"\d[\d.,:]*\d|\d")
+_SALUDO_PALABRAS_RE = re.compile(r"\b(?:hola|buen[oa]s|d[ií]as|tardes|noches|qu[eé]\s+tal|saludos|me\s+interesa)\b", re.IGNORECASE)
 _SALUDO_RE = re.compile(r"^\W*(?:hola|buen[oa]s(?:\s+(?:d[ií]as|tardes|noches))?)\b[\s,!.¡]*", re.IGNORECASE)
 
 
@@ -288,7 +293,10 @@ def sin_inventar(bubbles: list[str], fuentes: str, fichas: list[str] | None = No
 
     def de_ficha(d: str, s: str) -> bool:
         cs = _claves(s)
-        return any(d in {_digitos(m) for m in _NUM_RE.findall(f)} and cs & _claves(f) for f in fichas)
+        # та же тема: общее значимое слово или оба про возраст девушек (2026-10-27: 29–50 на ивенте)
+        edad = bool(_EDAD_MUJERES_RE.search(s))
+        return any(d in {_digitos(m) for m in _NUM_RE.findall(f)} and (cs & _claves(f) or (edad and _EDAD_MUJERES_RE.search(f)))
+                   for f in fichas)
 
     def mal(s: str) -> bool:
         for n in _NUM_RE.findall(s):
@@ -362,10 +370,13 @@ def datos_completos(lead: dict) -> bool:
 
 def saludo_inicial(lead: dict, mem: dict, by_id: dict, settings: dict, user_text: str) -> list[str] | None:
     """Первое сообщение бота лиду — её приветствие дословно, один раз за диалог (и когда первым пришло фото
-    или пачка сообщений); после автоприветствия WhatsApp — нет (оно уже было)."""
-    if rag._salientes(mem) or mem["ya_hecho"].get("auto_saludo"):
+    или пачка сообщений). Автоответ WhatsApp ответом бота не считается (решение владелицы 2026-10-27): на «hola»
+    после него — её приветствие; лид сразу ответил на вопрос автоответа — без приветствия, следующий шаг."""
+    if rag._salientes(mem):
         return None
     texto = user_text or ""
+    if mem["ya_hecho"].get("auto_saludo") and responde_auto(texto, mem):
+        return None
     foto = "[фото" in texto
     vigente = interes.evento_vigente(settings)
     rid = "greeting_hola"
@@ -384,6 +395,21 @@ def saludo_inicial(lead: dict, mem: dict, by_id: dict, settings: dict, user_text
     if foto:
         out = [rag.PHOTO_FIRST_THANKS] + out
     return out
+
+
+_SI_AUTO_RE = re.compile(r"^\W*(?:s[ií]+|claro|as[ií]\s+es|correcto|exacto|efectivamente|por\s+supuesto)\b", re.IGNORECASE)
+
+
+def texto_auto(mem: dict) -> str:
+    return " ".join(m.get("text") or "" for m in mem.get("prior") or [] if memory.autor(m) == "auto_saludo")
+
+
+def responde_auto(texto: str, mem: dict) -> bool:
+    """Лид ответил на вопрос автоответа («sí», «soy soltero, 40»), а не просто поздоровался."""
+    if rag.is_bare_greeting(texto):
+        return False
+    return bool(mem.get("datos_turno")) or bool(_SI_AUTO_RE.search(re.sub(r"^\W*(?:hola|buen[oa]s\s*\w*)\W*", "", texto,
+                                                                        flags=re.IGNORECASE)))
 
 
 def servicio_explicado(mem: dict) -> bool:
@@ -680,23 +706,33 @@ _GRACIAS_DATOS_RE = re.compile(r"gracias\s+por\s+(?:(?:los|tus|la|tu|toda\s+la|t
                                r"compartir|contarme|platicarme|responder)", re.IGNORECASE)
 # «avísame / me avisas» (звонок — слот кодом, ивент — Аня), «me falta / necesito saber», «todo el proceso»,
 # «gracias por tu mensaje» — роботно (прогон 2026-10-26)
+_PRECIO_SERVICIO_RE = re.compile(r"100\s*%\s*personalizado|se\s+depende\s+de\s+tus\s+necesidades|si\s+te\s+refieres\s+al\s+servicio",
+                                 re.IGNORECASE)
+_PODEMOS_HABLAR_RE = re.compile(r"(?<!no\s)\b(?:podemos|puedo|podr[ií]amos)\s+(?:hablar|platicar|conversar)(?:\s+contigo)?\s*(?:un\s+rato\s*)?\?|"
+                                r"\bse\s+puede\s+(?:hablar|platicar)\s*\?|¿\s*(?:platicamos|hablamos)(?:\s+un\s+rato)?\s*\?",
+                                re.IGNORECASE)
 _AVISAME_RE = re.compile(r"\bav[ií]same\b|\bme\s+avisas\b", re.IGNORECASE)
 _FRASE_VACIA_RE = re.compile(r"\b(?:solo\s+)?me\s+falta(?:n|r[ií]a|r[ií]an)?\b|\bnecesito\s+saber\b|"
                              r"\btodo\s+el\s+proceso\b|\bgracias\s+por\s+tu\s+mensaje\b|\bte\s+pido\s+unos\s+datos\b", re.IGNORECASE)
-_PERFECTO_RE = re.compile(r"^\s*¡?\s*perfecto\s*[!,.]*\s*", re.IGNORECASE)
+_PERFECTO_RE = re.compile(r"^\s*¡?\s*(?:perfecto|listo)\s*[!,.]*\s*", re.IGNORECASE)   # «¡Listo!» — только в booking
 _PIROPO_ANNA_RE = re.compile(r"\b(?:hola|oye|adi[oó]s)\s+(?:guap[ií]sima|guapa|hermosa|bonita|preciosa|linda|bella|chula|reina)\b|"
-                             r"\b(?:guap[ií]sima|mamacita)\b|\bq(?:u[eé])?\s+(?:guapa|bonita|linda|hermosa|bella)\b|\bme\s+gustas\b|"
-                             r"\b(?:eres|est[aá]s)\s+(?:muy\s+)?(?:guapa|bonita|linda|hermosa|preciosa|bella)\b|\btu\s+(?:sonrisa|mirada|forma\s+de\s+mirar)",
+                             r"\b(?:guap[ií]sima|mamacita)\b|\bq(?:u[eé])?\s+guapa\b|\bq(?:u[eé])?\s+(?:bonita|linda|hermosa|bella)\s+(?:eres|est[aá]s|"
+                             r"te\s+ves|mirada|sonrisa|ojos|cara)\b|\bme\s+gustas\b|"
+                             r"\b(?:eres|est[aá]s)\s+(?:muy\s+)?(?:guapa|bonita|linda|hermosa|preciosa|bella)\b|\btu\s+(?:sonrisa|mirada|forma\s+de?\s+mirar)|"
+                             r"\bleer\s+la\s+mente\b|\bme\s+encantas\b|\bqu[eé]\s+ojos\b|\bparaliza",
                              re.IGNORECASE)
 _SIGUE_PIROPO_RE = re.compile(r"^\W*(?:muchas\s+)?gracias\W*$|halag|cumplido|piropo|qu[eé]\s+lindo|qu[eé]\s+amable|eres\s+(?:muy\s+)?(?:lindo|amable|"
                               r"tierno|un\s+amor)|me\s+(?:sonrojas|halagas)|gracias\s+por\s+(?:lo\s+de|el\s+cumplido|decir)|"
                               r"\bguap[oa]\b|\bbonit[oa]\b|\bhermos[oa]\b|\bcoquet", re.IGNORECASE)
 
 
-def limpiar_frases(burbujas: list[str], texto: str) -> list[str]:
+def limpiar_frases(burbujas: list[str], texto: str, mem: dict | None = None) -> list[str]:
     """Пустые обещания («te platico cómo funciona», «te cuento los detalles») — вон; «gracias por los datos» —
     «¡Gracias! 😊»; «¡Perfecto!» в начале — «¡Listo!»; на комплимент Ане — без ответа на флирт."""
     piropo = bool(_PIROPO_ANNA_RE.search(texto or ""))
+    repetido = bool(mem) and any(GRACIAS_PIROPO in t for t in rag._salientes(mem, 3))
+    if piropo and repetido:
+        burbujas = [b for b in burbujas if antirepeticion.normalizar(b) != antirepeticion.normalizar(GRACIAS_PIROPO)]
     out = []
     for b in burbujas:
         b = rag._drop_sentences(b, lambda x: bool(_PROMESA_VACIA_RE.search(x)) and not (
@@ -707,12 +743,14 @@ def limpiar_frases(burbujas: list[str], texto: str) -> list[str]:
             b = " ".join("¡Gracias! 😊" if _GRACIAS_DATOS_RE.search(p) else p for p in partes)
         if _PERFECTO_RE.search(b):
             resto = _PERFECTO_RE.sub("", b, count=1).strip()
-            b = rag._capitalize(resto) if re.search(r"\w", resto) else "¡Listo!"
+            b = rag._capitalize(resto) if re.search(r"\w", resto) else ""
         if piropo:
             b = rag._drop_sentences(b, lambda x: bool(_SIGUE_PIROPO_RE.search(x)))
         b = (b or "").strip()
         if b and not re.fullmatch(r"[\W_]*", b):
             out.append(b)
+    if piropo and not any("gracias" in b.lower() or "jaja" in b.lower() for b in out):
+        out.insert(0, GRACIAS_PIROPO if not repetido else "Jaja 😊")   # комплимент Ане — коротко и тепло (2026-10-27)
     return out
 
 
@@ -775,13 +813,90 @@ def saludo_con_datos(saludo: list[str], lead: dict, mem: dict, texto: str) -> li
     return out
 
 
-async def _slot_reprograma(lead: dict, texto: str) -> dict:
+async def _slot_reprograma(lead: dict, texto: str, llamada: str = "agencia") -> dict:
     """Перенос («otro día», «no puedo ese día»): следующий свободный слот (agenda.proximo_slot через _proponer),
     с 09:00 по Мехико; «otro día / ese día no» — со следующего дня."""
     now = agenda.ahora()
     desde = agenda._siguiente_dia(now) if re.search(r"otro\s+d[ií]a|ese\s+d[ií]a|este\s+d[ií]a|el\s+d[ií]a",
                                                     texto or "", re.IGNORECASE) else now
-    return await agenda._proponer(lead, desde, now, hora_min=agenda.HORA_MIN_LEAD)
+    return await agenda._proponer(lead, desde, now, hora_min=agenda.HORA_MIN_LEAD, tipo=llamada)
+
+
+# ───────────────────────── звонок перед ивентом (решение владелицы 2026-10-27) ─────────────────────────
+
+# отказ от звонка (не от предложенного часа: «no puedo a las 11» — другой слот)
+_NO_LLAMADA_RE = re.compile(r"^\W*no\s+gracias\b|\bno\s+(?:hace\s+falta|es\s+necesari)|\bprefiero\s+no\b|\bsin\s+llamada|"
+                            r"\bprefiero\s+(?:por\s+)?(?:escrito|mensaje|chat)\b|"
+                            r"\bno\s+(?:quiero|necesito|me\s+interesa|tengo\s+tiempo\s+para)\s+(?:una\s+|la\s+)?(?:llamada|videollamada|video\s*llamada)",
+                            re.IGNORECASE)
+DURACION_CUAL = "¿Te refieres a la llamada antes del evento o a la de la búsqueda personalizada?"
+
+
+def evento_invitado(mem: dict) -> bool:
+    """Её приглашение на звонок перед ивентом или предложение времени для него уже звучали."""
+    inv = antirepeticion.normalizar(agenda.INVITA_EVENTO)[:60]
+    return any(inv in antirepeticion.normalizar(t) or "breve video llamada" in t.lower() for t in rag._salientes(mem))
+
+
+def llamada_de(ruta: str, mem: dict) -> str | None:
+    """Про какой звонок речь: ветка, иначе по истории (приглашение ивента или агентства), иначе None."""
+    if ruta == "evento":
+        return "evento"
+    if ruta == "servicio":
+        return "agencia"
+    if evento_invitado(mem):
+        return "evento"
+    if invitacion_reciente(mem) or _dijo(mem, INVITA_PRECIO) or _dijo(mem, servicio.INVITACION):
+        return "agencia"
+    return None
+
+
+def _oferta_evento(texto: str) -> bool:
+    """Ход бота — её приглашение перед ивентом или время для этого звонка."""
+    t = antirepeticion.normalizar(texto or "")
+    return "breve video llamada" in (texto or "").lower() or antirepeticion.normalizar(agenda.INVITA_EVENTO)[:60] in t
+
+
+def tipo_llamada(ruta: str, mem: dict) -> str:
+    """Какой звонок записывать: по последнему предложению бота (ивент — «breve video llamada», агентство — «Estás
+    disponible…»), иначе по истории и ветке. memory.ruta меняется от сообщения к сообщению (ревью 2026-10-27)."""
+    last = mem.get("ultimo_mensaje_anna") or ""
+    if _oferta_evento(last):
+        return "evento"
+    if agenda.ofrecido(last, agenda.ahora()) is not None or servicio.es_invitacion(last):
+        return "agencia"
+    return llamada_de(ruta, mem) or ("evento" if ruta == "evento" else "agencia")
+
+
+def calificado_evento(lead: dict, texto: str) -> bool:
+    """Ивент: холост, возраст в рамках, профессия есть (низкооплачиваемая — уже тишина), фото получено."""
+    age = lead.get("age")
+    if isinstance(age, str) and age.strip().isdigit():
+        age = int(age.strip())
+    foto = bool(lead.get("photo_received")) or "[фото одобрено" in (texto or "")
+    return lead.get("is_single") is True and isinstance(age, int) and rag.MIN_AGE <= age <= rag.MAX_AGE \
+        and bool(lead.get("profession")) and foto
+
+
+async def invitar_evento(lead: dict, mem: dict, texto: str) -> dict | None:
+    """После квалификации ивента — её приглашение дословно и время в окнах Риты; один раз, не записанному, не
+    отказавшемуся и не тому, кто сразу хочет билет."""
+    link = (mem.get("settings") or {}).get("event_link") or ""
+    if (mem.get("ya_hecho") or {}).get("enlace_enviado") or (link and any(link in t for t in rag._salientes(mem))):
+        return None                    # ссылку на билет уже дали — на звонок не зовём (ревью 2026-10-27)
+    if not calificado_evento(lead, texto) or evento_invitado(mem) or lead.get("videocall_event_id") \
+            or rag.lead_rechazo_llamada(mem) or servicio.rechaza_llamada(texto) or rag.is_purchase(texto) \
+            or _PIDE_LINK_RE.search(texto):
+        return None
+    oferta = await _agenda(agenda.slot_para_modelo(lead, texto, agenda.HORA_MIN_LEAD, llamada="evento"))
+    if not oferta:
+        return None
+    return {**oferta, "messages": [agenda.INVITA_EVENTO] + list(oferta.get("messages") or [])}
+
+
+def boleto_textos(settings: dict) -> list[str]:
+    """Ссылка на страницу билета из настроек (отказ от звонка или сразу хочет билет)."""
+    return [rag.BUY_LINK, rag.BUY_PAGE] if (settings.get("event_link") or "").strip() else []
 
 
 async def _agenda(coro) -> dict | None:
@@ -838,10 +953,12 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     if p_bajo:
         return rag._silent(f"низкооплачиваемая профессия ({p_bajo})", kind=rag.FUERA_DE_BASE, bajo_ingreso=p_bajo,
                            extracted=rag.con_datos({}, mem), rag_meta={**meta, "fuentes": ["bajo_ingreso"]})
-    # (13) автоприветствие WhatsApp уже ответило на это «hola» — больше ничего
-    if ya.get("auto_saludo") and not rag._salientes(mem) and not has_q(texto) and not mem["datos_turno"] \
-            and "[фото" not in texto and (rag.is_bare_greeting(texto) or rag.es_charla(texto)):
-        return {**rag._result([]), "sin_envio": True, "rag_meta": {**meta, "fuentes": ["auto_saludo"]}}
+    # «sí» на вопрос автоответа «¿Eres soltero y estás buscando una relación seria…?» — холост (2026-10-27)
+    if ya.get("auto_saludo") and not rag._salientes(mem) and not mem["datos_turno"] \
+            and re.search(r"soltero", texto_auto(mem), re.IGNORECASE) and responde_auto(texto, mem) \
+            and not re.search(r"\bno\b", texto, re.IGNORECASE):
+        mem["datos_turno"] = {"is_single": True}
+        lead_turno = {**lead, **mem["datos_turno"]}
     rep = rag.pre_repeticion(mem, texto)
     if rep is not None and rep.get("action") == "silent":
         return rep
@@ -851,6 +968,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         r = rag.servicio_paso(lead, mem, texto)
         if r is not None:
             r["rag_meta"] = {**meta, "fuentes": ["nombre_email"], "literal": True}
+            if r.get("llamada_lista") and tipo_llamada(ruta, mem) == "evento":
+                r["llamada_evento"] = True          # звонок перед ивентом — пометка в алерте Ане и Арине
             return r
 
     try:
@@ -875,14 +994,22 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     # (5) зачем фото — смысл Ани, обе ветки
     elif servicio.pregunta_para_que_foto(texto) and not _dijo(mem, PARA_QUE_FOTO):
         extra_codigo = [PARA_QUE_FOTO]
+    # возраст девушек, ветка не ясна — сначала её уточнение (2026-10-27)
+    edad_sin_ruta = any(_EDAD_MUJERES_RE.search(q) for q in cobertura.preguntas(texto)) and ruta not in ("evento", "servicio") and not evento_ctx \
+        and not _AGENCIA_RE.search(texto) and not _dijo(mem, interes.PREGUNTA_PREFERENCIA)
+    if edad_sin_ruta:
+        extra_codigo.append(interes.PREGUNTA_PREFERENCIA)
     # (2) длительность звонка: число своей ветки; факта нет — честное «déjame confirmarte el horario» и алерт
     duracion_sin_dato: list[str] = []
+    cual = llamada_de(ruta, mem)            # про какой звонок: ивент, агентство или неясно
     if pregunta_duracion(texto, mem):
-        d = duracion_texto(by_id, settings, ruta)
+        d = duracion_texto(by_id, settings, "evento" if cual == "evento" else "servicio") if cual else DURACION_CUAL
         if d:
             extra_codigo.append(d)
-            # ивент: согласие на звонок — её «cual es tu nombre completo y tu email?» (как Аня, A14); время — Аня
-            if ruta == "evento" and not lead_turno.get("email") and not _dijo(mem, servicio.NOMBRE_EMAIL) \
+            # ивент: согласие на звонок без нашего слота (Аня звала сама) — её «cual es tu nombre completo y tu
+            # email?», как Аня (A14)
+            if cual == "evento" and not lead_turno.get("email") and not _dijo(mem, servicio.NOMBRE_EMAIL) \
+                    and not agenda.ofrecido(mem.get("ultimo_mensaje_anna") or "", agenda.ahora()) \
                     and (re.search(r"agend|me\s+parece\s+bien|\bva\b", texto, re.IGNORECASE)
                          or servicio.acepta_llamada(re.split(r"[,.!?¿]", texto.strip())[0], ofrecida=True)):
                 extra_codigo.append(servicio.NOMBRE_EMAIL)
@@ -903,23 +1030,40 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     elif precio_q and not evento_ctx and not _dijo(mem, interes.PREGUNTA_PREFERENCIA):
         precio = [interes.PREGUNTA_PREFERENCIA]          # неясно, ивент или услуга — её уточнение
     cita = None
-    if ruta != "evento" and not saludo:
-        cita = await _agenda(agenda.paso(lead_turno, mem, texto, True))
-        if cita is None and ("\n" in texto.strip() or precio_q):
-            # пачка: «si» и «cuanto cuesta?» (или «si, cuanto cuesta?») — согласие на звонок не теряется из-за
-            # вопроса рядом
-            ofrecida = servicio.ofrecio_llamada(mem.get("ultimo_mensaje_anna")) or rag.invitacion_reciente(mem)
+    # звонок перед ивентом (2026-10-27): запись — только после её приглашения (или когда уже записан)
+    llamada = tipo_llamada(ruta, mem)
+    last_bot = mem.get("ultimo_mensaje_anna") or ""
+    # отказ от звонка перед ивентом — только в ответ на её приглашение или наше время (ревью 2026-10-27)
+    rechazo_evento = llamada == "evento" and _oferta_evento(last_bot) and bool(_NO_LLAMADA_RE.search(texto)) \
+        and not lead.get("videocall_event_id")
+    if not saludo and not rechazo_evento and (llamada != "evento" or evento_invitado(mem) or lead.get("videocall_event_id")):
+        cita = await _agenda(agenda.paso(lead_turno, mem, texto, True, llamada=llamada))
+        if cita is None and ("\n" in texto.strip() or precio_q or pregunta_duracion(texto, mem)):
+            # пачка: «si» и «cuanto cuesta?» (или «si, cuanto cuesta?», «Sí, me parece bien. ¿Cuánto dura?») —
+            # согласие на звонок не теряется из-за вопроса рядом
+            last_b = mem.get("ultimo_mensaje_anna") or ""
+            ofrecida = servicio.ofrecio_llamada(last_b) or rag.invitacion_reciente(mem)
+            hay_oferta = agenda.ofrecido(last_b, agenda.ahora()) is not None
             lineas = [x.strip() for x in texto.split("\n") if x.strip()]
             lineas += [re.split(r"[,.!?¿]", texto.strip())[0].strip()]
+            lineas += [x.strip() for x in re.split(r"(?<=[.!?])\s+", texto) if x.strip()]
             for linea in [x for x in lineas if x]:
-                if servicio.acepta_llamada(linea, ofrecida=ofrecida):
-                    cita = await _agenda(agenda.paso(lead_turno, mem, linea, True))
+                if servicio.acepta_llamada(linea, ofrecida=ofrecida) or (
+                        hay_oferta and "?" not in linea and agenda._SI_RE.search(linea)):
+                    cita = await _agenda(agenda.paso(lead_turno, mem, linea, True, llamada=llamada))
                     break
-    if cita is None and _REPROGRAMA_RE.search(texto) and not saludo:
-        if ruta == "evento":
-            return rag._silent("перенос звонка (ивент): время назначаешь ты", kind=rag.FUERA_DE_BASE,
-                               rag_meta={**meta, "fuentes": ["reprograma_evento"]})
-        cita = await _agenda(_slot_reprograma(lead_turno, texto))
+    hubo_llamada = bool(lead.get("videocall_event_id")) or evento_invitado(mem) or invitacion_reciente(mem) \
+        or _dijo(mem, servicio.INVITACION) or _dijo(mem, INVITA_PRECIO) or agenda.ofrecido(last_bot, agenda.ahora()) is not None
+    if cita is None and _REPROGRAMA_RE.search(texto) and not saludo and hubo_llamada and not estado.get("espera_siguiente_evento"):
+        # перенос: следующий свободный слот (ивент — в окнах Риты, решение 2026-10-27)
+        cita = await _agenda(_slot_reprograma(lead_turno, texto, llamada))
+    if cita is None and rechazo_evento:
+        # отказался от звонка перед ивентом — страница билета, звонок не навязываем
+        extra_codigo += [x for x in boleto_textos(settings) if not _dijo(mem, x.replace("[event_link]", ""))]
+    if cita is None and ruta == "evento" and not saludo and not estado.get("espera_siguiente_evento"):
+        cita = await invitar_evento(lead_turno, mem, texto)
+        if cita and "[фото одобрено" in texto:
+            extra_codigo.insert(0, GRACIAS_FOTOS)
     cita_msgs = list((cita or {}).get("messages") or [])
     # (11) первый вопрос о цене услуги: её фраза и приглашение владелицы; согласие уже есть — слот; приглашали,
     # но лид не ответил, записан или отказался — только её фраза
@@ -927,11 +1071,11 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
             and not invitacion_reciente(mem) and not _dijo(mem, INVITA_PRECIO) and not rag.lead_rechazo_llamada(mem):
         precio.append(INVITA_PRECIO)
     # (2) длительность звонка агентства, приглашение было и записи нет — сразу время (следующий шаг)
-    if duracion_texto(by_id, settings, ruta) and pregunta_duracion(texto, mem) and ruta != "evento" and not cita_msgs \
+    if cual == "agencia" and duracion_texto(by_id, settings, "servicio") and pregunta_duracion(texto, mem) and not cita_msgs \
             and not lead.get("videocall_event_id") and invitacion_reciente(mem) and not rag.lead_rechazo_llamada(mem):
         cita = await _agenda(agenda.slot_para_modelo(lead_turno, texto, agenda.HORA_MIN_LEAD))
         cita_msgs = list((cita or {}).get("messages") or [])
-    codigo = list(saludo or []) + extra_codigo + precio + cita_msgs
+    codigo = list(dict.fromkeys(list(saludo or []) + extra_codigo + precio + cita_msgs))     # её текст — один раз
 
     def cerrada(q: str) -> bool:
         """Вопрос, на который уже ответил её текст кодом: цена (её фраза или уточнение), способ оплаты услуги
@@ -940,12 +1084,20 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
                     or (cita_msgs and (_REPROGRAMA_RE.search(q) or rag._CALL_RE.search(q)))
                     or (extra_codigo and (_DURACION_RE.search(q) and pregunta_duracion(texto, mem)))
                     or (PARA_QUE_FOTO in extra_codigo and servicio.pregunta_para_que_foto(q))
+                    or (edad_sin_ruta and bool(_EDAD_MUJERES_RE.search(q)))
                     or (estado.get("espera_siguiente_evento") and (_FRECUENCIA_RE.search(q) or _NO_PUEDE_EVENTO_RE.search(q))))
     pendientes = [q for q in cobertura.sin_cubrir(texto, codigo) if not cerrada(q)]
     # (7) первое сообщение с анкетой без вопросов: её приветствие и следующий шаг, модель не нужна
     solo_datos = bool(saludo) and bool(mem["datos_turno"]) and not has_q(texto) and not riesgo_datos(texto)
+    # её greeting_hola не отвечает на сообщение по существу («$6000 para conocer una chica de afuera», «considero la
+    # oferta…»): тогда отвечает и модель (прогон 2026-10-27)
+    por_existir = bool(saludo) and mem.get("saludo_id") == "greeting_hola" and not solo_datos \
+        and not rag.is_bare_greeting(texto) and not rag.es_charla(texto) and not responde_auto(texto, mem) \
+        and len(re.findall(r"\w+", _SALUDO_PALABRAS_RE.sub(" ", re.sub(r"\[фото[^\]]*\]", " ", texto)))) > 3
     # без модели: её тексты уже отвечают на всё, что написал лид
-    if codigo and not pendientes and (not mem["datos_turno"] or solo_datos) and "[фото" not in texto:
+    foto_sin_pregunta = "[фото" in texto and bool(cita_msgs) and not has_q(re.sub(r"\[фото[^\]]*\]", " ", texto))
+    if codigo and not pendientes and not por_existir and (not mem["datos_turno"] or solo_datos or cita_msgs) \
+            and ("[фото" not in texto or foto_sin_pregunta):
         if not saludo and not tiene_paso(codigo):
             codigo += siguiente_suyo(lead_turno, mem, texto, ruta, bool(mem["datos_turno"]))      # (6)
         extra = {k: v for k, v in (cita or {}).items() if k != "messages"}
@@ -981,7 +1133,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         sin_hola = [x for x in (rag._capitalize(_SALUDO_RE.sub("", b, count=1).strip()) for b in burbujas)
                     if x and not re.fullmatch(r"[\W_]*", x)]
         burbujas = sin_hola if sin_hola or saludo or not rag.es_charla(texto) else burbujas
-    burbujas = limpiar_frases(burbujas, texto)
+    burbujas = limpiar_frases(burbujas, texto, mem)
     ex_modelo = out.get("extracted") if isinstance(out.get("extracted"), dict) else {}
     extracted = rag.con_datos(ex_modelo, mem)
     lead_fin = {**lead_turno, **{k: v for k, v in extracted.items() if v not in (None, "")}}
@@ -1019,8 +1171,13 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
             and not any(rag.pide_foto(b) for b in burbujas) and not _PIDE_LINK_RE.search(texto):
         suyos.append(servicio.FOTOS)
     suyos = [x for x in suyos if x not in codigo]      # её текст, который код уже кладёт в этот ход, — один раз
-    if not cita and out.get("acepta_llamada") and ruta != "evento" and not lead.get("videocall_event_id"):
-        cita = await _agenda(agenda.slot_para_modelo(lead_fin, texto, agenda.HORA_MIN_LEAD))
+    if not cita and out.get("acepta_llamada") and (ruta != "evento" or evento_invitado(mem)) \
+            and not lead.get("videocall_event_id"):
+        cita = await _agenda(agenda.slot_para_modelo(lead_fin, texto, agenda.HORA_MIN_LEAD, llamada=llamada))
+        cita_msgs = list((cita or {}).get("messages") or [])
+    if not cita and ruta == "evento" and not saludo:
+        # квалификация ивента закончилась в этом сообщении (данные разобрала модель) — её приглашение и время
+        cita = await invitar_evento(lead_fin, mem, texto)
         cita_msgs = list((cita or {}).get("messages") or [])
     # (1) пузырь модели, повторяющий её текст (анкету, FOTOS, приглашение), — не идёт: её текст кладёт код
     # только её тексты этого хода и уже сказанные (не все её фразы: «2 o 3», «te podemos ayudar…» — нормальный ответ)
@@ -1030,17 +1187,11 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
                            and len(antirepeticion.normalizar(b)) > 15 for n in suyos_n)]
     vistos: set[str] = set()                 # одинаковые пузыри в одном ответе — один раз
     burbujas = [b for b in burbujas if not (antirepeticion.normalizar(b) in vistos or vistos.add(antirepeticion.normalizar(b)))]
-    # (2) возраст девушек — никогда: «Eso te lo platico en la llamada 😊» и алерт
-    edad_q = [q for q in cobertura.preguntas(texto) if _EDAD_MUJERES_RE.search(q)] or (
-        [texto] if _EDAD_MUJERES_RE.search(texto) and has_q(texto) else [])
-    if edad_q:
-        burbujas = [b for b in (rag._drop_sentences(b, lambda x: bool(re.search(r"\d|\ba[nñ]os\b|\bedad\b", x)))
-                                for b in burbujas) if b.strip()]
-        # своё «eso te lo explico en la llamada» модели — вон: одно её «Eso te lo platico en la llamada 😊» на всё
-        burbujas = [b for b in (rag._drop_sentences(b, lambda x: bool(re.search(r"\bllamada\b", x, re.IGNORECASE)))
-                                for b in burbujas) if b.strip() and not re.fullmatch(r"[\W_]*", b)]
-        burbujas.append(EN_LLAMADA)
-        out["sin_dato"] = list(out.get("sin_dato") or []) + ["edad de las mujeres: " + edad_q[0]]
+    # (2) возраст девушек (подтверждено владелицей 2026-10-27): факты своей ветки, числа проверяет sin_inventar;
+    # про возраст алерт не нужен
+    if any(_EDAD_MUJERES_RE.search(q) for q in cobertura.preguntas(texto) or [texto]):
+        out["sin_dato"] = [q for q in (out.get("sin_dato") or []) if not _EDAD_MUJERES_RE.search(str(q))
+                           and not re.search(r"\bedad", str(q), re.IGNORECASE)]
     # (6) имя и почта уже есть — не просить снова; «me avisas» про звонок — слот кодом (агентство) или не идёт
     ya_contacto = bool(lead_fin.get("email")) or any(servicio.EMAIL_RE.search(m.get("text") or "")
                                                      for m in mem.get("prior") or [] if memory.autor(m) == "lead")
@@ -1063,9 +1214,9 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         if ruta != "evento" and not invitacion_reciente(mem) and not rag.lead_rechazo_llamada(mem) \
                 and not any(x in suyos for x in (servicio.INVITACION, servicio.INVITACION_CORTA)):
             suyos.append(servicio.INVITACION if not _dijo(mem, servicio.INVITACION) else servicio.INVITACION_CORTA)
-    # (8) ссылка на билет — после фото или когда лид прямо просит ссылку / как купить
+    # (8) ссылка на билет — когда лид прямо просит ссылку / как купить или отказался от звонка (2026-10-27)
     link = (settings.get("event_link") or "").strip()
-    if link and not foto_lead and not _PIDE_LINK_RE.search(texto) and not rag.is_purchase(texto):
+    if link and not rechazo_evento and not _PIDE_LINK_RE.search(texto) and not rag.is_purchase(texto):
         burbujas = [b for b in (rag._drop_sentences(b, lambda x: link in x) for b in burbujas) if b.strip()]
     if "[фото" in texto:
         # фото лида: без комплиментов («¡Qué buena foto!»), коротко спасибо перед её приглашением (2026-10-26)
@@ -1097,7 +1248,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
                           else r"cada\s+mes|oportunidad|pr[oó]xim|siguiente|no\s+pasa\s+nada|avis", re.IGNORECASE)
         burbujas = [b for b in (rag._drop_sentences(b, lambda x: bool(tema.search(x))) for b in burbujas)
                     if b.strip() and not re.fullmatch(r"[\W_]*", b)]
-    burbujas = limpiar_frases(burbujas, texto)
+    burbujas = limpiar_frases(burbujas, texto, mem)
     # вопросы анкеты своими словами — вон: анкету задаёт её текст (код ниже), уже заданную — не переспрашиваем
     def _pide_datos(x: str) -> bool:
         return "?" in x and bool(antirepeticion.slots_preguntados(x) & {"age", "is_single", "profession"})
@@ -1107,12 +1258,43 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     if not foto_lead and any(rag.pide_foto(t) for t in rag._salientes(mem, 2)):
         burbujas = [b for b in (rag._drop_sentences(b, rag.pide_foto) for b in burbujas)
                     if b.strip() and not re.fullmatch(r"[\W_]*", b)]
+    # ответ про ивент — без её фразы о цене услуги (прогон 2026-10-26, B02)
+    if evento_ctx and not precio:
+        burbujas = [b for b in (rag._drop_sentences(b, lambda x: bool(_PRECIO_SERVICIO_RE.search(x))) for b in burbujas)
+                    if b.strip() and not re.fullmatch(r"[\W_]*", b)]
+    # длинная просьба о фото своими словами («Solo me faltan unas fotos tuyas para poder avisarte…») — её FOTOS
+    if any(rag.pide_foto(x) and len(x.split()) > 9 for b in burbujas for x in (rag._sentences(b) or [b])):
+        burbujas = [b for b in (rag._drop_sentences(b, lambda x: rag.pide_foto(x) and len(x.split()) > 9)
+                                for b in burbujas) if b.strip() and not re.fullmatch(r"[\W_]*", b)]
+        if not foto_lead and not _dijo(mem, servicio.FOTOS) and servicio.FOTOS not in suyos:
+            suyos.append(servicio.FOTOS)
+    # лид откладывает («te confirmo mañana», «lo considero», «déjame ver») — тепло и коротко: одна фраза без
+    # вопроса, без анкеты и уточнения интереса
+    aplaza = bool(_APLAZA_RE.search(texto) or _DUDA_EVENTO_RE.search(texto)) and not has_q(texto)
+    if aplaza:
+        burbujas = [b for b in (rag._drop_sentences(b, lambda x: "?" in x) for b in burbujas[:1])
+                    if b.strip() and not re.fullmatch(r"[\W_]*", b)]
+        suyos = [x for x in suyos if x not in (servicio.ANKETA, servicio.P_SOLTERO, servicio.P_EDAD, servicio.P_PROFESION,
+                                               servicio.P_EDAD_PROFESION, interes.PREGUNTA_PREFERENCIA)]
+    # возраст девушек при неясной ветке: сначала её уточнение — без ответа модели про возраст и без анкеты
+    if edad_sin_ruta:
+        burbujas = [b for b in (rag._drop_sentences(b, lambda x: bool(_EDAD_MUJERES_RE.search(x) or re.search(
+            r"\bedad", x, re.IGNORECASE))) for b in burbujas) if b.strip() and not re.fullmatch(r"[\W_]*", b)]
+        suyos = [x for x in suyos if x not in (servicio.ANKETA, servicio.P_SOLTERO, servicio.P_EDAD, servicio.P_PROFESION,
+                                               servicio.P_EDAD_PROFESION, servicio.FOTOS)]
+    # «ok» сразу после её просьбы о фото — без повторной просьбы (S3, прогон 2026-10-27)
+    if rag.es_charla(texto) and not has_q(texto) and not foto_lead and any(rag.pide_foto(t) for t in rag._salientes(mem, 1)):
+        burbujas = [b for b in (rag._drop_sentences(b, lambda x: bool(re.search(r"\bfotos?\b", x, re.IGNORECASE)))
+                                for b in burbujas) if b.strip() and not re.fullmatch(r"[\W_]*", b)]
+    # «¿podemos hablar?» — «Claro 😊» и следующий шаг
+    if _PODEMOS_HABLAR_RE.search(texto) and not any(re.match(r"^\W*(?:claro|s[ií]|por\s+supuesto)\b", b, re.IGNORECASE)
+                                                    for b in burbujas):
+        burbujas.append("Claro 😊")
     # (6) следующий шаг после ответа, когда его нет: агентство — анкета, фото, приглашение; ивент — недостающие
     # данные; интерес не ясен — её уточнение
     ruta_paso = "evento" if ruta == "evento" or (ruta != "servicio" and evento_ctx) else ruta
     if not saludo and not cita_msgs and not tiene_paso(burbujas + suyos + extra_codigo) \
-            and not _DUDA_EVENTO_RE.search(texto) and not _APLAZA_RE.search(texto) \
-            and not (rag.es_charla(texto) and not datos_ahora):
+            and not aplaza and not (rag.es_charla(texto) and not datos_ahora and not _PODEMOS_HABLAR_RE.search(texto)):
         suyos += [x for x in siguiente_suyo(lead_fin, mem, texto, ruta_paso, datos_ahora) if x not in suyos + codigo]
 
     # 6. Запрет выдумок: только найденные факты, карточка ивента, профиль, история, её тексты.
@@ -1123,6 +1305,18 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     # (3) цена ивента из настроек — в любом ответе про ивент, и когда интерес ещё не определён
     burbujas, sumas = sin_suma(burbujas, settings, "evento" if evento_ctx else ruta)
     quitadas += sumas
+    if evento_ctx:
+        # «что входит» — только из факта event_includes (B02: «incluye la entrada, la organización…» — выдумка)
+        inc = render((by_id.get("event_includes") or {}).get("contenido_es") or "", settings) or ""
+        inc_claves = _claves(inc) - {"inclu"}
+        mal_inc = lambda x: bool(re.search(r"\bincluy|\bincluid", x, re.IGNORECASE)) and not (_claves(x) & inc_claves)  # noqa: E731
+        quitadas += [x for b in burbujas for x in (rag._sentences(b) or [b]) if mal_inc(x)]
+        burbujas = [b for b in (rag._drop_sentences(b, mal_inc) for b in burbujas) if b.strip() and not re.fullmatch(r"[\W_]*", b)]
+    if ruta == "evento" and not _AGENCIA_RE.search(texto):
+        # «6,000 mujeres en la base» — факт агентства; в ветке ивента 6000 — только цена билета (2026-10-27)
+        mal6 = lambda x: bool(re.search(r"6[,.]?000", x)) and bool(re.search(r"mujer|chica|base", x, re.IGNORECASE))  # noqa: E731
+        quitadas += [x for b in burbujas for x in (rag._sentences(b) or [b]) if mal6(x)]
+        burbujas = [b for b in (rag._drop_sentences(b, mal6) for b in burbujas) if b.strip() and not re.fullmatch(r"[\W_]*", b)]
     if quitadas:
         meta["notas"].append(f"вырезано без источника: {quitadas}")
     # повтор пузыря из последних ответов бота — не отправляем
@@ -1131,14 +1325,18 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     presupuesto = max(0, rag.MAX_EMOJI_TOTAL - rag.emoji_count(list(saludo or []) + extra_codigo + suyos + cita_msgs))
     burbujas = rag.keep_emojis(burbujas, total=presupuesto)
     if saludo and burbujas:
-        burbujas = [" ".join(burbujas)]          # после её приветствия — ответ одним сообщением
+        # после её приветствия — ответ одним сообщением; части через точку («Muy bien, gracias. Claro…»)
+        burbujas = [" ".join(b if re.search(r"[.!?…)\U0001F300-\U0001FAFF\u2600-\u27BF]\s*$", b) else b + "."
+                             for b in burbujas)]
 
     sin_dato = [str(q) for q in (out.get("sin_dato") or []) if str(q).strip()] + pago_sin_respuesta + duracion_sin_dato
     if quitadas and cobertura.preguntas(texto):
         sin_dato += [q for q in cobertura.preguntas(texto) if not cobertura.cubierta(q, " ".join(burbujas))]
-    mensajes = list(saludo or []) + extra_codigo + burbujas + suyos + cita_msgs
+    pregunta_al_final = [interes.PREGUNTA_PREFERENCIA] if edad_sin_ruta and interes.PREGUNTA_PREFERENCIA in extra_codigo else []
+    extra_codigo = [x for x in extra_codigo if x not in pregunta_al_final]
+    mensajes = list(dict.fromkeys(list(saludo or []) + extra_codigo + burbujas + suyos + cita_msgs + pregunta_al_final))
     if not mensajes:
-        if not cobertura.preguntas(texto) and rag.es_charla(texto):
+        if not cobertura.preguntas(texto) and (rag.es_charla(texto) or not has_q(texto)):
             return {**rag._result([]), "sin_envio": True, "rag_meta": meta}
         mensajes = [NO_SE]
         sin_dato = sin_dato or rag._preguntas_lead(texto) or [texto or "[сообщение лида]"]
@@ -1147,6 +1345,9 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         if cobertura.temas_de(q) and not cobertura.cubierta(q, " ".join(mensajes)):
             sin_dato.append(q)
     sin_dato = [q for q in rag.unir_preguntas(sin_dato) if not cobertura.es_cortesia(q)]
+    if burbujas:
+        # возраст девушек — факт своей ветки (2026-10-27): ответ есть — алерт не нужен
+        sin_dato = [q for q in sin_dato if not _EDAD_MUJERES_RE.search(q)]
 
     extra = {k: v for k, v in (cita or {}).items() if k != "messages"}
     if estado:

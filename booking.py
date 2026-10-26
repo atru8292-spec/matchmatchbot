@@ -65,6 +65,7 @@ class Result:
     alt_when: datetime | None = None
     assignee: str | None = None    # кто ведёт (Аня/Мила/Рита) — только при BOOKED/RESCHEDULED
     hours_text: str | None = None  # «7am a 2pm» реальное окно (из расписаний), для VAGUE/OUT_OF_HOURS
+    sin_rita: bool = False         # звонок перед ивентом: окна Риты не заданы, взяты окна Ани
 
 
 # ===== расписание троих =====
@@ -83,6 +84,26 @@ def _zone(tz_str: str) -> ZoneInfo:
         return ZoneInfo(tz_str)
     except Exception:
         return CDMX  # битый/пустой tz из БД → не падаем, считаем как CDMX
+
+
+# Звонок перед ивентом (решение владелицы 2026-10-27): 15 минут, ведёт Рита, в календаре пометка «Ивент».
+EVENTO_MIN = 15
+EVENTO_ASSIGNEE = "Рита"
+
+
+async def schedules_evento() -> tuple[dict[str, tuple[str, str, str]], bool]:
+    """Окна для звонка перед ивентом: только Рита ({'Рита': (tz, start, end)}, False). Окна Риты в мини-CRM
+    не заданы — окна Ани и признак True (в алерт)."""
+    try:
+        s = await db.get_settings(SCHEDULE_KEYS)
+    except Exception:
+        logger.exception("booking: окна для ивента не прочитались — окна Ани")
+        s = {}
+    if any(s.get(f"assignee_rita_{k}") for k in ("tz", "start", "end")):
+        return {EVENTO_ASSIGNEE: (s.get("assignee_rita_tz") or _DEFAULT_TZ, s.get("assignee_rita_start") or _DEFAULT_START,
+                                  s.get("assignee_rita_end") or _DEFAULT_END)}, False
+    return {"Аня": (s.get("assignee_anya_tz") or _DEFAULT_TZ, s.get("assignee_anya_start") or _DEFAULT_START,
+                    s.get("assignee_anya_end") or _DEFAULT_END)}, True
 
 
 async def _load_schedules() -> dict[str, tuple[str, str, str]]:
@@ -129,12 +150,12 @@ def _fmt_hour12(h: int, m: int) -> str:
     return f"{h12}:{m:02d}{ampm}" if m else f"{h12}{ampm}"
 
 
-async def hours_text_now() -> str:
+async def hours_text_now(tipo: str = "agencia") -> str:
     """Ventana global (unión) de las 3 agendas, para el token [horario_llamada]
     (sender.py) — mostrarla PROACTIVAMENTE la primera vez que se pregunta día/hora,
     en vez de solo como corrección tras una hora fuera de rango (pedido directo de
     la dueña, 2026-09-21: evitar la vuelta de "esa hora no aplica")."""
-    schedules = await _load_schedules()
+    schedules = (await schedules_evento())[0] if tipo == "evento" else await _load_schedules()
     return _hours_text(schedules, datetime.now(CDMX))
 
 
@@ -216,14 +237,14 @@ def message_for(res: Result) -> str:
 
 # ===== оркестратор (I/O) =====
 
-async def _pick_assignee(dt: datetime, schedules: dict[str, tuple[str, str, str]]
-                         ) -> tuple[str, str] | None:
+async def _pick_assignee(dt: datetime, schedules: dict[str, tuple[str, str, str]],
+                         duration: timedelta = DURATION) -> tuple[str, str] | None:
     """Primer responsable (orden Аня→Мила→Рита) que CUBRE ese horario (según su propia
     agenda) y AÚN está libre en el calendario para ese slot exacto. None si nadie aplica."""
     covering = set(_covering_names(dt, schedules))
     if not covering:
         return None
-    taken = await gcal.slot_taken_names(dt, dt + DURATION)
+    taken = await gcal.slot_taken_names(dt, dt + duration)
     for name, color_id in gcal.ASSIGNEES:
         if name in covering and name not in taken:
             return name, color_id
@@ -231,29 +252,37 @@ async def _pick_assignee(dt: datetime, schedules: dict[str, tuple[str, str, str]
 
 
 async def _find_next_free(after: datetime, now: datetime,
-                          schedules: dict[str, tuple[str, str, str]]) -> datetime | None:
+                          schedules: dict[str, tuple[str, str, str]],
+                          duration: timedelta = DURATION) -> datetime | None:
     """Ближайший слот (hasta 10h adelante) con alguien que lo cubra y esté libre — o None."""
-    cur = after + DURATION
+    cur = after + duration
     for _ in range(20):
-        if cur > now and await _pick_assignee(cur, schedules) is not None:
+        if cur > now and await _pick_assignee(cur, schedules, duration) is not None:
             return cur
-        cur += DURATION
+        cur += duration
     return None
 
 
-async def resolve_and_book(lead: dict, proposed_iso, now: datetime) -> Result:
-    """Полный цикл автозаписи. Никогда не бросает — сбой → Outcome.ERROR (фолбэк)."""
+async def resolve_and_book(lead: dict, proposed_iso, now: datetime, tipo: str = "agencia") -> Result:
+    """Полный цикл автозаписи. Никогда не бросает — сбой → Outcome.ERROR (фолбэк).
+    tipo="evento" — звонок перед ивентом: 15 минут, окна Риты (не заданы — Ани), в названии «Ивент» и имя."""
+    evento = tipo == "evento"
+    sin_rita = False
+    if evento:
+        schedules, sin_rita = await schedules_evento()
     dt = parse_proposed(proposed_iso)
     if dt is None:
-        schedules = await _load_schedules()
-        return Result(Outcome.VAGUE, hours_text=_hours_text(schedules, now))
+        schedules = schedules if evento else await _load_schedules()
+        return Result(Outcome.VAGUE, hours_text=_hours_text(schedules, now), sin_rita=sin_rita)
     bad = validate(dt, now)
     if bad:
         return Result(bad)
 
-    schedules = await _load_schedules()
+    if not evento:
+        schedules = await _load_schedules()
+    duration = timedelta(minutes=EVENTO_MIN) if evento else DURATION
     if not _covering_names(dt, schedules):
-        return Result(Outcome.OUT_OF_HOURS, hours_text=_hours_text(schedules, now))
+        return Result(Outcome.OUT_OF_HOURS, hours_text=_hours_text(schedules, now), sin_rita=sin_rita)
 
     if not gcal.is_configured():
         logger.warning("booking: google не настроен → ERROR (фолбэк)")
@@ -273,28 +302,34 @@ async def resolve_and_book(lead: dict, proposed_iso, now: datetime) -> Result:
                 if existing_id and existing_at and abs((existing_at - dt).total_seconds()) < 60:
                     return Result(Outcome.SAME, when=dt, link=lead.get("calendar_link"))
 
-                assignee = await _pick_assignee(dt, schedules)
+                assignee = await _pick_assignee(dt, schedules, duration)
                 if assignee is None:
-                    alt = await _find_next_free(dt, now, schedules)
+                    alt = await _find_next_free(dt, now, schedules, duration)
                     return Result(Outcome.BUSY, alt_when=alt,
-                                 hours_text=_hours_text(schedules, now))
+                                 hours_text=_hours_text(schedules, now), sin_rita=sin_rita)
                 assignee_name, color_id = assignee
 
                 nombre = lead.get("name") or lead.get("whatsapp_name") or "Cliente"
-                summary = f"Videollamada MatchMatch — {nombre} [{assignee_name}]"
+                if evento:
+                    summary = f"Ивент — Videollamada MatchMatch — {nombre} [{assignee_name}]"
+                    descripcion = "Ивент: videollamada de 15 min antes del evento."
+                else:
+                    summary = f"Videollamada MatchMatch — {nombre} [{assignee_name}]"
+                    descripcion = "Videollamada de 30 min con MatchMatch."
+                minutos = int(duration.total_seconds() // 60)
                 if existing_id:  # передумал → переносим существующее (без дубля)
-                    ev = await gcal.patch_event(existing_id, dt, summary=summary, color_id=color_id)
+                    ev = await gcal.patch_event(existing_id, dt, summary=summary, color_id=color_id,
+                                                minutes=minutos)
                     outcome = Outcome.RESCHEDULED
                 else:
-                    ev = await gcal.create_event(
-                        summary, dt, description="Videollamada de 30 min con MatchMatch.",
-                        color_id=color_id)
+                    ev = await gcal.create_event(summary, dt, description=descripcion, color_id=color_id,
+                                                 minutes=minutos)
                     outcome = Outcome.BOOKED
 
                 link = ev.get("html_link") or ""  # ссылка на событие в календаре (для Ани)
                 await db.set_videocall_booking(lead["phone"], dt, ev["event_id"], link,
                                                assignee=assignee_name, conn=conn)
-                return Result(outcome, when=dt, link=link, assignee=assignee_name)
+                return Result(outcome, when=dt, link=link, assignee=assignee_name, sin_rita=sin_rita)
     except Exception:
         logger.exception("resolve_and_book упал → ERROR (фолбэк на Аню)")
         return Result(Outcome.ERROR)

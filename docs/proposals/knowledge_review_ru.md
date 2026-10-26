@@ -1,6 +1,6 @@
 # База знаний режима rag: ревью
 
-Источник: `knowledge/seed.json`, версия 2026-10-22b. Записей: 118, ждут Аню: 9.
+Источник: `knowledge/seed.json`, версия 2026-10-22b. Записей: 120, ждут Аню: 9.
 Документ собран скриптом `scripts/knowledge_review.py`, руками не править.
 
 - Записи с `confirmado=false` в ответы не подаются, пока Аня не подтвердит.
@@ -195,9 +195,22 @@
 **Перевод:** Звонок перед ивентом длится около 15 минут.
 
 - **Когда:** ¿cuánto dura la videollamada?, ¿cuánto tiempo necesitas para la llamada?, ¿es larga la llamada?, ¿cuánto tiempo es la llamada antes del evento?
-- **Как отвечать (для модели):** Directo: unos 15 minutos. La hora de esa llamada la pone Anna, no la propongas.
+- **Как отвечать (для модели):** Directo: unos 15 minutos. La hora de esa llamada la propone el sistema (acepta_llamada), tú no la inventes.
 - **Флаги:** действие: ответить
 - **Источник:** подтверждено владелицей 2026-10-26 (Аня: «unos 15 min nada más»)
+
+### `event_women_ages` · Edad de las mujeres del evento · ✅ подтверждено
+
+**Текст (es):**
+
+> Las mujeres que vienen al evento tienen entre 29 y 50 años.
+
+**Перевод:** Девушкам на ивенте от 29 до 50 лет.
+
+- **Когда:** ¿qué edad tienen las mujeres del evento?, ¿de qué edades son las chicas?, ¿hay mujeres de mi edad?, ¿son jóvenes?, ¿cuántos años tienen las invitadas?
+- **Как отвечать (для модели):** Solo si pregunta por la edad de las mujeres del evento. Con tus palabras, corto: entre 29 y 50 años. Sin prometer que le va a gustar alguien.
+- **Флаги:** действие: ответить
+- **Источник:** подтверждено владелицей 2026-10-27
 
 ### `event_location` · Lugar · ✅ подтверждено
 
@@ -229,9 +242,9 @@
 
 **Текст (es):**
 
-> Es temática de Halloween: puedes venir disfrazado y, si no tienes disfraz, los organizadores te dan una máscara.
+> Esta vez es temática de mascarada 🎭
 
-**Перевод:** Тема Хеллоуин: можно прийти в костюме, а если костюма нет, организаторы дадут маску.
+**Перевод:** Тема маскарад 🎭
 
 - **Когда:** ¿hay que ir disfrazado?, ¿cómo me visto?, vestimenta, dress code, ¿es de Halloween?, disfraz, máscara
 - **Как отвечать (для модели):** Solo si pregunta por el disfraz, la temática o cómo vestirse; no lo repitas si ya se dijo, salvo que pregunte otra vez. Si pregunta cómo vestirse fuera del disfraz, no inventes un código de vestimenta: falta_dato.
@@ -489,6 +502,19 @@
 
 
 ## Услуга
+
+### `agency_women_ages` · Edad de las mujeres en la búsqueda personalizada · ✅ подтверждено
+
+**Текст (es):**
+
+> La búsqueda es individual: buscamos mujeres de la edad que tú buscas. En la base hay alrededor de 6,000 mujeres y, si hace falta, buscamos también fuera de la base.
+
+**Перевод:** Подбор индивидуальный, под возраст, который ищет мужчина; в базе около 6000 девушек; при необходимости ищем и за пределами базы.
+
+- **Когда:** ¿qué edad tienen las mujeres?, ¿de qué edades son?, ¿tienen mujeres de mi edad?, busco una mujer de 30 a 40, ¿son jóvenes las chicas?, ¿cuántos años tienen?
+- **Как отвечать (для модели):** Solo si pregunta por la edad de las mujeres en la agencia. Con tus palabras, corto: la selección es a su medida, según la edad que busca; en la base hay unas 6,000 y, si hace falta, se busca fuera. Sin prometer resultado.
+- **Флаги:** действие: ответить
+- **Источник:** подтверждено владелицей 2026-10-27 (около 6000 — как в agency_about)
 
 ### `service_what` · Qué es el servicio personalizado · ✅ подтверждено
 
@@ -793,10 +819,10 @@
 >
 > La idea no es que conozcas a muchas mujeres, sino que conozcas a las correctas. ❤️
 
-**Перевод:** Привет! 🤍 / Я Анна, основательница… могу лично подобрать женщин… или ближайший ивент в Мехико (+ «в этот раз Хеллоуин 🎃», если ивент включён) / Главное — правильные женщины ❤️
+**Перевод:** Привет! 🤍 / Я Анна, основательница… могу лично подобрать женщин… или ближайший ивент в Мехико (+ «в этот раз маскарад 🎭», если ивент включён) / Главное — правильные женщины ❤️
 
 - **Когда:** hola, buenas, buenos días, hola qué tal, información, quiero información, info, ¿qué ofrecen?
-- **Как отвечать (для модели):** Lo envía el sistema DOSLOVNO, sin modelo, al primer mensaje del lead sin pregunta (saludo «hola», «buenas»…). Si el evento está activo y su fecha no pasó, el sistema añade al final del párrafo del evento «Esta vez es temática de Halloween 🎃». Nombre y «¿estás soltero?» van en la siguiente respuesta.
+- **Как отвечать (для модели):** Lo envía el sistema DOSLOVNO, sin modelo, al primer mensaje del lead sin pregunta (saludo «hola», «buenas»…). Si el evento está activo y su fecha no pasó, el sistema añade al final del párrafo del evento «Esta vez es temática de mascarada 🎭». Nombre y «¿estás soltero?» van en la siguiente respuesta.
 - **Флаги:** действие: ответить; можно почти дословно; дословно без модели при условии `{"primer_mensaje_del_lead": true, "pregunta_concreta": false, "presentacion_hecha": false, "interes": ["sin_definir"], "auto_saludo": false}`
 - **Источник:** сценарий №1 дословно (бэкап scenarios_all_before_rag_20261022T040921Z, одобрен владелицей); 2026-10-22: приветствие на голое «hola»
 
@@ -806,7 +832,7 @@
 
 > ¡Hola! Soy Anna, fundadora de Match Match Agency 🤍
 >
-> El [event_weekday] [event_date] tenemos Slavic-Latino Connect Night en [event_address]: una noche para conocer en persona a mujeres eslavas solteras que viven en CDMX y buscan una relación seria. Esta vez es temática de Halloween 🎃
+> El [event_weekday] [event_date] tenemos Slavic-Latino Connect Night en [event_address]: una noche para conocer en persona a mujeres eslavas solteras que viven en CDMX y buscan una relación seria. Esta vez es temática de mascarada 🎭
 >
 > Y si prefieres algo más personal, también puedo presentarte mujeres que seleccione especialmente para ti.
 >

@@ -115,16 +115,17 @@ def _slot_taken_names_sync(start: datetime, end: datetime) -> set[str]:
 
 
 async def create_event(summary: str, start: datetime, description: str = "",
-                       color_id: str | None = None) -> dict:
+                       color_id: str | None = None, minutes: int = DURATION_MIN) -> dict:
     """Создать событие (БЕЗ Meet — сервис-аккаунт не может генерить конференцию; ссылку
-    шлёт Аня вручную). color_id — цвет события (см. ASSIGNEES). Вернуть {event_id, html_link}."""
-    return await asyncio.to_thread(_create_event_sync, summary, start, description, color_id)
+    шлёт Аня вручную). color_id — цвет события (см. ASSIGNEES); minutes — длительность (звонок
+    перед ивентом — 15). Вернуть {event_id, html_link}."""
+    return await asyncio.to_thread(_create_event_sync, summary, start, description, color_id, minutes)
 
 
 def _create_event_sync(summary: str, start: datetime, description: str,
-                       color_id: str | None) -> dict:
+                       color_id: str | None, minutes: int = DURATION_MIN) -> dict:
     _ensure_clients()
-    end = start + timedelta(minutes=DURATION_MIN)
+    end = start + timedelta(minutes=minutes)
     body = {
         "summary": summary,
         "description": description,
@@ -138,16 +139,16 @@ def _create_event_sync(summary: str, start: datetime, description: str,
 
 
 async def patch_event(event_id: str, start: datetime, summary: str | None = None,
-                      color_id: str | None = None) -> dict:
+                      color_id: str | None = None, minutes: int = DURATION_MIN) -> dict:
     """Перенести существующее событие на новое время (кейс «передумал»). Опционально
     обновить title/color (реассайн ответственного при переносе на другой слот). Вернуть ссылки."""
-    return await asyncio.to_thread(_patch_event_sync, event_id, start, summary, color_id)
+    return await asyncio.to_thread(_patch_event_sync, event_id, start, summary, color_id, minutes)
 
 
 def _patch_event_sync(event_id: str, start: datetime, summary: str | None,
-                      color_id: str | None) -> dict:
+                      color_id: str | None, minutes: int = DURATION_MIN) -> dict:
     _ensure_clients()
-    end = start + timedelta(minutes=DURATION_MIN)
+    end = start + timedelta(minutes=minutes)
     body = {"start": {"dateTime": start.isoformat(), "timeZone": MEET_TZ},
             "end": {"dateTime": end.isoformat(), "timeZone": MEET_TZ}}
     if summary:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+import agenda
 import agente
 import ai_conversation as rag
 import interes
@@ -76,13 +77,15 @@ async def test_model_bubble_equal_to_her_text_not_duplicated(monkeypatch):
 # ───────────────────────── 2. возраст девушек — никогда ─────────────────────────
 
 @pytest.mark.asyncio
-async def test_women_age_never_numbers(monkeypatch):
+async def test_women_age_never_lead_age_limits(monkeypatch):
+    """Рамки 28–76 — только для лида: в ответе о возрасте девушек они вырезаются (возраст девушек теперь факт
+    своей ветки, 2026-10-27)."""
     q = "¿qué edad tienen las chicas?"
     d, g = dialogo(monkeypatch, guion={"edad": [("buscar", "edad"), r(["Las mujeres tienen entre 28 y 76 años."])]})
     en_agencia(d, invitado=True)
     res = await d.say(q)
     t = " ".join(all_text(res))
-    assert "28" not in t and "76" not in t and agente.EN_LLAMADA in all_text(res) and res.get("sin_respuesta")
+    assert "28" not in t and "76" not in t
 
 
 def test_number_from_fact_of_other_topic_rejected():
@@ -182,11 +185,13 @@ async def test_reschedule_next_free_slot_from_nine(monkeypatch, texto):
 
 
 @pytest.mark.asyncio
-async def test_reschedule_event_call_goes_to_anna(monkeypatch):
+async def test_reschedule_event_call_next_slot(monkeypatch):
+    """Перенос звонка перед ивентом — следующий слот в окнах Риты (решение 2026-10-27, было: тишина)."""
     d, g = dialogo(monkeypatch, EVENTO)
     ya_saludo(d)
+    d._add("anna", "estas disponible para una breve video llamada jueves a las 1pm?", {"manual": True, "source": "echo"})
     res = await d.say("tenemos que reprogramar la llamada por favor")
-    assert res["action"] == "silent"
+    assert res["action"] == "respond" and res.get("agenda") and "breve video llamada" in all_text(res)[-1]
 
 
 # ───────────────────────── 7. деловое предложение ─────────────────────────
@@ -226,13 +231,16 @@ async def test_event_after_anketa_asks_photo_no_link(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_event_link_after_photo(monkeypatch):
+async def test_event_after_photo_call_not_link(monkeypatch):
+    """После фото — её приглашение на звонок и время, ссылка только по просьбе или после отказа (2026-10-27)."""
     link = "https://www.rusaencdmx.com/18-11-26-slavic-latino-night-halloween"
-    d, g = dialogo(monkeypatch, {**EVENTO, "age": 41}, guion={"": [r([f"¡Gracias por las fotos! Aquí apartas tu lugar: {link}"])]})
+    d, g = dialogo(monkeypatch, {**EVENTO, "age": 41, "profession": "ingeniero"},
+                   guion={"": [r([f"¡Gracias por las fotos! Aquí apartas tu lugar: {link}"])]})
     ya_saludo(d)
     d._add("anna", servicio.FOTOS)
     res = await d.say("", photo=True)
-    assert any(link in x for x in all_text(res))
+    t = all_text(res)
+    assert not any(link in x for x in t) and agenda.INVITA_EVENTO in t
 
 
 # ───────────────────────── регрессия перепрогона 2026-10-26 ─────────────────────────

@@ -914,7 +914,7 @@ _QUESTION_WORD_RE = re.compile(
     r"qui[eé]n|por\s*qu[eé]|se\s+puede|aceptan|incluye|precio|costo|requisitos)\b|"
     r"(?:^|\n|[,.]\s*)(?:qu[eé]|hay|puedo|tienen|tienes|es)\s",
     re.IGNORECASE)
-_EVENT_INTEREST_RE = re.compile(r"evento|boleto|halloween|slavic|novia\s+rusa", re.IGNORECASE)
+_EVENT_INTEREST_RE = re.compile(r"evento|boleto|halloween|mascarada|slavic|novia\s+rusa", re.IGNORECASE)
 _AGENCY_INTEREST_RE = re.compile(r"rus[ao]s?|eslav[ao]s?|ucranian|bielorrus|matchmak|agencia|"
                                  r"servicio|conocer\s+mujeres|busco\s+(?:pareja|esposa|novia)",
                                  re.IGNORECASE)
@@ -3467,7 +3467,9 @@ _BARE_GREETING_RE = re.compile(
 # Приветствие на первое «hola» — сценарий №1 дословно (greeting_hola). Пока ивент включён и
 # его дата не прошла (по Мехико), в конец абзаца про ивент добавляется одна фраза (решение
 # владелицы 2026-10-22). Сценарий №1 в БД не меняется.
-HALLOWEEN_PHRASE = "Esta vez es temática de Halloween 🎃"
+# Тема ивента 18 ноября — маскарад (решение владелицы 2026-10-27, было Halloween). Берётся из настроек
+# (event_theme_phrase), эта фраза — запасная, если настройка пуста. Имя константы прежнее.
+HALLOWEEN_PHRASE = "Esta vez es temática de mascarada 🎭"
 _EVENT_PARAGRAPH_END = "una relación seria."
 
 
@@ -3488,7 +3490,8 @@ def greeting_hola_bubbles(rec: dict | None, settings: dict) -> list[str]:
     out, added = [], False
     for b in bubbles:
         if not added and "evento" in b and b.endswith(_EVENT_PARAGRAPH_END):
-            b, added = f"{b} {HALLOWEEN_PHRASE}", True
+            tema = (settings.get("event_theme_phrase") or "").strip() or HALLOWEEN_PHRASE
+            b, added = f"{b} {tema}", True
         out.append(b)
     return out
 
@@ -4095,7 +4098,7 @@ def sin_respuesta_real(user_text: str, bubbles: list[str], preguntas: list[dict]
 
 
 def sin_tema_repetido(result: dict, mem: dict) -> dict:
-    """Тему ивента («Esta vez es temática de Halloween 🎃») говорим один раз за диалог: уже
+    """Тему ивента («Esta vez es temática de mascarada 🎭») говорим один раз за диалог: уже
     сказали — из нового ответа фразу убираем (решение Арины 2026-10-23: спросит — ответим)."""
     if not mem["ya_hecho"].get("halloween_mencionado"):
         return result

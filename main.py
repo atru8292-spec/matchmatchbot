@@ -848,10 +848,16 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
         except Exception:
             logger.exception("не смог поставить manual (готов к созвону) [%s]", phone)
         cuando = None
-        if lead.get("videocall_event_id") and isinstance(lead.get("videocall_at"), datetime):
+        info = result.get("agenda") or {}
+        if info.get("paso") in agenda.RESERVA and info.get("when"):
+            cuando = booking.fmt_es(datetime.fromisoformat(info["when"]))     # записан в этом же ходе
+        elif lead.get("videocall_event_id") and isinstance(lead.get("videocall_at"), datetime):
             cuando = booking.fmt_es(lead["videocall_at"])     # записан ботом (agenda, 2026-10-26)
+        asignado = info.get("assignee") or (lead.get("extra_data") or {}).get("videocall_assignee") \
+            if isinstance(lead.get("extra_data") or {}, dict) else info.get("assignee")
         await escalation.notify_call_ready(lead, combined, nombre=datos.get("nombre"),
-                                           email=datos.get("email"), cuando=cuando)
+                                           email=datos.get("email"), cuando=cuando,
+                                           evento=bool(result.get("llamada_evento")), asignado=asignado)
         if result.get("funnel_stage"):
             try:
                 await db.set_funnel_stage(phone, result["funnel_stage"], meta={"scenario_id": None})

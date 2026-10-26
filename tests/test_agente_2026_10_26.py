@@ -18,7 +18,7 @@ from tests.test_agencia_modelo_2026_10_26 import VENTANAS
 from tests.test_rag_e2e import SETTINGS, Dialog, all_text
 
 AGENTE = {**SETTINGS, **VENTANAS, "agency_mode": "model",
-          "event_theme_phrase": "Esta vez es temática de Halloween 🎃", "course_link": "https://rusaencdmx.com/curso"}
+          "event_theme_phrase": "Esta vez es temática de mascarada 🎭", "course_link": "https://rusaencdmx.com/curso"}
 SEED = knowledge.load_seed()
 BY = {r["id"]: r for r in SEED}
 SALUDO = rag.greeting_hola_bubbles(BY["greeting_hola"], AGENTE)
@@ -197,7 +197,7 @@ async def test_three_questions_all_answered_or_alerted(monkeypatch):
 async def test_first_hola_greeting_verbatim_no_model(monkeypatch):
     d, g = dialogo(monkeypatch)
     res = await d.say("Hola")
-    assert all_text(res) == SALUDO and "Halloween" in SALUDO[1] and g.contextos == []
+    assert all_text(res) == SALUDO and "mascarada" in SALUDO[1] and g.contextos == []
 
 
 @pytest.mark.parametrize("primero", [("", True), ("hola, esta soy yo", True)])
@@ -617,8 +617,8 @@ async def test_photo_no_compliment_thanks_then_invitation(monkeypatch):
 def test_prompt_has_owner_decisions():
     txt = open("anna_prompt_agencia_modelo.md", encoding="utf-8").read()
     assert "Sin «guapo», sin coqueteo" in txt and "por chat" in txt and "«¡Qué buena foto!»" in txt
-    assert "Eso te lo platico en la llamada 😊" in txt and "Idioma y edad de las mujeres" in txt
-    assert "Antes del evento no propongas una llamada" in txt
+    assert "Eso te lo platico en la llamada 😊" in txt and "Edad de las mujeres" in txt
+    assert "Llamada antes del evento" in txt and "Nunca nombres a otras personas del equipo" in txt
 
 
 @pytest.mark.asyncio
@@ -669,6 +669,7 @@ def test_owner_facts_script(monkeypatch):
     import sys
     from scripts import add_facts_2026_10_26 as sc, import_knowledge
     assert set(sc.FACT_IDS) == {"event_frequency", "event_women_location", "event_call_duration", "agency_women_origin",
+                                "event_women_ages", "agency_women_ages",
                                 "agency_women_location", "agency_clients_main", "service_women_location",
                                 "agency_clients_countries"}
     assert sc.main(["--commit"]) == 2

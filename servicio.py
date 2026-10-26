@@ -111,7 +111,7 @@ _PRICE_Q_RE = re.compile(
 _SERVICE_WORD_RE = re.compile(
     r"\bservicio|\bagencia|matchmak|\bpaquete|membres[ií]a|\bcontrato|personalizad|"
     r"\bb[uú]squeda|acompañamiento", re.IGNORECASE)
-_EVENT_WORD_RE = re.compile(r"\bevento|\bboleto|\bentrada|\bfiesta|\bnoche\b|halloween|\bcena\b",
+_EVENT_WORD_RE = re.compile(r"\bevento|\bboleto|\bentrada|\bfiesta|\bnoche\b|halloween|mascarada|\bcena\b",
                             re.IGNORECASE)
 _COMO_FUNCIONA_RE = re.compile(r"c[oó]mo\s+funciona|c[oó]mo\s+es\s+el\s+(?:proceso|servicio)|"
                                r"en\s+qu[eé]\s+consiste|c[oó]mo\s+trabajan|de\s+qu[eé]\s+se\s+trata|"
@@ -352,7 +352,7 @@ def nombre_y_email(text: str) -> tuple[str | None, str | None]:
 CODIGO_RE = re.compile(r"#?\bn[o0][vb]i[ae]?a?[\s\-_.]*r[uúo][sz]+i?a\b", re.IGNORECASE)
 # Ивент — только слова про событие (не «eslava/Slavic» сами по себе).
 EVENTO_RE = re.compile(
-    r"\bevento|\bevent\b|\bevents\b|\bparty\b|\bfiesta|\btickets?\b|\bboletos?\b|halloween|"
+    r"\bevento|\bevent\b|\bevents\b|\bparty\b|\bfiesta|\btickets?\b|\bboletos?\b|halloween|mascarada|"
     r"18\s+de\s+noviembre|november\s+18|slavic[\s\-]*latino|connect\s+night", re.IGNORECASE)
 # Услуга: серьёзные отношения, жена, девушка, агентство (по-испански и по-английски).
 SERVICIO_RE = re.compile(

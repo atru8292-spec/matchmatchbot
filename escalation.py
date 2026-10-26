@@ -425,13 +425,18 @@ async def notify_agenda_alerta(lead: dict, motivo: str, oferta: str | None = Non
 
 
 async def notify_call_ready(lead: dict, last_msg: str, nombre: str | None = None,
-                            email: str | None = None, cuando: str | None = None) -> None:
+                            email: str | None = None, cuando: str | None = None, evento: bool = False,
+                            asignado: str | None = None) -> None:
     """Лид дал имя и почту для звонка. Ане и Арине. cuando — бот уже записал его на звонок
     (agenda, 2026-10-26): «📞 Лид записан на …», Аня шлёт ссылку. Без записи — как раньше
     (2026-10-24): время и приглашение делает Аня."""
     phone = (lead or {}).get("phone", "")
     digits = "+" + phone[3:] if phone.startswith("wa_") else phone
-    if cuando:
+    if cuando and evento:
+        # звонок перед ивентом (2026-10-27): 15 минут, ведёт Рита, в календаре пометка «Ивент»
+        head = f"📞 Ивент: лид записан на звонок {cuando} (15 мин, ведёт {asignado or 'Рита'}). Отправь ему ссылку на звонок\n"
+        tail = f"👉 Открыть чат: {_wa_link(phone)}"
+    elif cuando:
         head = f"📞 Лид записан на {cuando}. Отправь ему ссылку на звонок\n"
         tail = f"👉 Открыть чат: {_wa_link(phone)}"
     else:

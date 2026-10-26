@@ -270,7 +270,7 @@ _NURTURE_SCENARIOS = {10, 17}
 # считается). Позже триггеры №2 («quiero ir al evento», «cuándo es el evento») совпадают и
 # посреди разговора — тогда отвечает модель, иначе бот заново здоровался бы и спрашивал имя.
 _EVENT_GREETING_SCENARIO = 2
-# Тема ивента («Esta vez es temática de Halloween 🎃») — токен [event_theme_phrase] в тексте №2,
+# Тема ивента («Esta vez es temática de mascarada 🎭») — токен [event_theme_phrase] в тексте №2,
 # значение в app_settings.event_theme_phrase; после ивента Арина очищает его в мини-CRM.
 # Вопрос или просьба сверх интереса к ивенту («…, ¿cuánto cuesta?», «pásame el link») —
 # дословный №2 не шлём, отвечает модель.

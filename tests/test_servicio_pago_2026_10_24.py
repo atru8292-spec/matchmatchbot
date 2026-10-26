@@ -27,7 +27,7 @@ import pago_recibo
 import servicio
 from tests.test_rag_e2e import LINK, SETTINGS, Dialog, all_text, model
 
-THEME = "Esta vez es temática de Halloween 🎃"
+THEME = "Esta vez es temática de mascarada 🎭"
 EV = {**SETTINGS, "event_theme_phrase": THEME}
 SERVICE_SUMS = ["10,000", "10000", "3,000", "14,000", "45,000", "5 mil", "USD", "dólares"]
 

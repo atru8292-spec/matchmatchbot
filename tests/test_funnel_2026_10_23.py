@@ -4,7 +4,7 @@
 Анкета одним сообщением, разбор ответа кодом, недостающее одним сообщением один раз, отказ и
 «casado» — молча Ане, «solo curiosidad» — тепло и один возврат, вопрос посреди анкеты, фото
 первым сообщением, «ya te dije», оплата «tarjeta o transferencia», места по настройке, воронка
-ивента без звонка, 🎃 вне лимита эмодзи. Ожидание ответа (скользящее окно, потолок, фото дольше),
+ивента без звонка, 🎭 вне лимита эмодзи. Ожидание ответа (скользящее окно, потолок, фото дольше),
 одна обработка на лида и прерывание устаревшего ответа новым сообщением.
 """
 from __future__ import annotations
@@ -22,7 +22,7 @@ import sender
 from debounce import Debouncer
 from tests.test_rag_e2e import SETTINGS, Dialog, all_text, model
 
-THEME = "Esta vez es temática de Halloween 🎃"
+THEME = "Esta vez es temática de mascarada 🎭"
 EV = {**SETTINGS, "event_theme_phrase": THEME}
 GRACIAS = ("¡Muchas gracias!", "¡Gracias, {n}!", "¡Qué bien, gracias!")
 
@@ -35,7 +35,7 @@ async def first_contact(d):
     r = await d.say("Hola, me interesa el evento")
     t = all_text(r)
     assert d.model_calls == [] and t[-1] == cq.COMPOUND_EVENT
-    assert "[event_theme_phrase]" in t[1], "тема ивента из настроек (🎃 подставит отправка)"
+    assert "[event_theme_phrase]" in t[1], "тема ивента из настроек (🎭 подставит отправка)"
     return r
 
 
@@ -183,7 +183,7 @@ async def test_seats_by_setting(monkeypatch, seats, silent):
         assert all_text(r) == [rag.SEATS_YES]
 
 
-# ───────────────────────── без звонка, 🎃 вне лимита ─────────────────────────
+# ───────────────────────── без звонка, 🎭 вне лимита ─────────────────────────
 
 @pytest.mark.asyncio
 async def test_event_route_no_videocall(monkeypatch):
@@ -200,7 +200,7 @@ async def test_theme_emoji_not_counted(monkeypatch):
     d.models["¿de qué se trata?"] = model([f"Es una noche para conocer en persona a mujeres eslavas solteras. {THEME}",
                                           "Te espero 🤍", "Será increíble 😊"])
     r = await d.say("¿de qué se trata?")
-    assert any("🎃" in x for x in all_text(r))
+    assert any("🎭" in x for x in all_text(r))
 
 
 # ───────────────────────── ожидание, гонка, фото пачкой ─────────────────────────

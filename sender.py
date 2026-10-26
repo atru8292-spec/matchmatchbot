@@ -140,7 +140,7 @@ _EVENT_VAR_KEYS = ("event_address", "event_date", "event_time",
                    "event_price_next",
                    # предпродажа до даты, день недели ивента, зачёркнутая цена (2026-10-22)
                    "event_presale_until", "event_weekday", "event_promo",
-                   # тема ивента («Esta vez es temática de Halloween 🎃»); пусто → без фразы
+                   # тема ивента («Esta vez es temática de mascarada 🎭»); пусто → без фразы
                    "event_theme_phrase")
 
 # Испанские месяцы для человекочитаемой даты в сообщениях лиду.
@@ -415,6 +415,16 @@ _METKA_RE = re.compile(r"\[[^\]\n]{1,40}\]")
 SAFE_TEXT = "Déjame confirmarte los detalles y te escribo en un ratito 🤍"
 
 
+# Менеджеры (Рита, Мила) лиду не называются никогда: всё от лица Ани (решение владелицы 2026-10-27).
+_EQUIPO_RE = re.compile(r"\b(?:Rita|Mila|Рита|Мила)\b")
+
+
+def sin_equipo(text: str) -> str:
+    """Текст без предложений, где назван менеджер; пусто — нечего отправлять."""
+    partes = re.split(r"(?<=[.!?¡¿])\s+|\n+", text or "")
+    return " ".join(p for p in partes if p.strip() and not _EQUIPO_RE.search(p)).strip()
+
+
 def sin_metkas(text: str) -> str:
     """Текст без предложений, где осталась метка; пусто — нечего отправлять."""
     partes = re.split(r"(?<=[.!?¡¿])\s+|\n+", text or "")
@@ -471,6 +481,16 @@ async def send(phone: str, messages: list, allow_repeat_links: bool = False) -> 
     bubbles = await render_bubbles(messages, phone, allow_repeat_links)
     clean, con_metka = [], []
     for text in bubbles:
+        if _EQUIPO_RE.search(text):
+            # имя менеджера: предложение не уходит, разработчику алерт — найти источник
+            logger.error("sender: имя менеджера в ответе %s: %r", phone, text[:200])
+            try:
+                await escalation.notify_error("sender.equipo", f"имя менеджера в ответе: {text[:300]!r}", phone)
+            except Exception:
+                logger.exception("sender: алерт об имени менеджера не ушёл [%s]", phone)
+            text = sin_equipo(text)
+            if not text:
+                continue
         if _METKA_RE.search(text):
             # незаполненная метка: пузырь не уходит как есть — без предложений с меткой, Ане алерт
             con_metka.append(text)

@@ -33,7 +33,7 @@ BY_ID = {r["id"]: r for r in SEED}
 # Приветствие на «hola» — сценарий №1 дословно; при включённом и не прошедшем ивенте код
 # добавляет фразу про Хеллоуин в конец абзаца про ивент (решение владелицы 2026-10-22).
 S1 = BY_ID["greeting_hola"]["contenido_es"].split("\n\n")
-S1_HALLOWEEN = [S1[0], S1[1] + " Esta vez es temática de Halloween 🎃", *S1[2:]]
+S1_HALLOWEEN = [S1[0], S1[1] + " Esta vez es temática de mascarada 🎭", *S1[2:]]
 
 
 def msg(sender, text, minutes_ago, manual=False, source=None):
@@ -1387,14 +1387,14 @@ class TestReReview:
     SRC = rag.fact_sources(RECS, memory.evento_actual(SETTINGS), SETTINGS)
 
     @pytest.mark.parametrize("claim", [
-        "Si no tienes disfraz, te dan una máscara",
+        "Es temática de mascarada",
         "Se compra en línea en la página del evento",
     ])
     def test_natural_paraphrases_supported(self, claim):
         assert rag.claim_supported(claim, self.SRC), claim
 
     @pytest.mark.parametrize("claim,quote", [
-        ("Puedes ir disfrazado a la fiesta de Halloween", "puedes venir disfrazado"),
+        ("Esta vez la fiesta es de mascarada", "temática de mascarada"),
         ("Aceptamos hombres solteros", "Solo trabajamos con hombres solteros."),
     ])
     def test_paraphrases_with_model_quote_supported(self, claim, quote):
@@ -2687,7 +2687,7 @@ class TestHolaScenario1:
         # посимвольно с бэкапом сценария №1; добавленная фраза — отдельно
         assert r["messages"][0] == backup[0] and r["messages"][2:] == backup[2:]
         assert r["messages"][1] == backup[1] + " " + rag.HALLOWEEN_PHRASE
-        assert rag.HALLOWEEN_PHRASE == "Esta vez es temática de Halloween 🎃"
+        assert rag.HALLOWEEN_PHRASE == "Esta vez es temática de mascarada 🎭"
         assert "😉" in r["messages"][1]
 
     async def test_question_goes_to_model(self, monkeypatch):
