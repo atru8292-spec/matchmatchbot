@@ -596,7 +596,7 @@
     "mode": "bot_then_anna",
     "blocks_lead": false,
     "messages": [
-      "Déjame revisar tu caso guapo, te respondo pronto 🤍"
+      "Déjame revisar tu caso, te respondo pronto 🤍"
     ],
     "note": "Бот отвечает чтобы лид не висел, а ты уже разбираешься с конкретным случаем по платежу.",
     "trigger_es": "quiero reembolso / devolucion / regresenme mi dinero"

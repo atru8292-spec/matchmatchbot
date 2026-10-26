@@ -364,6 +364,19 @@ async def notify_partial_answer(lead: dict, last_msg: str, preguntas: list[str])
     await _send_business_alert(text, lead_action_kb(phone) if phone else None, phone=phone)
 
 
+async def notify_guest_paid(lead: dict, last_msg: str) -> None:
+    """Оплативший гость ивента написал, бот молчит (решение владелицы 2026-10-26) — тихое
+    уведомление Ане и Арине, ручной режим не ставится. Частоту держит main (раз в 3 часа)."""
+    phone = (lead or {}).get("phone", "")
+    text = (
+        "ℹ️ Гость ивента (оплатил) написал, бот молчит. Ответь ему сам(а)\n"
+        f"{_lead_name(lead)}\n"
+        f"Сообщение: «{(last_msg or '').strip()[:200]}»\n"
+        f"👉 {_wa_link(phone)}"
+    )
+    await _send_business_alert(text, lead_action_kb(phone) if phone else None, phone=phone, also_dev=True)
+
+
 async def notify_reembolso(lead: dict, last_msg: str) -> None:
     """Лид просит возврат — бот ответил её фразой №42 и замолчал (ручной режим). Ане и Арине
     (решение владелицы 2026-10-26), причина «возврат»."""

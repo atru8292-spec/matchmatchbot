@@ -3662,7 +3662,8 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     ya0 = mem.get("ya_hecho") or {}
     if ya0.get("boleto_comprado") or ya0.get("pago_avisado"):
         logger.info("rag [%s]: лид оплатил ивент — бот молчит", lead.get("phone"))
-        return {**_result([]), "sin_envio": True, "rag_meta": {**meta, "fuentes": ["pagado_silencio"]}}
+        return {**_result([]), "sin_envio": True, "aviso_pagado": True,
+                "rag_meta": {**meta, "fuentes": ["pagado_silencio"]}}
 
     # 1. Дословные сценарии (бот?, блоки) — как в legacy, без модели.
     try:

@@ -309,6 +309,7 @@ async def _process_burst_impl(phone: str) -> None:
     if decision.action == "payment_claim":
         if await _pago_hecho(phone, lead, combined):
             logger.info("оплата [%s]: лид уже оплатил ивент — бот молчит", phone)
+            await _aviso_pagado(phone, lead, combined)
             return
         media = pago_recibo.media_en_rafaga(msgs)
         await _payment_reply(phone, lead, posible=False,
@@ -319,6 +320,7 @@ async def _process_burst_impl(phone: str) -> None:
         if detalle:
             if await _pago_hecho(phone, lead, combined):
                 logger.info("чек [%s]: лид уже оплатил ивент — бот молчит", phone)
+                await _aviso_pagado(phone, lead, combined)
                 return
             await _payment_reply(phone, lead, posible=True, detalle=detalle)
             return
@@ -404,6 +406,32 @@ async def _recibo_en_rafaga(phone: str, msgs: list[dict]) -> str | None:
         return None
     ctx = pago_recibo.contexto(history, {m.get("id") for m in msgs}, link)
     return pago_recibo.es_recibo(msgs, ctx)
+
+
+AVISO_PAGADO_PREFIX = "aviso_pagado:"         # app_settings: время последнего уведомления по лиду (ISO UTC)
+AVISO_PAGADO_EVERY = timedelta(hours=3)
+
+
+async def _aviso_pagado(phone: str, lead: dict, combined: str) -> None:
+    """Уведомление Ане и Арине, что оплативший гость написал (бот молчит), — не чаще раза в 3 часа
+    на лида. Время хранится в app_settings (как суточные счётчики): рестарт не повторит.
+    Сбой чтения или записи — без уведомления (лучше пропустить одно, чем слать на каждое)."""
+    key = AVISO_PAGADO_PREFIX + canonical_phone(phone)
+    now = datetime.now(timezone.utc)
+    try:
+        last = _parse_dt(await db.get_setting(key))
+        if last is not None and now - last < AVISO_PAGADO_EVERY:
+            logger.info("гость оплатил [%s]: уведомление было %s — не дублирую", phone, last.isoformat())
+            return
+        await db.set_setting(key, now.isoformat())
+    except Exception:
+        logger.exception("гость оплатил [%s]: не прочитала/записала время уведомления", phone)
+        return
+    try:
+        await escalation.notify_guest_paid({**(lead or {}), "phone": (lead or {}).get("phone") or phone},
+                                           combined)
+    except Exception:
+        logger.exception("гость оплатил [%s]: уведомление не ушло", phone)
 
 
 async def _pago_hecho(phone: str, lead: dict, combined: str) -> bool:
@@ -798,6 +826,10 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
     action = result["action"]
     messages = result["messages"]
     if result.get("sin_envio"):
+        if result.get("aviso_pagado"):
+            # оплативший гость ивента: бот молчит, Ане и Арине тихое уведомление (2026-10-26)
+            await _aviso_pagado(phone, lead, combined)
+            return
         # защита от повторов: короткую реакцию, которая повторила бы сказанное, просто не шлём
         logger.info("ответ не отправлен: повтор короткой реакции [%s]", phone)
         return
