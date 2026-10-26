@@ -208,7 +208,7 @@ async def test_tail_twice_sentence_cut_no_alert(monkeypatch):
 
 
 def test_prompt_forbids_tails_and_double_thanks():
-    txt = open("anna_prompt_agencia_modelo.md", encoding="utf-8").read()
+    txt = open("anna_prompt_agencia_modelo_v1.md", encoding="utf-8").read()
     assert "Si tienes alguna otra duda, dime" in txt and "Nunca dos «gracias» seguidos" in txt
     assert "## Datos del cliente (`extracted`)" in txt
 

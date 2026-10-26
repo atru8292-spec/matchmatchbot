@@ -192,14 +192,20 @@ AGENCY_ONLY_IDS = frozenset({"agency_site", "anya_instagram", "agency_about", "a
                              "agency_languages", "agency_years"})
 
 
-PROMPT_MODELO_PATH = Path(__file__).resolve().parent / "anna_prompt_agencia_modelo.md"
+PROMPT_MODELO_PATH = Path(__file__).resolve().parent / "anna_prompt_agencia_modelo_v1.md"   # режим model_v1
 HISTORIAL_MODELO = 20      # режим model: модели — 20 последних сообщений (как n8n)
 
 
 def modo_agencia(settings: dict) -> str:
-    """app_settings.agency_mode: 'model' — ответы ветки агентства пишет модель по образцам Ани;
-    иначе 'templates' — шаблоны Ани кодом, как в eceb870 (решение владелицы 2026-10-26)."""
-    return "model" if (settings.get("agency_mode") or "").strip().lower() == "model" else "templates"
+    """app_settings.agency_mode:
+    - 'model' — агент (agente.py, решение владелицы 2026-10-26): весь разговор пишет модель по своду правил
+      (docs/ANNA_RULES.md) с поиском по базе знаний; код только страхует. Здесь возвращается «agente»;
+    - 'model_v1' — прежний режим model (модель по образцам Ани и проверки кодом поверх, до 2026-10-26);
+      здесь «model»;
+    - иначе 'templates' — шаблоны Ани кодом, как в eceb870.
+    Откат: UPDATE app_settings SET value='templates' WHERE key='agency_mode' (или 'model_v1')."""
+    v = (settings.get("agency_mode") or "").strip().lower()
+    return {"model": "agente", "model_v1": "model"}.get(v, "templates")
 
 
 def load_prompt_agencia_modelo() -> str:
@@ -3643,6 +3649,11 @@ async def _generate(lead: dict, user_text: str, prompt: str, cost: Cost) -> dict
         lead["_interes_nuevo"] = cambio[1]          # generate_reply кладёт в extracted (main сохранит)
         mem = await memory.build(lead, user_text)   # анкета и маршрут — по новому интересу
         mem["cambio_interes"] = cambio
+    if modo_agencia(mem.get("settings") or {}) == "agente":
+        # agency_mode='model' (решение владелицы 2026-10-26): весь разговор ведёт агент с поиском по базе,
+        # код только страхует (agente.py); остальное ниже — режимы templates и model_v1
+        import agente
+        return await agente.responder(lead, user_text, cost, mem)
     result = tras_interes(await _generate_turno(lead, user_text, prompt, cost, mem), lead, mem, user_text)
     result = await sin_aplazar(result, lead, mem, user_text)
     if not mem.get("modelo_agencia"):

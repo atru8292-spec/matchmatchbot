@@ -203,7 +203,7 @@ async def test_canceleria_regenerated_once(monkeypatch):
 
 
 def test_prompt_forbids_links_and_office_words():
-    txt = open("anna_prompt_agencia_modelo.md", encoding="utf-8").read()
+    txt = open("anna_prompt_agencia_modelo_v1.md", encoding="utf-8").read()
     assert "«Va», «Ok», «Listo»" in txt and "«tomo nota»" in txt and "una sola vez en el diálogo" in txt
 
 

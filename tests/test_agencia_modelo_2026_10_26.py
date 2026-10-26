@@ -21,7 +21,7 @@ from tests.agenda_stub import NOW
 from tests.test_agencia_anya_2026_10_24 import lead_ready, pitched, started
 from tests.test_rag_e2e import SETTINGS, Dialog, all_text, model
 
-MODEL = {**SETTINGS, "agency_mode": "model"}
+MODEL = {**SETTINGS, "agency_mode": "model_v1"}     # прежний режим model (до агента 2026-10-26)
 TEMPLATES = {**SETTINGS, "agency_mode": "templates"}
 VENTANAS = {f"assignee_{s}_{k}": v for s, end in (("anya", "16:00"), ("mila", "14:00"), ("rita", "14:00"))
             for k, v in (("tz", "America/Mexico_City"), ("start", "07:00"), ("end", end))}
@@ -272,7 +272,9 @@ async def test_switch_model_goes_through_model(monkeypatch):
 
 
 def test_default_mode_is_templates():
-    assert rag.modo_agencia({}) == "templates" and rag.modo_agencia({"agency_mode": "MODEL"}) == "model"
+    # 2026-10-26: 'model' — агент, прежний режим model — 'model_v1'
+    assert rag.modo_agencia({}) == "templates" and rag.modo_agencia({"agency_mode": "MODEL"}) == "agente"
+    assert rag.modo_agencia({"agency_mode": "model_v1"}) == "model"
 
 
 # ───────────────────────── автозапись: баг живого теста 2026-10-26 ─────────────────────────
