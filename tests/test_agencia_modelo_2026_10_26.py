@@ -528,3 +528,91 @@ def test_r1_prompt_rules_present():
     txt = rag.load_prompt_agencia_modelo()
     assert "De 1 a 3 mensajes cortos" in txt and "tienen oficina en Polanco" in txt
     assert "no escribas NADA sobre la llamada" in txt
+
+
+# ───────────────────────── перед живым прогоном 2 (2026-10-26) ─────────────────────────
+
+def _mem_bot(*bot_texts):
+    prior = [{"sender": "anna", "direction": "outbound", "text": t} for t in bot_texts]
+    return {"prior": prior, "calificacion": {}, "ya_hecho": {}}
+
+
+def test_p2_next_step_after_greeting_with_service_is_datos():
+    """Приветствие уже описало агентство («presentarte personalmente mujeres…») — следующий шаг анкета."""
+    mem = _mem_bot("¡Hola! 🤍 Soy Anna. Puedo presentarte personalmente mujeres que seleccione para ti.")
+    assert rag.siguiente_paso({}, mem, "Quiero conocer mujeres rusas, busco pareja") == "datos"
+    assert rag.siguiente_paso({}, _mem_bot("¡Hola! 🤍 Soy Anna."), "busco pareja") == "servicio"
+    lead = {"is_single": True, "age": 42, "profession": "ingeniero"}
+    assert rag.siguiente_paso(lead, mem, "tengo 42") == "fotos"
+    assert rag.siguiente_paso({**lead, "photo_received": True}, mem, "") == "invitar"
+    mem2 = _mem_bot("…matchmaking…", servicio.INVITACION)
+    assert rag.siguiente_paso({**lead, "photo_received": True}, mem2, "") == "hora"
+
+
+@pytest.mark.asyncio
+async def test_p2_next_step_given_to_model_no_repeat(monkeypatch):
+    d = Dialog(monkeypatch, settings=MODEL)
+    seen = scripted(monkeypatch, d, {
+        "Hola": [m(["¡Hola! 🤍 Soy Anna, fundadora de Match Match Agency.",
+                    "Puedo presentarte personalmente mujeres que seleccione para ti. ¿Qué estás buscando?"])],
+        "Quiero conocer mujeres rusas, busco pareja": [m(["¡Qué bien! Platícame de ti: ¿eres soltero, cuántos años tienes y a qué te dedicas?"])]})
+    await d.say("Hola")
+    r = await d.say("Quiero conocer mujeres rusas, busco pareja")
+    ctx = seen[-1]["user"]["modo_agencia"]["siguiente_paso"]
+    assert ctx["paso"] == "datos" and "NO la expliques otra vez" in ctx["instruccion"]
+    assert all_text(r)[-1].endswith("a qué te dedicas?")
+
+
+@pytest.mark.asyncio
+async def test_p2_photo_her_phrase_verbatim(monkeypatch):
+    """Шаг фото: её FOTOS дословно, «2 o 3 fotos» модели не уходит и не валит ответ проверкой чисел."""
+    d = Dialog(monkeypatch, lead={"interest": "agency"}, settings=MODEL)
+    d._add("lead", "Hola")
+    d._add("anna", "¡Hola! 🤍 Puedo presentarte personalmente mujeres que seleccione para ti.")
+    scripted(monkeypatch, d, {"tengo 42, soltero, ingeniero civil": [m(
+        ["¡Gracias, Carlos!", "Y por último, mándame 2 o 3 fotos tuyas, por favor."],
+        extracted={"age": 42, "is_single": True, "profession": "ingeniero civil"})]})
+    r = await d.say("tengo 42, soltero, ingeniero civil")
+    assert all_text(r)[-1] == servicio.FOTOS
+    assert not any("2 o 3" in t for t in all_text(r))
+    assert sum(1 for t in all_text(r) if "gracias" in t.lower()) == 1
+
+
+@pytest.mark.asyncio
+async def test_p2_photo_label_with_empty_bubbles(monkeypatch):
+    d = Dialog(monkeypatch, lead={"interest": "agency"}, settings=MODEL)
+    d._add("anna", "¡Hola! Puedo presentarte personalmente mujeres que seleccione para ti.")
+    scripted(monkeypatch, d, {"soltero 36 arquitecto": [m([], paso="fotos",
+                                                          extracted={"age": 36, "is_single": True, "profession": "arquitecto"})]})
+    r = await d.say("soltero 36 arquitecto")
+    assert all_text(r) == [servicio.FOTOS]
+
+
+@pytest.mark.asyncio
+async def test_p2_first_price_by_code_no_model(monkeypatch):
+    d = pitched(started(Dialog(monkeypatch, lead={**lead_ready(), "name": "Carlos"}, settings=MODEL)), 2)
+    scripted(monkeypatch, d, {})
+    r = await d.say("cuanto cuesta?")
+    assert all_text(r)[0] == servicio.PRECIO and d.model_calls == []
+    r = await d.say("cuanto cuesta entonces?")
+    assert r["action"] == "silent" and d.model_calls == []
+
+
+@pytest.mark.asyncio
+async def test_p2_price_with_other_question_goes_to_model(monkeypatch):
+    d = pitched(started(Dialog(monkeypatch, lead={**lead_ready(), "name": "Carlos"}, settings=MODEL)), 2)
+    scripted(monkeypatch, d, {"cuánto cuesta? y de qué países son?": [m(["Son mujeres de Rusia, Ucrania y Bielorrusia."],
+                                                                        fuentes=["service_origin"])]})
+    r = await d.say("cuánto cuesta? y de qué países son?")
+    assert d.model_calls and all_text(r)[0] == servicio.PRECIO
+
+
+@pytest.mark.asyncio
+async def test_p2_girls_photos_answer_not_turned_into_photo_request(monkeypatch):
+    d = Dialog(monkeypatch, lead={"interest": "agency", "is_single": True, "age": 40, "profession": "abogado"},
+               settings=MODEL)
+    d._add("anna", "¡Hola! Puedo presentarte personalmente mujeres que seleccione para ti.")
+    scripted(monkeypatch, d, {"puedo ver fotos de las chicas?": [m(
+        ["No manejamos un catálogo de fotos; en la llamada te enseño perfiles que te pueden funcionar."])]})
+    r = await d.say("puedo ver fotos de las chicas?")
+    assert "catálogo" in all_text(r)[0]

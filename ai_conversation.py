@@ -221,7 +221,7 @@ def _slot_permitido(lead: dict, mem: dict) -> bool:
 _PREGUNTA_INTERES_RE = re.compile(r"qu[eé]\s+(?:est[aá]s\s+buscando|buscas|te\s+interesa)", re.IGNORECASE)
 
 
-_FRASES_DOSLOVNO = (servicio.PRECIO, servicio.INVITACION, servicio.INVITACION_CORTA)
+_FRASES_DOSLOVNO = (servicio.PRECIO, servicio.INVITACION, servicio.INVITACION_CORTA, servicio.FOTOS)
 
 
 def revision_previa(bubbles: list[str], mem: dict, lead: dict, user_text: str,
@@ -312,6 +312,45 @@ def limites_modelo(paso_srv: dict, mem: dict) -> dict | None:
     return None
 
 
+# Описание агентства уже прозвучало: её приветствие (greeting_hola «Puedo presentarte personalmente
+# mujeres…»), её первый ответ (BIENVENIDA), «как работает» или свои слова модели про агентство.
+_SERVICIO_DICHO_RE = re.compile(r"agencia\s+boutique|trabajamos\s+principalmente|presentarte\s+personalmente|"
+                                r"b[uú]squeda\s+personalizada\s+buscamos|te\s+presentamos\s+mujeres|"
+                                r"ayudamos\s+a\s+(?:personas|hombres)\s+a\s+encontrar\s+pareja|matchmaking",
+                                re.IGNORECASE)
+_INSTRUCCION_PASO = {
+    "servicio": "Explica en 1 o 2 frases cortas qué hace la agencia, como en los ejemplos, y pregunta sus datos "
+                "(soltero, edad, a qué se dedica) en una sola pregunta.",
+    "datos": "La agencia ya está explicada: NO la expliques otra vez. Pregunta sus datos (soltero, edad, a qué se "
+             "dedica) en una sola pregunta corta. Si ya se la hiciste y no contestó, pregúntala de nuevo con otras "
+             "palabras y más corto.",
+    "fotos": 'Toca pedir sus fotos: pon "paso": "fotos" y no escribas tú la petición de fotos (el código añade la '
+             'frase de Anna). Puedes contestar antes lo que preguntó.',
+    "invitar": 'Contesta lo que dijo y pon "paso": "invitar" (el código añade la invitación de Anna a la llamada).',
+    "hora": "Ya lo invitaste a la llamada. Contesta su mensaje; si acepta la llamada, pon necesita_slot.",
+    "datos_contacto": "La llamada ya está agendada. Si faltan su nombre completo y su email, pídelos.",
+    "responder": "Contesta su mensaje.",
+}
+
+
+def siguiente_paso(lead: dict, mem: dict, user_text: str) -> str:
+    """Следующий шаг по её порядку (решение владелицы 2026-10-26): услуга кратко → анкета → фото →
+    приглашение → время → имя и email. По истории исходящих и профилю, без модели."""
+    todo = _salientes(mem)
+    foto = bool(lead.get("photo_received")) or "[фото одобрено" in (user_text or "")
+    if not any(_SERVICIO_DICHO_RE.search(t) for t in todo):
+        return "servicio"
+    if lead.get("is_single") is not True or not lead.get("age") or not lead.get("profession"):
+        return "datos"
+    if not foto:
+        return "fotos"
+    if lead.get("videocall_event_id"):
+        return "datos_contacto" if not lead.get("email") else "responder"
+    if not any(servicio.es_invitacion(t) for t in todo):
+        return "invitar"
+    return "hora"
+
+
 def contexto_modelo(lead: dict, mem: dict, by_id: dict, user_text: str) -> dict:
     """Входы модели в режиме model (как у агента в n8n): профиль, пройденные шаги, отправленные ссылки
     и аккаунты, число сообщений бота, время, образцы Ани (3 по шагу и смыслу)."""
@@ -322,9 +361,13 @@ def contexto_modelo(lead: dict, mem: dict, by_id: dict, user_text: str) -> dict:
               if lead.get(k) not in (None, "")}
     perfil["foto"] = bool(lead.get("photo_received")) or "[фото одобрено" in (user_text or "")
     enviados = sorted({u for t in todo for u in _URL_RE.findall(t)} | {n for t in todo for n in _NICK_RE.findall(t)})
+    sig = siguiente_paso(lead, mem, user_text)
+    mem["siguiente_paso"] = sig
     return {
         "perfil_lead": perfil,
         "paso_actual": paso,
+        "siguiente_paso": {"paso": sig, "instruccion": _INSTRUCCION_PASO[sig] + " Dilo con tus palabras, en el "
+                           "estilo de los ejemplos, sin repetir lo que ya dijiste."},
         "pasos_hechos": {"saludo": bool(todo), "servicio": _bot_ya_dijo(mem, servicio.COMO_FUNCIONA[0])
                          or any("agencia boutique" in t for t in todo),
                          "datos_pedidos": any(cuestionario.es_compuesta(t) for t in todo),
@@ -353,6 +396,14 @@ def frases_de_ana(bubbles: list[str], out: dict, mem: dict, user_text: str, invi
     sin_inv = [b2 for b2 in ((_drop_sentences(b, _es_inv) if _es_inv(b) else b) for b in bubbles) if b2.strip()]
     quiere_inv = out.get("paso") == "invitar" or sin_inv != list(bubbles)
     bubbles = sin_inv
+    if out.get("paso") in ("foto", "fotos") and not _bot_ya_dijo(mem, servicio.FOTOS):
+        # её просьба о фото дословно (решение 2026-10-26): без «2 o 3 fotos» модели и без второго «gracias»
+        def _pide_foto(x):
+            return "photo" in antirepeticion.slots_preguntados(x)   # просьба прислать свои фото, не «fotos de las chicas»
+        bubbles = [b2 for b2 in ((_drop_sentences(b, _pide_foto) if _pide_foto(b) else b) for b in bubbles)
+                   if b2.strip() and not re.fullmatch(r"\W*(?:muchas\s+)?gracias\b[^.?!]{0,25}[.!]?\W*", b2,
+                                                      re.IGNORECASE)]
+        return bubbles + [servicio.FOTOS]
     if (mem.get("precio_primera") or out.get("paso") == "precio_primera_vez") \
             and not _bot_ya_dijo(mem, servicio.PRECIO):
         bubbles = [servicio.PRECIO] + [b for b in bubbles
@@ -3847,7 +3898,13 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
         if _bot_ya_dijo(mem, servicio.PRECIO):
             return _silent("лид второй раз спрашивает цену услуги — ответь сама", kind=FUERA_DE_BASE,
                            rag_meta={**meta, "fuentes": ["servicio_sin_precio"]})
-        mem["precio_primera"] = True
+        preguntas = servicio.preguntas_de(user_text) or [user_text]
+        if all(servicio.pregunta_precio(q, "servicio") for q in preguntas):
+            # только вопрос о цене — её фраза сразу, без модели (живой прогон 2026-10-26: модель
+            # дважды не проходила проверку денег); её приглашение по счётчику, как в шаблонах
+            return _result(con_invitacion([servicio.PRECIO], mem, servicio.INVITACION),
+                           rag_meta={**meta, "fuentes": ["servicio_sin_precio"], "literal": True})
+        mem["precio_primera"] = True            # цена и ещё вопрос — модель, её фраза вставится кодом
     paso = None if (modelo_ag or mem["pago_en_evento"]) else \
         await cuestionario_paso(lead, mem, by_id, user_text, meta)
     if paso is not None:
@@ -4012,8 +4069,18 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
                            extracted=out["extracted"], rag_estado=estado,
                            rag_meta={**meta, "fuentes": ["agenda"], "literal": True,
                                      "notas": ["«avísame» про звонок заменено конкретным слотом"]})
+        def _pide_foto(x):
+            return "photo" in antirepeticion.slots_preguntados(x)   # просьба прислать свои фото, не «fotos de las chicas»
+        if mem.get("modelo_agencia") and not lead.get("photo_received") and "[фото" not in (user_text or "") \
+                and not _bot_ya_dijo(mem, servicio.FOTOS):
+            # шаг фото: её фраза вставится кодом — своя просьба модели о фото («2 o 3 fotos») не идёт
+            # в проверки, иначе проверка чисел отклоняла весь ответ (живой прогон 2026-10-26)
+            if out.get("paso") in ("foto", "fotos") or any(_pide_foto(b) for b in out["bubbles"]):
+                out["paso"] = "fotos"
+                out["bubbles"] = [b2 for b2 in ((_drop_sentences(b, _pide_foto) if _pide_foto(b) else b)
+                                                for b in out["bubbles"]) if b2.strip()]
         if mem.get("modelo_agencia") and not out["bubbles"] and (
-                mem.get("precio_primera") or out.get("paso") in ("precio_primera_vez", "invitar")):
+                mem.get("precio_primera") or out.get("paso") in ("precio_primera_vez", "invitar", "fotos")):
             # модель по правилам ничего не написала о цене или звонке — только её дословная фраза
             return _result(frases_de_ana([], out, mem, user_text, invite_ok), extracted=out["extracted"],
                            rag_estado=estado, rag_meta={**meta, "fuentes": ["servicio_sin_precio"], "literal": True})

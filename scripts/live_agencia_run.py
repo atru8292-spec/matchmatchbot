@@ -38,6 +38,9 @@ from config import settings  # noqa: E402
 from tests.test_rag_e2e import Dialog  # noqa: E402
 
 MAX_CALLS, MAX_USD = int(os.environ.get("LIVE_MAX_CALLS", 25)), float(os.environ.get("LIVE_MAX_USD", 0.30))
+# Запас на один вызов: лимит проверяется ДО вызова, и следующий вызов не должен вывести за сумму
+# (прошлый прогон выходил за черту на $0.01–0.02).
+MARGIN_USD = float(os.environ.get("LIVE_MARGIN_USD", 0.04))
 PRICE = {"gpt-4.1": (2.0, 8.0), "gpt-4.1-mini": (0.4, 1.6), "gpt-4o": (2.5, 10.0), "gpt-4o-mini": (0.15, 0.6)}
 STATE = {"calls": 0, "usd": 0.0, "tok_in": 0, "tok_out": 0, "stopped": None, "db_calls": 0,
          "embed_calls": 0, "embed_usd": 0.0}
@@ -64,7 +67,7 @@ class Stop(Exception):
 async def counted_chat(model, system, user, cost, **kw):
     if STATE["stopped"]:
         raise Stop(STATE["stopped"])
-    if STATE["calls"] >= MAX_CALLS or STATE["usd"] >= MAX_USD:
+    if STATE["calls"] + 1 > MAX_CALLS or STATE["usd"] + MARGIN_USD > MAX_USD:
         STATE["stopped"] = "лимит прогона"
         raise Stop(STATE["stopped"])
     if model == rag.MODEL and isinstance(user, dict):
@@ -437,9 +440,12 @@ async def dialogos_modelo(solo=None):
     from tests.test_rag_e2e import SETTINGS as _S
     ajustes = {**_S, **ventanas, "agency_mode": "model",
                "event_theme_phrase": "Esta vez es temática de Halloween 🎃"}
-    for nombre, prep, turnos in MODELO:
-        if solo and nombre.split("·")[0] not in solo.split(","):
-            continue
+    orden = MODELO
+    if solo:
+        # порядок — как в LIVE_ONLY (приоритет владелицы), а не как в MODELO
+        pos = {k: i for i, k in enumerate(solo.split(","))}
+        orden = sorted((c for c in MODELO if c[0].split("·")[0] in pos), key=lambda c: pos[c[0].split("·")[0]])
+    for nombre, prep, turnos in orden:
         mp = MonkeyPatch()
         d = Dialog(mp, lead={"phone": "wa_5215500000777", "whatsapp_name": "Carlos"}, settings=ajustes)
         mp.setattr(rag, "_chat", counted_chat)
