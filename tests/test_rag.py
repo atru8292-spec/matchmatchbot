@@ -23,7 +23,7 @@ NOW = datetime(2026, 10, 21, 18, 0, tzinfo=timezone.utc)
 EVENT_DESDE = datetime(2026, 10, 20, 17, 45, tzinfo=timezone.utc)
 LINK = "https://www.rusaencdmx.com/18-11-26-slavic-latino-night-halloween"
 SETTINGS = {"event_active": "1", "event_date": "2026-11-18", "event_start": "8:30 PM",
-            "event_address": "Roma Norte, CDMX", "event_price_nonmember": "6000",
+            "event_address": "Polanco, CDMX", "event_price_nonmember": "6000",
             "event_price_old": "9,000", "event_link": LINK}
 PHONE = "wa_5215500000001"
 SEED = knowledge.load_seed()
@@ -33,7 +33,7 @@ BY_ID = {r["id"]: r for r in SEED}
 # Приветствие на «hola» — сценарий №1 дословно; при включённом и не прошедшем ивенте код
 # добавляет фразу про Хеллоуин в конец абзаца про ивент (решение владелицы 2026-10-22).
 S1 = BY_ID["greeting_hola"]["contenido_es"].split("\n\n")
-S1_HALLOWEEN = [S1[0], S1[1] + " Esta vez es temática de mascarada 🎭", *S1[2:]]
+S1_HALLOWEEN = [S1[0], S1[1] + " Esta vez es una noche de máscaras 🎭", *S1[2:]]
 
 
 def msg(sender, text, minutes_ago, manual=False, source=None):
@@ -107,7 +107,7 @@ class TestYaHecho:
         assert ya["pasado"] and "5000" in ya["pasado"][0]["texto"]
 
     def test_current_price_link_address_halloween(self):
-        m = msg("anna", "Ahora cuesta 6000 MXN, es en Roma Norte, CDMX. Es temática de Halloween.", 60)
+        m = msg("anna", "Ahora cuesta 6000 MXN, es en Polanco, CDMX. Es temática de Halloween.", 60)
         ya = memory.ya_hecho([m], {}, SETTINGS, EVENT_DESDE, NOW)
         assert ya["precio_evento_dado"] and ya["direccion_dada"] and ya["halloween_mencionado"]
 
@@ -327,10 +327,10 @@ class TestCheckReply:
         assert b == ["Uno 🤍", "Dos 😊", "Tres"]
 
     def test_repeated_reaction_dropped(self):
-        b, _, _ = check(["¡Qué bien! Es en Roma Norte, CDMX."], user_text="¿dónde es?", inicios_recientes=["que bien", None])
-        assert b == ["Es en Roma Norte, CDMX."]
-        b, _, _ = check(["¡Qué bien! Es en Roma Norte, CDMX."], user_text="¿dónde es?", inicios_recientes=["jaja"])
-        assert b == ["¡Qué bien! Es en Roma Norte, CDMX."]
+        b, _, _ = check(["¡Qué bien! Es en Polanco, CDMX."], user_text="¿dónde es?", inicios_recientes=["que bien", None])
+        assert b == ["Es en Polanco, CDMX."]
+        b, _, _ = check(["¡Qué bien! Es en Polanco, CDMX."], user_text="¿dónde es?", inicios_recientes=["jaja"])
+        assert b == ["¡Qué bien! Es en Polanco, CDMX."]
 
     def test_laugh_allowed(self):
         b, reason, _ = check(["Jaja, ¡ojalá alguien llegue de vampiro! Si no tienes disfraz, te dan una máscara."],
@@ -342,24 +342,24 @@ class TestCheckReply:
         assert rag._caption_within_budget("Video 🎬", ["A 🤍"]) == "Video 🎬"
 
     def test_banned_opener_stripped(self):
-        b, _, _ = check(["¡Gracias por tu interés! Es en Roma Norte, CDMX."], user_text="¿dónde es?")
-        assert b == ["Es en Roma Norte, CDMX."]
-        b, _, _ = check(["¡Perfecto! Es en Roma Norte, CDMX. Te va a encantar."], user_text="¿dónde es?")
-        assert b == ["Es en Roma Norte, CDMX."]
+        b, _, _ = check(["¡Gracias por tu interés! Es en Polanco, CDMX."], user_text="¿dónde es?")
+        assert b == ["Es en Polanco, CDMX."]
+        b, _, _ = check(["¡Perfecto! Es en Polanco, CDMX. Te va a encantar."], user_text="¿dónde es?")
+        assert b == ["Es en Polanco, CDMX."]
 
     def test_name_at_start_stripped(self):
-        b, _, _ = check(["Carlos, es en Roma Norte, CDMX."])
-        assert b == ["Es en Roma Norte, CDMX."]
+        b, _, _ = check(["Carlos, es en Polanco, CDMX."])
+        assert b == ["Es en Polanco, CDMX."]
 
     def test_no_reintroduction(self):
         ya = memory.ya_hecho([msg("anna", "Hola, soy Anna", 100)], {}, SETTINGS, None, NOW)
-        b, _, _ = check(["Hola, soy Anna, fundadora de Match Match Agency. Es en Roma Norte, CDMX."],
+        b, _, _ = check(["Hola, soy Anna, fundadora de Match Match Agency. Es en Polanco, CDMX."],
                         ya_hecho=ya)
-        assert b == ["Es en Roma Norte, CDMX."]
+        assert b == ["Es en Polanco, CDMX."]
 
     def test_slang_sentence_removed(self):
-        b, _, _ = check(["Es en Roma Norte, CDMX. Checa el link porfa."], user_text="¿dónde es?")
-        assert b == ["Es en Roma Norte, CDMX."]
+        b, _, _ = check(["Es en Polanco, CDMX. Checa el link porfa."], user_text="¿dónde es?")
+        assert b == ["Es en Polanco, CDMX."]
 
     def test_service_price_blocked_in_calificacion(self):
         ya = memory.ya_hecho([], {}, SETTINGS, None, NOW)
@@ -490,7 +490,7 @@ class TestPipeline:
         assert r["action"] == "respond"
 
     async def test_silent_policy_source(self, monkeypatch):
-        p = Pipe(monkeypatch, history=[msg("anna", "Es en Roma Norte, CDMX.", 5)])
+        p = Pipe(monkeypatch, history=[msg("anna", "Es en Polanco, CDMX.", 5)])
         monkeypatch.setattr(knowledge, "search", AsyncMock(return_value=[BY_ID["policy_exact_address_repeat"]]))
         p.chat_replies = [reply(["Está en la calle Masaryk."], fuentes=["policy_exact_address_repeat"])]
         r = await rag.generate_reply(p.lead, [], "¿en qué calle exactamente?")
@@ -635,7 +635,7 @@ class TestMainIntegration:
         monkeypatch.setattr(db, "set_funnel_stage", AsyncMock())
         monkeypatch.setattr(db, "reset_followup_timer", AsyncMock())
         monkeypatch.setattr(ai, "generate_reply", AsyncMock(return_value={
-            "messages": ["Es en Roma Norte, CDMX."], "action": "respond", "extracted": {},
+            "messages": ["Es en Polanco, CDMX."], "action": "respond", "extracted": {},
             "funnel_stage": None, "used_scenario_id": None, "rag_estado": {}}))
         await run["main"]._run_ai(PHONE, {"phone": PHONE}, "¿dónde es?")
         run["send"].assert_awaited_once()
@@ -752,14 +752,14 @@ class TestReviewFixes:
         assert "[event_link]" in b[0]
 
     def test_price_question_is_not_purchase(self):
-        b, _, _ = check(["Es en Roma Norte, CDMX.", "Puedes comprar tu boleto aquí: [event_link]"],
+        b, _, _ = check(["Es en Polanco, CDMX.", "Puedes comprar tu boleto aquí: [event_link]"],
                         user_text="¿cuánto cuesta el boleto?")
-        assert b == ["Es en Roma Norte, CDMX."]
+        assert b == ["Es en Polanco, CDMX."]
 
     def test_link_sentence_removed_rest_kept(self):
-        b, _, _ = check(["Es en Roma Norte, CDMX. Puedes comprar tu boleto aquí: [event_link]"],
+        b, _, _ = check(["Es en Polanco, CDMX. Puedes comprar tu boleto aquí: [event_link]"],
                         user_text="¿cuánto cuesta?")
-        assert b == ["Es en Roma Norte, CDMX."]
+        assert b == ["Es en Polanco, CDMX."]
 
     def test_url_with_trailing_punct_and_capital(self):
         b, reason, _ = check([f"{LINK}?"], user_text="pásame el link")
@@ -780,13 +780,13 @@ class TestReviewFixes:
         assert reason
 
     def test_opener_cut_whole_clause(self):
-        b, _, _ = check(["Con mucho gusto te cuento: el evento es en Roma Norte, CDMX."])
-        assert b == ["El evento es en Roma Norte, CDMX."]
+        b, _, _ = check(["Con mucho gusto te cuento: el evento es en Polanco, CDMX."])
+        assert b == ["El evento es en Polanco, CDMX."]
 
     def test_claro_reaction_allowed(self):
         """«¡Claro!» как реакция на слова лида разрешено (решение владелицы 2026-10-21)."""
-        b, _, _ = check(["¡Claro! Es en Roma Norte, CDMX."], user_text="¿dónde es?")
-        assert b == ["¡Claro! Es en Roma Norte, CDMX."]
+        b, _, _ = check(["¡Claro! Es en Polanco, CDMX."], user_text="¿dónde es?")
+        assert b == ["¡Claro! Es en Polanco, CDMX."]
 
     def test_multiline_bubble_preserved(self):
         b, _, _ = check(["Ahora cuesta 6000 MXN.\nIncluye bebida de bienvenida y botanas."],
@@ -858,15 +858,15 @@ class TestReview3:
 
     def test_informative_exclamation_not_reaction(self):
         import conversation_rules as cr
-        assert cr.reaction_start("¡Es en Roma Norte!") is None
+        assert cr.reaction_start("¡Es en Polanco!") is None
         assert cr.reaction_start("¡Hola Carlos!") is None
         assert cr.reaction_start("¡Qué bien, gracias!") == "que bien"
-        b, _, _ = check(["¡Es en Roma Norte, CDMX!"], inicios_recientes=["es en roma norte cdmx"])
-        assert b == ["¡Es en Roma Norte, CDMX!"]
+        b, _, _ = check(["¡Es en Polanco, CDMX!"], inicios_recientes=["es en roma norte cdmx"])
+        assert b == ["¡Es en Polanco, CDMX!"]
 
     def test_mira_slang_and_base_de_datos(self):
         import conversation_rules as cr
-        assert cr.violations("Mira, el evento es en Roma Norte.")
+        assert cr.violations("Mira, el evento es en Polanco.")
         assert cr.violations("Te cuento. Mira este video.")
         assert not cr.violations("Tenemos una base de datos de eventos.")
         assert not cr.violations("Puedes aprovechar para conocer gente.")
@@ -962,7 +962,7 @@ class TestVerifierFromSmoke:
         "Ya hemos formado más de 180 parejas.",
         "es una noche para conocer mujeres eslavas que buscan una relación seria",
         "Ahora cuesta 6000 MXN.",
-        "Es en Roma Norte, CDMX.",
+        "Es en Polanco, CDMX.",
         "¡Gracias por tu foto, Javier! 🤍",
         "¿Cuántos años tienes y a qué te dedicas?",
     ])
@@ -988,8 +988,8 @@ class TestVerifierFromSmoke:
         assert await self._run(monkeypatch, [{"texto": claim, "respaldo": quote}]) == [claim]
 
     async def test_paraphrase_with_real_quote_passes(self, monkeypatch):
-        quote = "puedes venir disfrazado y, si no tienes disfraz, los organizadores te dan una máscara"
-        assert await self._run(monkeypatch, [{"texto": "No es obligatorio ir disfrazado",
+        quote = "nosotros te damos una máscara elegante"
+        assert await self._run(monkeypatch, [{"texto": "La máscara te la damos nosotros",
                                               "respaldo": quote}]) == []
 
     async def test_quote_from_old_bot_reply_not_trusted(self, monkeypatch):
@@ -1025,14 +1025,14 @@ def test_opener_with_name_stripped():
 class TestToneAndSale:
     def test_ignored_slot_question_not_repeated(self):
         """Прошлый ответ спросил возраст, лид спросил о другом → вопрос не повторяем подряд."""
-        last = "Es en Roma Norte, CDMX.\n\n¿Cuántos años tienes y a qué te dedicas?"
+        last = "Es en Polanco, CDMX.\n\n¿Cuántos años tienes y a qué te dedicas?"
         b, _, notes = check(["Incluye bebida de bienvenida y botanas.", "¿Cuántos años tienes?"],
                             user_text="¿qué incluye?", ultimo_mensaje_anna=last)
         assert b == ["Incluye bebida de bienvenida y botanas."]
         assert "убрала повтор вопроса по слоту" in notes
 
     def test_other_slot_question_kept(self):
-        b, _, _ = check(["Es en Roma Norte, CDMX.", "¿Me mandas una foto tuya?"], user_text="¿dónde es?",
+        b, _, _ = check(["Es en Polanco, CDMX.", "¿Me mandas una foto tuya?"], user_text="¿dónde es?",
                         ultimo_mensaje_anna="¿Cuántos años tienes?")
         assert b[-1] == "¿Me mandas una foto tuya?"
 
@@ -1046,15 +1046,15 @@ class TestToneAndSale:
         assert ya["preguntas_calificacion"]["is_single"] == 0
 
     def test_last_reply_is_whole_group(self):
-        prior = [msg("lead", "hola", 10), msg("anna", "Es en Roma Norte.", 9),
+        prior = [msg("lead", "hola", 10), msg("anna", "Es en Polanco.", 9),
                  msg("anna", "¿Cuántos años tienes?", 8)]
-        assert memory.ultima_respuesta(prior) == "Es en Roma Norte.\n\n¿Cuántos años tienes?"
+        assert memory.ultima_respuesta(prior) == "Es en Polanco.\n\n¿Cuántos años tienes?"
 
     def test_thanks_only_when_lead_gave_something(self):
-        b, _, _ = check(["¡Gracias, Diego! Qué gusto saber de ti.", "Es en Roma Norte, CDMX."],
+        b, _, _ = check(["¡Gracias, Diego! Qué gusto saber de ti.", "Es en Polanco, CDMX."],
                         user_text="hola, ¿dónde es?", dio_algo=False)
-        assert b == ["Qué gusto saber de ti.", "Es en Roma Norte, CDMX."]
-        b, _, _ = check(["¡Gracias por la foto!", "Es en Roma Norte, CDMX."], user_text="[фото одобрено]")
+        assert b == ["Qué gusto saber de ti.", "Es en Polanco, CDMX."]
+        b, _, _ = check(["¡Gracias por la foto!", "Es en Polanco, CDMX."], user_text="[фото одобрено]")
         assert b[0] == "¡Gracias por la foto!"
         assert rag.lead_dio_algo("me llamo Diego", {"name": "Diego"})
         assert rag.lead_dio_algo("[фото одобрено]", {})
@@ -1082,13 +1082,12 @@ class TestToneAndSale:
 
     def test_price_steps_record_off(self):
         by = {r["id"]: r for r in knowledge.usable(SEED, SETTINGS, "2026-10-21")}
-        assert by["event_price"]["contenido_es"] == \
-            "El precio de preventa es de [event_price_nonmember] MXN[event_promo]."
+        assert by["event_price"]["contenido_es"] == rag.PRICE_SENTENCE == "El boleto cuesta [event_precio]."
         assert "event_price_steps" not in by
 
     def test_facts_said_are_tracked(self):
         ya = memory.ya_hecho([msg("anna", "Es temática de Halloween.", 5),
-                              msg("anna", "Es en Roma Norte, CDMX, el 18 de noviembre.", 4)],
+                              msg("anna", "Es en Polanco, CDMX, el 18 de noviembre.", 4)],
                              {}, SETTINGS, EVENT_DESDE, NOW)
         assert {"halloween", "lugar", "fecha"} <= set(ya["hechos_dichos"])
         assert "evento_30" not in ya["hechos_dichos"]
@@ -1142,7 +1141,7 @@ class TestOwnerRisks:
         """Две просьбы фото без ответа, лид спрашивает, как купить: раньше — Аня (пункт 8),
         с решения 2026-10-22 фото для покупки не нужно — ссылка сразу."""
         hist = [msg("anna", "¿Me mandas una foto tuya?", 60), msg("lead", "¿y dónde es?", 50),
-                msg("anna", "Es en Roma Norte, CDMX. ¿Me mandas una foto tuya?", 49)]
+                msg("anna", "Es en Polanco, CDMX. ¿Me mandas una foto tuya?", 49)]
         p = Pipe(monkeypatch, history=hist, lead_extra={"name": "Carlos", "is_single": True,
                                                          "interest": "event", "age": 35,
                                                          "profession": "médico"})
@@ -1152,7 +1151,7 @@ class TestOwnerRisks:
 
     async def test_photo_dead_end_other_question_still_anya(self, monkeypatch):
         hist = [msg("anna", "¿Me mandas una foto tuya?", 60), msg("lead", "¿y dónde es?", 50),
-                msg("anna", "Es en Roma Norte, CDMX. ¿Me mandas una foto tuya?", 49)]
+                msg("anna", "Es en Polanco, CDMX. ¿Me mandas una foto tuya?", 49)]
         p = Pipe(monkeypatch, history=hist, lead_extra={"name": "Carlos", "is_single": True,
                                                          "interest": "event"})
         r = await rag.generate_reply(p.lead, hist, "¿a qué hora empieza?")
@@ -1387,14 +1386,14 @@ class TestReReview:
     SRC = rag.fact_sources(RECS, memory.evento_actual(SETTINGS), SETTINGS)
 
     @pytest.mark.parametrize("claim", [
-        "Es temática de mascarada",
+        "Es una noche de máscaras",
         "Se compra en línea en la página del evento",
     ])
     def test_natural_paraphrases_supported(self, claim):
         assert rag.claim_supported(claim, self.SRC), claim
 
     @pytest.mark.parametrize("claim,quote", [
-        ("Esta vez la fiesta es de mascarada", "temática de mascarada"),
+        ("Esta vez la fiesta es una noche de máscaras", "una noche de máscaras"),
         ("Aceptamos hombres solteros", "Solo trabajamos con hombres solteros."),
     ])
     def test_paraphrases_with_model_quote_supported(self, claim, quote):
@@ -1452,11 +1451,10 @@ class TestLiveRun2Fixes:
 
     @pytest.mark.parametrize("texto,quote", [
         ("La última vez platicamos del evento Slavic-Latino Connect Night, que será el 18 de "
-         "noviembre en Roma Norte.", None),
-        ("No es obligatorio ir disfrazado, pero puedes hacerlo si quieres.", None),
-        ("No es obligatorio ir disfrazado, Carlos.", None),
-        ("No es obligatorio ir disfrazado, pero puedes hacerlo si quieres.",
-         "puedes venir disfrazado y, si no tienes disfraz, los organizadores te dan una máscara"),
+         "noviembre en Polanco.", None),
+        ("Ven con un esmoquin elegante o traje, la máscara te la damos nosotros.", None),
+        ("Todos los invitados llevarán máscara, Carlos.", None),
+        ("La máscara te la damos nosotros.", "nosotros te damos una máscara elegante"),
     ])
     async def test_false_silences_fixed(self, monkeypatch, texto, quote):
         assert await self._verify(monkeypatch, texto, quote) == []
@@ -1549,7 +1547,7 @@ class TestConversationLogic:
     def test_d3_off_topic_fact_removed(self):
         b, reason, _ = revisar(
             ["Jajaja, no lo vi, Carlos, pero seguro estuvo emocionante.",
-             "Por cierto, el evento Slavic-Latino Connect Night es el 18 de noviembre en Roma Norte. "
+             "Por cierto, el evento Slavic-Latino Connect Night es el 18 de noviembre en Polanco. "
              "¿Cuántos años tienes y a qué te dedicas?"],
             "¿viste el partido del América ayer?", CARLOS, RUN2_BASE)
         assert reason is None
@@ -1576,7 +1574,7 @@ class TestConversationLogic:
             [msg("anna", b, 3 * 1440 + 39) for b in GREETING_EVENT]
         b, reason, _ = revisar(
             ["¡Gracias, Diego! Qué gusto tenerte por aquí.",
-             "El evento Slavic-Latino Connect Night es el 18 de noviembre en Roma Norte, CDMX. Es temática "
+             "El evento Slavic-Latino Connect Night es el 18 de noviembre en Polanco, CDMX. Es temática "
              "de Halloween: puedes venir disfrazado y, si no tienes disfraz, los organizadores te dan una máscara."],
             "hola, perdón, me llamo Diego y sí estoy soltero", {"interest": "event"}, prior,
             extracted={"name": "Diego", "is_single": True}, desde=None)
@@ -1607,7 +1605,7 @@ class TestConversationLogic:
         assert rag.lead_dio_algo("soy Diego", {"name": "Diego"}, {"name": None})
 
     def test_d16_unasked_networking_removed(self):
-        prior = RUN2_BASE + [msg("anna", "Es en Roma Norte, CDMX.", 10),
+        prior = RUN2_BASE + [msg("anna", "Es en Polanco, CDMX.", 10),
                              msg("anna", "¿Cuántos años tienes y a qué te dedicas?", 10)]
         b, reason, _ = revisar(
             ["Incluye bebida de bienvenida y botanas.",
@@ -1969,7 +1967,7 @@ class TestDateWithoutYear:
             GREETING_EVENT + [rag._story_after_photo(BY_ID, {"halloween"})], None, True)
         text = " ".join(out)
         assert "El 18 de noviembre tenemos Slavic-Latino Connect Night" in text
-        assert "Te espero el 18 de noviembre a las 8:30 PM en Roma Norte, CDMX" in text
+        assert "Te espero el 18 de noviembre a las 8:30 PM en Polanco, CDMX" in text
         assert "2026" not in text
 
     def test_year_typed_by_model_removed(self):
@@ -2169,9 +2167,9 @@ class TestOwnerAutoreplyFacts:
             [BY_ID["event_price"]["contenido_es"],
              BY_ID["greeting_hola_evento_4p"]["contenido_es"].split("\n\n")[1]],
             None, True)
-        assert out[0] == "El precio de preventa es de 6000 MXN ~9,000 MXN~."
+        assert out[0] == "El boleto cuesta ~9000 MXN~ $6,000 MXN."      # как в карточке Ани (2026-10-27)
         assert out[1].startswith("El miércoles 18 de noviembre tenemos Slavic-Latino Connect Night en "
-                                 "Roma Norte, CDMX:")
+                                 "Polanco, CDMX:")
 
     def test_attendees_answered_not_silent(self):
         b, reason, _ = check(["Van 30 mujeres eslavas solteras y 30 hombres solteros."],
@@ -2329,7 +2327,7 @@ class TestYesNoAndDomain:
         p = Pipe(monkeypatch, history=RUN2_BASE, lead_extra=CARLOS)
         p.chat_replies = [reply(["Sí."])]
         p.verify = {"afirmaciones": []}
-        r = await rag.generate_reply(p.lead, RUN2_BASE, "¿Es en Roma Norte?")
+        r = await rag.generate_reply(p.lead, RUN2_BASE, "¿Es en Polanco?")
         assert r["action"] == "respond"
 
     @pytest.mark.asyncio
@@ -2687,7 +2685,7 @@ class TestHolaScenario1:
         # посимвольно с бэкапом сценария №1; добавленная фраза — отдельно
         assert r["messages"][0] == backup[0] and r["messages"][2:] == backup[2:]
         assert r["messages"][1] == backup[1] + " " + rag.HALLOWEEN_PHRASE
-        assert rag.HALLOWEEN_PHRASE == "Esta vez es temática de mascarada 🎭"
+        assert rag.HALLOWEEN_PHRASE == "Esta vez es una noche de máscaras 🎭"
         assert "😉" in r["messages"][1]
 
     async def test_question_goes_to_model(self, monkeypatch):

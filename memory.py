@@ -419,7 +419,7 @@ def ya_hecho(prior: list[dict], lead: dict, settings: dict,
         if address and address in text.lower():
             out["direccion_dada"] = when
         theme = (settings.get("event_theme_phrase") or "").strip()
-        if "halloween" in text.lower() or "mascarada" in text.lower() or "[event_theme_phrase]" in text or (theme and theme in text):
+        if "halloween" in text.lower() or "mascarada" in text.lower() or "noche de máscaras" in text.lower() or "[event_theme_phrase]" in text or (theme and theme in text):
             out["halloween_mencionado"] = when
         for tema in hechos_en(text, settings):
             if tema not in out["hechos_dichos"]:
@@ -440,7 +440,7 @@ def ya_hecho(prior: list[dict], lead: dict, settings: dict,
 # лида и без повтора). ya_hecho.hechos_dichos — какие темы уже звучали по текущему ивенту.
 _MONTHS = r"enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre"
 HECHOS = {
-    "halloween": re.compile(r"halloween|mascarada|disfra|m[aá]scara|tem[aá]tic", re.IGNORECASE),
+    "halloween": re.compile(r"halloween|mascarada|m[aá]scaras|disfra|m[aá]scara|tem[aá]tic", re.IGNORECASE),
     "evento_30": re.compile(r"n[uú]mero\s+30|evento\s+30\b|30\s*[º°]", re.IGNORECASE),
     "parejas": re.compile(r"(?:encontrado|encontraron|encuentran)\s+(?:a\s+)?(?:su\s+)?pareja",
                           re.IGNORECASE),

@@ -201,10 +201,10 @@ async def test_english_repeat_guard(monkeypatch):
 async def test_event_branch_repeat_guard(monkeypatch):
     d = Dialog(monkeypatch, lead={"name": "Luis", "is_single": True, "interest": "event"})
     d._add("lead", "hola, vi el evento")
-    d._add("anna", "Es en Roma Norte, CDMX.")
-    d.models["¿y dónde queda?"] = model(["Es en Roma Norte, CDMX."])
+    d._add("anna", "Es en Polanco, CDMX.")
+    d.models["¿y dónde queda?"] = model(["Es en Polanco, CDMX."])
     r = await d.say("¿y dónde queda?")
-    assert "Es en Roma Norte, CDMX." not in (r.get("messages") or [])
+    assert "Es en Polanco, CDMX." not in (r.get("messages") or [])
 
 
 # ── живой прогон 2026-10-24: «hola»/«ok» и повторный вопрос не уходят в тишину ──

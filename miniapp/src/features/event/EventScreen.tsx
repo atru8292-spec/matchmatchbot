@@ -200,7 +200,7 @@ function EventForm({ initial }: { initial: EventSettings }) {
             <Input
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              placeholder="Roma Norte, Ciudad de México"
+              placeholder="Polanco, Ciudad de México"
               leading={<MapPin size={18} />}
             />
           </Field>

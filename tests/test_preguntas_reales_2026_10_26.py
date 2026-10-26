@@ -385,7 +385,7 @@ def test_profession_negation_and_por_mi_cuenta(texto):
 
 @pytest.mark.parametrize("texto,resp,falta", [
     ("¿Cuándo es y dónde?", "Es el 18 de noviembre.", True),
-    ("¿Cuándo es y dónde?", "Es el 18 de noviembre en Roma Norte.", False),
+    ("¿Cuándo es y dónde?", "Es el 18 de noviembre en Polanco.", False),
     ("quiero saber cuánto cuesta", servicio.PRECIO, False),
     ("me gustaría saber dónde es", "Platícame de ti", True),
     ("¿Cuánto cuesta? Y dónde es", "Son 6,000 MXN.", True),

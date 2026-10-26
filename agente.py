@@ -504,7 +504,7 @@ def _historial(mem: dict, user_text: str) -> list[dict]:
 def _evento(settings: dict, lead: dict | None = None, ruta: str = "") -> dict:
     card = interes.tarjeta_evento(settings)
     if card.get("hay_evento"):
-        precio = render("[event_price_nonmember] MXN[event_promo]", settings)
+        precio = render("[event_precio]", settings)      # «~9000 MXN~ $6,000 MXN» (решение владелицы 2026-10-27)
         link = (settings.get("event_link") or "").strip()
         lead = lead or {}
         # ссылка на билет — когда речь про ивент (решение владелицы 2026-10-26); когда её давать — промпт и код (п. 8)
@@ -711,6 +711,20 @@ _PRECIO_SERVICIO_RE = re.compile(r"100\s*%\s*personalizado|se\s+depende\s+de\s+t
 _PODEMOS_HABLAR_RE = re.compile(r"(?<!no\s)\b(?:podemos|puedo|podr[ií]amos)\s+(?:hablar|platicar|conversar)(?:\s+contigo)?\s*(?:un\s+rato\s*)?\?|"
                                 r"\bse\s+puede\s+(?:hablar|platicar)\s*\?|¿\s*(?:platicamos|hablamos)(?:\s+un\s+rato)?\s*\?",
                                 re.IGNORECASE)
+# цена ивента (решение владелицы 2026-10-27): как в карточке Ани, токен подставит sender («~9000 MXN~ $6,000 MXN»)
+PRECIO_EVENTO = "El boleto cuesta [event_precio]."
+_PRECIO_SUBE_RE = re.compile(r"\b(?:va\s+a\s+subir|sube|subir[aá]|subiendo|aumenta\w*|m[aá]s\s+car[oa]\s+(?:despu[eé]s|luego|m[aá]s\s+adelante)|"
+                             r"(?:el\s+)?precio\s+cambia|pr[oó]xima\s+etapa|siguiente\s+etapa)\b|\b[78][,.]?000\b|"
+                             r"\bpreventa\s+(?:termina|acaba|dura|hasta)|\bsolo\s+(?:hasta|por)\s+(?:el|esta|una)", re.IGNORECASE)
+# лид не из Мексики (решение владелицы 2026-10-27): просто «Claro, también ayudamos…», без «Siendo de [страна]…»
+EXTRANJEROS = "Claro, también ayudamos a hombres de otros países 😊"
+_EXTRANJERO_RE = re.compile(r"(?:argentin|colombian|venezolan|peruan|chilen|cuban|brasile|brazil|uruguay|paraguay|"
+                            r"ecuatorian|bolivian|guatemal|hondure|salvadore|nicaragüe|costarricen|panam|dominican|"
+                            r"puertorrique|espa[nñ]ol\b|europe|estadounidense|gringo|canadien|extranjer)\w*|"
+                            r"\b(?:argentina|colombia|venezuela|per[uú]|chile|cuba|brasil|uruguay|paraguay|ecuador|bolivia|"
+                            r"guatemala|honduras|el\s+salvador|nicaragua|costa\s+rica|panam[aá]|espa[nñ]a|estados\s+unidos|"
+                            r"\busa\b|canad[aá]|europa|otro\s+pa[ií]s)\b", re.IGNORECASE)
+_SIENDO_DE_RE = re.compile(r"^\W*siendo\s+de\b|\bsi\s+vives\s+en\s+[^.!?]{1,40}\bte\s+(?:podemos|puedo)\b", re.IGNORECASE)
 _AVISAME_RE = re.compile(r"\bav[ií]same\b|\bme\s+avisas\b", re.IGNORECASE)
 _FRASE_VACIA_RE = re.compile(r"\b(?:solo\s+)?me\s+falta(?:n|r[ií]a|r[ií]an)?\b|\bnecesito\s+saber\b|"
                              r"\btodo\s+el\s+proceso\b|\bgracias\s+por\s+tu\s+mensaje\b|\bte\s+pido\s+unos\s+datos\b", re.IGNORECASE)
@@ -1029,6 +1043,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
             pago_sin_respuesta = ["forma de pago del servicio"]      # способ оплаты услуги — Аня
     elif precio_q and not evento_ctx and not _dijo(mem, interes.PREGUNTA_PREFERENCIA):
         precio = [interes.PREGUNTA_PREFERENCIA]          # неясно, ивент или услуга — её уточнение
+    elif precio_q and evento_ctx and interes.evento_vigente(settings) and render(PRECIO_EVENTO, settings):
+        precio = [PRECIO_EVENTO]          # цена ивента: зачёркнутая и текущая, как в карточке Ани (2026-10-27)
     cita = None
     # звонок перед ивентом (2026-10-27): запись — только после её приглашения (или когда уже записан)
     llamada = tipo_llamada(ruta, mem)
@@ -1080,7 +1096,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     def cerrada(q: str) -> bool:
         """Вопрос, на который уже ответил её текст кодом: цена (её фраза или уточнение), способ оплаты услуги
         (уходит Ане алертом), перенос или время звонка (слот), длительность звонка, зачем фото, следующий ивент."""
-        return bool((precio and servicio._PRICE_Q_RE.search(q)) or (pago_sin_respuesta and _PAGO_RE.search(q))
+        pago_ivento = PRECIO_EVENTO in precio and bool(_PAGO_RE.search(q) or _PIDE_LINK_RE.search(q))
+        return bool((precio and servicio._PRICE_Q_RE.search(q) and not pago_ivento) or (pago_sin_respuesta and _PAGO_RE.search(q))
                     or (cita_msgs and (_REPROGRAMA_RE.search(q) or rag._CALL_RE.search(q)))
                     or (extra_codigo and (_DURACION_RE.search(q) and pregunta_duracion(texto, mem)))
                     or (PARA_QUE_FOTO in extra_codigo and servicio.pregunta_para_que_foto(q))
@@ -1096,7 +1113,9 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         and len(re.findall(r"\w+", _SALUDO_PALABRAS_RE.sub(" ", re.sub(r"\[фото[^\]]*\]", " ", texto)))) > 3
     # без модели: её тексты уже отвечают на всё, что написал лид
     foto_sin_pregunta = "[фото" in texto and bool(cita_msgs) and not has_q(re.sub(r"\[фото[^\]]*\]", " ", texto))
-    if codigo and not pendientes and not por_existir and (not mem["datos_turno"] or solo_datos or cita_msgs) \
+    # цена ивента кодом, а «cómo pago / el link» — отвечает модель (страница билета)
+    pago_evento = PRECIO_EVENTO in precio and bool(_PAGO_RE.search(texto) or _PIDE_LINK_RE.search(texto))
+    if codigo and not pendientes and not por_existir and not pago_evento and (not mem["datos_turno"] or solo_datos or cita_msgs) \
             and ("[фото" not in texto or foto_sin_pregunta):
         if not saludo and not tiene_paso(codigo):
             codigo += siguiente_suyo(lead_turno, mem, texto, ruta, bool(mem["datos_turno"]))      # (6)
@@ -1170,7 +1189,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
             and not _dijo(mem, servicio.FOTOS) and not any(rag.pide_foto(t) for t in rag._salientes(mem)) \
             and not any(rag.pide_foto(b) for b in burbujas) and not _PIDE_LINK_RE.search(texto):
         suyos.append(servicio.FOTOS)
-    suyos = [x for x in suyos if x not in codigo]      # её текст, который код уже кладёт в этот ход, — один раз
+    # её текст, который код уже кладёт в этот ход, — один раз (цена кодом остаётся: она и есть этот текст)
+    suyos = precio + [x for x in suyos[len(precio):] if x not in codigo]
     if not cita and out.get("acepta_llamada") and (ruta != "evento" or evento_invitado(mem)) \
             and not lead.get("videocall_event_id"):
         cita = await _agenda(agenda.slot_para_modelo(lead_fin, texto, agenda.HORA_MIN_LEAD, llamada=llamada))
@@ -1312,6 +1332,30 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         mal_inc = lambda x: bool(re.search(r"\bincluy|\bincluid", x, re.IGNORECASE)) and not (_claves(x) & inc_claves)  # noqa: E731
         quitadas += [x for b in burbujas for x in (rag._sentences(b) or [b]) if mal_inc(x)]
         burbujas = [b for b in (rag._drop_sentences(b, mal_inc) for b in burbujas) if b.strip() and not re.fullmatch(r"[\W_]*", b)]
+    if evento_ctx or PRECIO_EVENTO in precio:
+        # цена ивента: 9000 — только зачёркнутой рядом с 6000; без «va a subir», этапов 7000/8000 и сроков (2026-10-27);
+        # код уже дал цену — модель цену не повторяет
+        def mal_precio(x: str) -> bool:
+            if PRECIO_EVENTO in precio and re.search(r"\d[\d,.]*\s*(?:mxn|pesos)|\$|cuesta|precio", x, re.IGNORECASE) \
+                    and not re.search(r"https?://|p[aá]gina|se\s+paga|pagas|comprar|compras", x, re.IGNORECASE):
+                return True          # цену уже дал код; про оплату и страницу — оставляем
+            if re.search(r"9[,.]?000", x) and not (re.search(r"6[,.]?000", x) and "~" in x):
+                return True
+            return bool(_PRECIO_SUBE_RE.search(x))
+        quitadas += [x for b in burbujas for x in (rag._sentences(b) or [b]) if mal_precio(x)]
+        burbujas = [b for b in (rag._drop_sentences(b, mal_precio) for b in burbujas) if b.strip() and not re.fullmatch(r"[\W_]*", b)]
+        if PRECIO_EVENTO in precio:
+            # «Son 6,000 MXN y se paga en la página…» — цену уже дал код: остаётся «Se paga en la página…»
+            burbujas = [rag._capitalize(re.sub(r"^\W*(?:son|cuesta|es\s+de|el\s+(?:boleto|evento)\s+cuesta)\s+\$?[\d,.]+\s*(?:mxn|pesos)?"
+                                               r"\s*(?:,\s*|y\s+)?", "", b, flags=re.IGNORECASE)) for b in burbujas]
+    if _SIENDO_DE_RE.search(" ".join(burbujas)):
+        # «Siendo de Argentina, te podemos…», «Si vives en Guadalajara te puedo…» — странно звучит (2026-10-27)
+        burbujas = [b for b in (rag._drop_sentences(b, lambda x: bool(_SIENDO_DE_RE.search(x))) for b in burbujas)
+                    if b.strip() and not re.fullmatch(r"[\W_]*", b)]
+        if _EXTRANJERO_RE.search(texto) and EXTRANJEROS not in burbujas:
+            burbujas.insert(0, EXTRANJEROS)
+        elif servicio.ciudad_fuera(texto) and not any("ayudar" in b for b in burbujas):
+            burbujas.insert(0, rag._capitalize(servicio.FUERA_SIN_CIUDAD))
     if ruta == "evento" and not _AGENCIA_RE.search(texto):
         # «6,000 mujeres en la base» — факт агентства; в ветке ивента 6000 — только цена билета (2026-10-27)
         mal6 = lambda x: bool(re.search(r"6[,.]?000", x)) and bool(re.search(r"mujer|chica|base", x, re.IGNORECASE))  # noqa: E731

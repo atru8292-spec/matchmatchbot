@@ -23,7 +23,7 @@ import servicio
 from tests import agenda_stub
 from tests.test_rag_e2e import SETTINGS, Dialog, all_text, model
 
-THEME = "Esta vez es temática de mascarada 🎭"
+THEME = "Esta vez es una noche de máscaras 🎭"
 EV = {**SETTINGS, "event_theme_phrase": THEME}
 AGENCIA = {"interest": "agency"}
 

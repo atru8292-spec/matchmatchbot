@@ -439,7 +439,7 @@ async def dialogos_modelo(solo=None):
                 for k, v in (("tz", "America/Mexico_City"), ("start", "07:00"), ("end", end))}
     from tests.test_rag_e2e import SETTINGS as _S
     ajustes = {**_S, **ventanas, "agency_mode": "model",
-               "event_theme_phrase": "Esta vez es temática de mascarada 🎭"}
+               "event_theme_phrase": "Esta vez es una noche de máscaras 🎭"}
     orden = MODELO
     if solo:
         # порядок — как в LIVE_ONLY (приоритет владелицы), а не как в MODELO

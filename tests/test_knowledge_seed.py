@@ -28,7 +28,7 @@ TIPOS = {"event", "service", "tariff", "faq", "objection", "policy", "style", "s
 TOKENS = {"[event_date]", "[event_start]", "[event_address]", "[event_price_nonmember]",
           "[event_price_next]", "[event_link]", "[course_link]", "[horario_llamada]",
           # 2026-10-22: зачёркнутая старая цена, срок предпродажи, день недели ивента
-          "[event_promo]", "[event_presale_until]", "[event_weekday]",
+          "[event_promo]", "[event_presale_until]", "[event_weekday]", "[event_precio]",
           # 2026-10-23: фраза темы ивента из настроек (пусто — без фразы)
           "[event_theme_phrase]"}
 # Любая ссылка: токен билета, http(s), www., домен .com/.mx (code-review: www.… проходил мимо).
@@ -218,8 +218,7 @@ def test_site_facts_2026_10_21():
     for rid in ("event_includes",):
         assert "botanas" in by_id[rid]["contenido_es"], rid
     # предпродажа с зачёркнутой старой ценой (автоответ владелицы 2026-10-22)
-    assert by_id["event_price"]["contenido_es"] == \
-        "El precio de preventa es de [event_price_nonmember] MXN[event_promo]."
+    assert by_id["event_price"]["contenido_es"] == "El boleto cuesta [event_precio]."    # 2026-10-27
 
 
 def test_owner_autoreply_facts_2026_10_22():

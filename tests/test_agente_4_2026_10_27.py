@@ -22,7 +22,7 @@ from tests.test_agente_2026_10_26 import AGENTE, BY, EVENTO, SALUDO, dialogo, en
 from tests import agenda_stub
 from tests.test_rag_e2e import all_text
 
-TEMA = "Esta vez es temática de mascarada 🎭"
+TEMA = "Esta vez es una noche de máscaras 🎭"
 # настоящий автоответ WhatsApp (начало и конец), его вопрос — «¿Te gustaría participar?»
 AUTO_EVENTO = ("👉 ¡Bienvenido a Match Match Agency! ✨\n\nEstamos organizando un evento exclusivo para solteros:\n\n"
                "🌟 SLAVIC LATINO CONNECT NIGHT \n🗓️ Miercoles 18 de Noviembre 2026\n\n👉 ¿Te gustaría participar?")
@@ -43,7 +43,7 @@ def test_greeting_hola_theme_mascarada():
 def test_greeting_hola_theme_from_settings():
     otra = {**AGENTE, "event_theme_phrase": "Esta vez la noche es de gala ✨"}
     t = " ".join(rag.greeting_hola_bubbles(BY["greeting_hola"], otra))
-    assert "de gala" in t and "mascarada" not in t
+    assert "de gala" in t and "máscaras" not in t
 
 
 def test_greeting_event_and_fact_mascarada():
@@ -466,7 +466,7 @@ def test_not_compliment_to_anna(texto):
 @pytest.mark.asyncio
 async def test_no_call_invite_after_ticket_link(monkeypatch):
     d, g = dialogo(monkeypatch, {**EVENTO, "age": 46, "profession": "sistemas", "photo_received": True},
-                   guion={"dónde": [r(["Es en Roma Norte, CDMX."])]})
+                   guion={"dónde": [r(["Es en Polanco, CDMX."])]})
     ya_saludo(d)
     d._add("anna", rag.BUY_LINK.replace("[event_link]", AGENTE["event_link"]))
     res = await d.say("¿dónde es?")

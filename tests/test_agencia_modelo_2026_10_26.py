@@ -80,7 +80,7 @@ async def test_model_no_second_greeting(monkeypatch, hola, segundo):
 async def test_model_hola_then_event_gets_event_facts(monkeypatch):
     d = Dialog(monkeypatch, settings=MODEL)
     seen = scripted(monkeypatch, d, {"Hola": [SALUDO],
-                                     "hay algún evento?": [m(["Sí, el 18 de noviembre en Roma Norte, CDMX."])]})
+                                     "hay algún evento?": [m(["Sí, el 18 de noviembre en Polanco, CDMX."])]})
     await d.say("Hola")
     await d.say("hay algún evento?")
     # «evento» в сообщении — ветка ивента, как и раньше (её не меняем); модель — промпт ивента

@@ -115,13 +115,13 @@ async def test_p1_agency_event_question_real_facts_then_preference(monkeypatch):
     d = pitched(started(Dialog(monkeypatch, lead={**lead_ready(), "name": "Carlos"})))
     seen = capture_context(monkeypatch, d)
     d.models["y hay algún evento?"] = model(
-        ["Sí, el 18 de noviembre tenemos Slavic-Latino Connect Night en Roma Norte, CDMX."],
+        ["Sí, el 18 de noviembre tenemos Slavic-Latino Connect Night en Polanco, CDMX."],
         fuentes=["event_date_time"])
     r = await d.say("y hay algún evento?")
     assert d.lead["interest"] == "both" and calls == ["y hay algún evento?"]
     ev = [f for f in seen[-1]["fichas"] if f["id"].startswith("event_")]
     fichas = " ".join(f["contenido_es"] for f in ev)
-    assert "18 de noviembre" in fichas and "Roma Norte, CDMX" in fichas and "[" not in fichas
+    assert "18 de noviembre" in fichas and "Polanco, CDMX" in fichas and "[" not in fichas
     assert "aquí puedes apartar" not in fichas.lower(), "ссылку на билет ветка агентства не получает"
     assert all_text(r)[-1] == interes.PREGUNTA_PREFERENCIA
     r = await d.say("me interesa el evento")
@@ -134,7 +134,7 @@ async def test_p1_agency_event_question_real_facts_then_preference(monkeypatch):
 async def test_p1_preference_question_only_once(monkeypatch):
     router(monkeypatch, {"y hay algún evento?": "both", "¿y es en la noche?": "both"})
     d = pitched(started(Dialog(monkeypatch, lead={**lead_ready(), "name": "Carlos"})))
-    d.models["y hay algún evento?"] = model(["Sí, es el 18 de noviembre en Roma Norte, CDMX."])
+    d.models["y hay algún evento?"] = model(["Sí, es el 18 de noviembre en Polanco, CDMX."])
     d.models["¿y es en la noche?"] = model(["Sí, empieza a las 8:30 PM."])
     await d.say("y hay algún evento?")
     r = await d.say("¿y es en la noche?")
@@ -165,7 +165,7 @@ def test_hechos_evento_active_rendered():
     assert "18 de noviembre" in texts and "8:30 PM" in texts and "[" not in texts
     assert "6000" not in texts, "цена ивента — только если спросил"
     priced = " ".join(f["contenido_es"] for f in interes.hechos_evento(by_id, SETTINGS, "¿cuánto cuesta el evento?"))
-    assert "6000 MXN" in priced
+    assert "$6,000 MXN" in priced
 
 
 # ───────────────────────── метки [..] в ответе агентства ─────────────────────────
@@ -188,11 +188,11 @@ async def test_label_in_agency_answer_retried(monkeypatch):
     router(monkeypatch, {"y hay algún evento?": "both"})
     d = pitched(started(Dialog(monkeypatch, lead={**lead_ready(), "name": "Carlos"})))
     _scripted_model(monkeypatch, d, "y hay algún evento?", [
-        model(["Sí, es el [event_date] en Roma Norte, CDMX."]),
-        model(["Sí, es el 18 de noviembre en Roma Norte, CDMX."])])
+        model(["Sí, es el [event_date] en Polanco, CDMX."]),
+        model(["Sí, es el 18 de noviembre en Polanco, CDMX."])])
     r = await d.say("y hay algún evento?")
     assert d.model_calls.count("y hay algún evento?") == 2
-    assert all_text(r)[0] == "Sí, es el 18 de noviembre en Roma Norte, CDMX."
+    assert all_text(r)[0] == "Sí, es el 18 de noviembre en Polanco, CDMX."
 
 
 @pytest.mark.asyncio
@@ -200,10 +200,10 @@ async def test_label_in_agency_answer_stripped_after_retry(monkeypatch):
     router(monkeypatch, {"y hay algún evento?": "both"})
     d = pitched(started(Dialog(monkeypatch, lead={**lead_ready(), "name": "Carlos"})))
     _scripted_model(monkeypatch, d, "y hay algún evento?", [
-        model(["Sí, es en Roma Norte, CDMX [event_theme_phrase]."])])
+        model(["Sí, es en Polanco, CDMX [event_theme_phrase]."])])
     r = await d.say("y hay algún evento?")
     assert d.model_calls.count("y hay algún evento?") == 2
-    assert all_text(r)[0] == "Sí, es en Roma Norte, CDMX."
+    assert all_text(r)[0] == "Sí, es en Polanco, CDMX."
 
 
 # ───────────────────────── проблема 2: ивент → «algo más personal» → запись ─────────────────────────
@@ -356,7 +356,7 @@ async def test_agency_event_question_gets_event_card(monkeypatch, settings, hay)
     card = seen[-1]["evento_actual"]
     assert card["hay_evento"] is hay
     if hay:
-        assert card["cuando"] == "miércoles 18 de noviembre, 8:30 PM" and card["lugar"] == "Roma Norte, CDMX"
+        assert card["cuando"] == "miércoles 18 de noviembre, 8:30 PM" and card["lugar"] == "Polanco, CDMX"
     else:
         assert "cuando" not in card and card["nota"] == interes.SIN_EVENTO
 

@@ -91,8 +91,8 @@ async def test_hola_then_quiero_conocer_no_second_greeting(monkeypatch):
 @pytest.mark.parametrize("activo,halloween", [("1", True), ("0", False)])
 @pytest.mark.asyncio
 async def test_halloween_phrase_follows_event(monkeypatch, activo, halloween):
-    ajustes = {**MODEL, "event_active": activo, "event_theme_phrase": "Esta vez es temática de mascarada 🎭"}
-    plantilla = {**TEMPLATES, "event_active": activo, "event_theme_phrase": "Esta vez es temática de mascarada 🎭"}
+    ajustes = {**MODEL, "event_active": activo, "event_theme_phrase": "Esta vez es una noche de máscaras 🎭"}
+    plantilla = {**TEMPLATES, "event_active": activo, "event_theme_phrase": "Esta vez es una noche de máscaras 🎭"}
     dm, rm = await _primero(monkeypatch, ajustes, "Hola")
     dt, rt = await _primero(monkeypatch, plantilla, "Hola")
     assert all_text(rm) == all_text(rt) and dm.model_calls == []

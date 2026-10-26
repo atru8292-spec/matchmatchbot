@@ -36,7 +36,7 @@ MODELS = [m.strip() for m in os.environ.get("LIVE_MODELS", "gpt-4.1").split(",")
 PRICE = {"gpt-4.1": (2.0, 8.0), "gpt-4.1-mini": (0.4, 1.6), "gpt-4o": (2.5, 10.0), "gpt-4o-mini": (0.15, 0.6),
          "gpt-5": (1.25, 10.0), "gpt-5-mini": (0.25, 2.0)}
 STATE = {"calls": 0, "usd": 0.0, "stopped": None, "embed_usd": 0.0}
-AJUSTES = {**SETTINGS, **VENTANAS, "agency_mode": "model", "event_theme_phrase": "Esta vez es temática de mascarada 🎭"}
+AJUSTES = {**SETTINGS, **VENTANAS, "agency_mode": "model", "event_theme_phrase": "Esta vez es una noche de máscaras 🎭"}
 REAL_LLAMAR = agente._llamar
 REAL_EMBED = rag._embed_batch
 

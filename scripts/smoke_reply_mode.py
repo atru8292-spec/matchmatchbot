@@ -46,11 +46,11 @@ NOW = datetime.now(timezone.utc)
 LINK = "https://www.rusaencdmx.com/18-11-26-slavic-latino-night-halloween"
 EVENT_SETTINGS = {
     "event_active": "1", "event_date": "2026-11-18", "event_time": "8:30 PM",
-    "event_start": "8:30 PM", "event_end": "12:00 AM", "event_address": "Roma Norte, CDMX",
+    "event_start": "8:30 PM", "event_end": "12:00 AM", "event_address": "Polanco, CDMX",
     "event_price_member": "", "event_price_nonmember": "6000", "event_price_next": "",
     # автоответ владелицы 2026-10-22: preventa 6,000, зачёркнутая 9,000, без лестницы цен
     "event_price_old": "9,000", "event_link": LINK, "bot_paused": "0",
-    "event_theme_phrase": "Esta vez es temática de mascarada 🎭",
+    "event_theme_phrase": "Esta vez es una noche de máscaras 🎭",
 }
 ANNOUNCED = "2026-10-20T17:45:22+00:00"
 # Настройки конкретного диалога поверх EVENT_SETTINGS (диалог 15: без зачёркнутой цены).
@@ -74,7 +74,7 @@ def M(sender_, text, minutes_ago, manual=False, meta=None):
 
 
 def _rendered(bubbles):
-    return [b.replace("[event_date]", "18 de noviembre").replace("[event_address]", "Roma Norte, CDMX")
+    return [b.replace("[event_date]", "18 de noviembre").replace("[event_address]", "Polanco, CDMX")
             for b in bubbles]
 
 
@@ -101,7 +101,7 @@ PHOTO_OK = "[фото одобрено]"
 PHOTO_CAPTION = "[фото с подписью] "
 AUTO_GREETING = ("👉 ¡Bienvenido a Match Match Agency! ✨\n\nEstamos organizando un evento exclusivo "
                  "para solteros: SLAVIC LATINO CONNECT NIGHT, Miércoles 18 de Noviembre, $6,000 MXN "
-                 "PREVENTA, Roma Norte, CDMX.")
+                 "PREVENTA, Polanco, CDMX.")
 DIALOGS = [
     # Ссылка на ивент — только после одобренного фото (решение владелицы 2026-10-22).
     ("1. Ивент с нуля: покупка до фото, потом фото", [], {}, [
@@ -149,14 +149,14 @@ DIALOGS = [
      BASE_LEAD, ["¿al final cuántas mujeres van?", "¿y cómo se paga el boleto, como me dijiste?"]),
     ("13. Без фото после двух просьб, хочет купить",
      BASE_EVENT + [M("anna", "¿Me mandas una foto tuya?", 20), M("lead", "¿dónde es?", 15),
-                   M("anna", "Es en Roma Norte, CDMX. ¿Me mandas una foto tuya?", 14)],
+                   M("anna", "Es en Polanco, CDMX. ¿Me mandas una foto tuya?", 14)],
      {**BASE_LEAD, "age": 38, "profession": "ingeniero"}, ["¿cómo compro el boleto?"]),
     ("14. Сбой OpenAI посреди диалога", BASE_EVENT, BASE_LEAD,
      ["¿qué incluye?", FAIL_MARK + "¿a qué hora empieza?", "¿hay que ir disfrazado?"]),
     ("15. Без зачёркнутой старой цены", BASE_EVENT, BASE_LEAD, ["¿cuánto cuesta?"],
      {"event_price_old": ""}),
     ("16. Игнорирует вопрос о возрасте, три вопроса подряд",
-     BASE_EVENT + [M("anna", "Es en Roma Norte, CDMX.", 10),
+     BASE_EVENT + [M("anna", "Es en Polanco, CDMX.", 10),
                    M("anna", "¿Cuántos años tienes y a qué te dedicas?", 10)],
      BASE_LEAD, ["¿qué incluye?", "¿hay que ir disfrazado?", "¿a qué hora empieza?"]),
     # Решения владелицы 2026-10-22: новое приветствие, автоприветствие, факты из автоответа.

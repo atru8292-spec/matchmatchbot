@@ -1363,7 +1363,8 @@ def _capitalize(b: str) -> str:
     return b[:1].upper() + b[1:]
 
 
-PRICE_SENTENCE = "El precio de preventa es de [event_price_nonmember] MXN[event_promo]."
+# цена ивента как в карточке Ани «~9000 MXN~ $6,000 MXN» (решение владелицы 2026-10-27, токен [event_precio])
+PRICE_SENTENCE = "El boleto cuesta [event_precio]."
 # Лестница цен убрана (2026-10-22): «más adelante el precio sube», «la siguiente etapa».
 _LADDER_RE = re.compile(r"m[aá]s\s+adelante\s+(?:el\s+precio\s+)?sube|precio\s+sube|"
                         r"siguiente\s+(?:etapa|precio|es\s+de)|despu[eé]s\s+(?:sube|costar[aá])", re.IGNORECASE)
@@ -3469,7 +3470,7 @@ _BARE_GREETING_RE = re.compile(
 # владелицы 2026-10-22). Сценарий №1 в БД не меняется.
 # Тема ивента 18 ноября — маскарад (решение владелицы 2026-10-27, было Halloween). Берётся из настроек
 # (event_theme_phrase), эта фраза — запасная, если настройка пуста. Имя константы прежнее.
-HALLOWEEN_PHRASE = "Esta vez es temática de mascarada 🎭"
+HALLOWEEN_PHRASE = "Esta vez es una noche de máscaras 🎭"
 _EVENT_PARAGRAPH_END = "una relación seria."
 
 
@@ -4098,7 +4099,7 @@ def sin_respuesta_real(user_text: str, bubbles: list[str], preguntas: list[dict]
 
 
 def sin_tema_repetido(result: dict, mem: dict) -> dict:
-    """Тему ивента («Esta vez es temática de mascarada 🎭») говорим один раз за диалог: уже
+    """Тему ивента («Esta vez es una noche de máscaras 🎭») говорим один раз за диалог: уже
     сказали — из нового ответа фразу убираем (решение Арины 2026-10-23: спросит — ответим)."""
     if not mem["ya_hecho"].get("halloween_mencionado"):
         return result

@@ -234,7 +234,7 @@ async def test_reminder_t_minus_1_still_goes_to_paid_lead(monkeypatch):
     from zoneinfo import ZoneInfo
     monkeypatch.setattr(db, "get_settings", AsyncMock(return_value={
         "event_active": "1", "event_date": "2026-11-18", "event_start": "8:30 PM",
-        "event_address": "Roma Norte, CDMX", "event_link": LINK}))
+        "event_address": "Polanco, CDMX", "event_link": LINK}))
     monkeypatch.setattr(db, "get_scenario_template", AsyncMock(return_value="mañana [hora] [dirección]"))
     monkeypatch.setattr(db, "event_recipients", AsyncMock(return_value=[
         {"phone": "wa_5215512345678", "whatsapp_name": None, "name": "Jorge", "funnel_stage": "event_attended"}]))

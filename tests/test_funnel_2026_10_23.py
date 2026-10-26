@@ -22,7 +22,7 @@ import sender
 from debounce import Debouncer
 from tests.test_rag_e2e import SETTINGS, Dialog, all_text, model
 
-THEME = "Esta vez es temática de mascarada 🎭"
+THEME = "Esta vez es una noche de máscaras 🎭"
 EV = {**SETTINGS, "event_theme_phrase": THEME}
 GRACIAS = ("¡Muchas gracias!", "¡Gracias, {n}!", "¡Qué bien, gracias!")
 

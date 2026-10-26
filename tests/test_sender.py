@@ -477,9 +477,9 @@ class TestLinkPlaceholders:
 
     async def test_fills_event_vars(self, monkeypatch, db_pool):
         monkeypatch.setattr(sender.db, "get_settings", AsyncMock(return_value={"event_active": "1", 
-            "event_address": "Roma Norte", "event_date": "22 de julio"}))
+            "event_address": "Polanco", "event_date": "22 de julio"}))
         out = await sender._fill_event_vars("en [event_address], el [event_date]")
-        assert out == "en Roma Norte, el 22 de julio"
+        assert out == "en Polanco, el 22 de julio"
 
     async def test_event_men_women_not_substituted(self, monkeypatch, db_pool):
         # event_men/event_women убраны из переменных ивента — токен НЕ подставляется
@@ -676,7 +676,7 @@ class TestServiceTextGuard:
 
     @pytest.mark.parametrize("text", [
         "Hola Carlos! 🤍 ¿cómo estás?", "El evento cuesta $6,000 MXN ~9,000 MXN~",
-        "https://www.rusaencdmx.com/curso", "Te espero a las 8:30 PM en Roma Norte, CDMX ✨",
+        "https://www.rusaencdmx.com/curso", "Te espero a las 8:30 PM en Polanco, CDMX ✨",
         "Sí, claro (sin problema)", "Mi horario es de 7am a 2pm, hora de Ciudad de México",
         "Error mío, perdón 😅", "Nos vemos el 14 de octubre de 2026", "",
     ])

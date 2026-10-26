@@ -26,7 +26,7 @@ import memory
 NOW = datetime(2026, 10, 22, 18, 0, tzinfo=timezone.utc)
 LINK = "https://www.rusaencdmx.com/18-11-26-slavic-latino-night-halloween"
 SETTINGS = {"event_active": "1", "event_date": "2026-11-18", "event_start": "8:30 PM",
-            "event_address": "Roma Norte, CDMX", "event_price_nonmember": "6000",
+            "event_address": "Polanco, CDMX", "event_price_nonmember": "6000",
             "event_price_old": "9,000", "event_link": LINK}
 PHONE = "wa_79635708880"
 PHOTO_OK = "[фото одобрено]"

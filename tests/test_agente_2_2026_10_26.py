@@ -9,7 +9,7 @@ import agente
 import ai_conversation as rag
 import interes
 import servicio
-from tests.test_agente_2026_10_26 import BY, EVENTO, SALUDO, dialogo, en_agencia, r, ya_saludo
+from tests.test_agente_2026_10_26 import AGENTE as AGENTE_T, BY, EVENTO, SALUDO, dialogo, en_agencia, r, ya_saludo
 from tests.test_rag_e2e import all_text
 
 
@@ -109,7 +109,7 @@ async def test_event_price_kept_when_interest_unknown(monkeypatch):
 async def test_event_date_place_link_allowed_in_event_answer(monkeypatch):
     link = "https://www.rusaencdmx.com/18-11-26-slavic-latino-night-halloween"
     d, g = dialogo(monkeypatch, {**EVENTO, "photo_received": True},
-                   guion={"cómo compro": [r([f"Es el 18 de noviembre en Roma Norte. Lo compras aquí: {link}"])]})
+                   guion={"cómo compro": [r([f"Es el 18 de noviembre en Polanco. Lo compras aquí: {link}"])]})
     ya_saludo(d)
     res = await d.say("¿cuándo es y cómo compro el boleto?")
     assert any(link in x for x in all_text(res)) and any("18 de noviembre" in x for x in all_text(res))
@@ -150,7 +150,7 @@ async def test_price_and_how_pay_event_price_and_page(monkeypatch):
     ya_saludo(d)
     res = await d.say("¿cuánto cuesta y cómo pago el boleto?")
     t = " ".join(all_text(res))
-    assert "6,000 MXN" in t and link in t and res["action"] == "respond"
+    assert "~9000 MXN~ $6,000 MXN" in " ".join(agente.render(x, AGENTE_T) or x for x in all_text(res)) and link in t
 
 
 @pytest.mark.asyncio

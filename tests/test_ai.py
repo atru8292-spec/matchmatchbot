@@ -2921,14 +2921,14 @@ class TestEventGreetingScenario2:
 
 
 class TestEventThemePhraseToken:
-    S = {"event_active": "1", "event_date": "2026-11-18", "event_address": "Roma Norte, CDMX"}
+    S = {"event_active": "1", "event_date": "2026-11-18", "event_address": "Polanco, CDMX"}
     MSG1 = _S2_TEMPLATE.split("\n\n")[0]
 
     @pytest.mark.parametrize("value,expected_end", [
-        ("Esta vez es temática de mascarada 🎭", "relación seria. Esta vez es temática de mascarada 🎭"),
+        ("Esta vez es una noche de máscaras 🎭", "relación seria. Esta vez es una noche de máscaras 🎭"),
         ("", "relación seria."),
         (None, "relación seria."),
-        ("  Esta vez es temática de mascarada 🎭  ", "relación seria. Esta vez es temática de mascarada 🎭"),
+        ("  Esta vez es una noche de máscaras 🎭  ", "relación seria. Esta vez es una noche de máscaras 🎭"),
     ])
     async def test_fill(self, value, expected_end):
         s = dict(self.S)

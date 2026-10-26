@@ -64,14 +64,14 @@
 
 **Текст (es):**
 
-> El precio de preventa es de [event_price_nonmember] MXN[event_promo].
+> El boleto cuesta [event_precio].
 
 **Перевод:** Цена предпродажи [цена] MXN (зачёркнутая старая цена, если задана).
 
 - **Когда:** ¿cuánto cuesta?, ¿cuánto es?, precio del evento, ¿qué precio tiene el boleto?, costo
-- **Как отвечать (для модели):** Tal cual, con los tokens: el sistema pone la cifra y, si existe, el precio anterior tachado. Sin enlace salvo que pregunte cómo comprar. Sin presión ni urgencia. Nunca otra cifra.
+- **Как отвечать (для модели):** Solo si pregunta el precio del evento. Tal cual: el precio anterior tachado y el actual, como lo pone el sistema. No digas que el precio va a subir, no hables de otras etapas ni de fechas límite. Sin enlace salvo que pregunte cómo comprar.
 - **Флаги:** действие: ответить; можно почти дословно; действует до 2026-11-18
-- **Источник:** автоответ владелицы 2026-10-22 (подтверждено, приоритет над сайтом)
+- **Источник:** решение владелицы 2026-10-27: как в карточке Ани «~9000 MXN~ $6,000 MXN»
 
 ### `event_price_steps` · El precio sube por etapas · ✅ подтверждено
 
@@ -238,31 +238,31 @@
 - **Флаги:** действие: ответить; можно почти дословно; действует до 2026-11-18
 - **Источник:** решение владелицы
 
-### `event_halloween` · Temática Halloween · ✅ подтверждено
+### `event_halloween` · Temática del evento · ✅ подтверждено
 
 **Текст (es):**
 
-> Esta vez es temática de mascarada 🎭
+> Esta vez es una noche de máscaras 🎭
 
-**Перевод:** Тема маскарад 🎭
+**Перевод:** Тема: ночь масок 🎭
 
-- **Когда:** ¿hay que ir disfrazado?, ¿cómo me visto?, vestimenta, dress code, ¿es de Halloween?, disfraz, máscara
-- **Как отвечать (для модели):** Solo si pregunta por el disfraz, la temática o cómo vestirse; no lo repitas si ya se dijo, salvo que pregunte otra vez. Si pregunta cómo vestirse fuera del disfraz, no inventes un código de vestimenta: falta_dato.
+- **Когда:** ¿cuál es la temática?, ¿es de Halloween?, ¿de qué es la fiesta?, ¿tiene tema el evento?
+- **Как отвечать (для модели):** Solo si pregunta por la temática; no lo repitas si ya se dijo. Para ropa, máscara o disfraz: event_costume_optional.
 - **Флаги:** действие: ответить; можно почти дословно; действует до 2026-11-18
-- **Источник:** №2, промпт
+- **Источник:** решение владелицы 2026-10-27: «Esta vez es una noche de máscaras 🎭»
 
-### `event_costume_optional` · El disfraz no es obligatorio · ✅ подтверждено
+### `event_costume_optional` · Código de vestimenta y máscara · ✅ подтверждено
 
 **Текст (es):**
 
-> Ir disfrazado no es obligatorio.
+> Ven con un esmoquin elegante o traje, nosotros te damos una máscara elegante. Todos los invitados llevarán máscara.
 
-**Перевод:** Костюм не обязателен.
+**Перевод:** Приходить в элегантном смокинге или костюме, маску даём мы, все гости будут в масках.
 
-- **Когда:** ¿es obligatorio ir disfrazado?, ¿tengo que ir disfrazado?, no tengo disfraz
-- **Как отвечать (для модели):** Junto con event_halloween si pregunta por el disfraz.
+- **Когда:** ¿cómo me visto?, ¿qué me pongo?, ¿hay dress code?, vestimenta, ¿tengo que llevar máscara?, ¿tengo que ir disfrazado?, ¿es obligatorio ir disfrazado?, no tengo disfraz, máscara, disfraz, traje
+- **Как отвечать (для модели):** Solo si pregunta por la ropa, la máscara o el disfraz. Con tus palabras, corto: esmoquin elegante o traje; la máscara elegante se la damos nosotros; todos llevan máscara. Nada de disfraces de Halloween.
 - **Флаги:** действие: ответить; действует до 2026-11-18
-- **Источник:** подтверждено владелицей 2026-10-22; сайт: «Puedes venir disfrazado o, si lo prefieres, nosotros te proporcionaremos una máscara»
+- **Источник:** решение владелицы 2026-10-27 (сверено со страницей билета)
 
 ### `event_single_confirmation` · Al comprar confirma que está soltero · ✅ подтверждено
 
@@ -822,7 +822,7 @@
 **Перевод:** Привет! 🤍 / Я Анна, основательница… могу лично подобрать женщин… или ближайший ивент в Мехико (+ «в этот раз маскарад 🎭», если ивент включён) / Главное — правильные женщины ❤️
 
 - **Когда:** hola, buenas, buenos días, hola qué tal, información, quiero información, info, ¿qué ofrecen?
-- **Как отвечать (для модели):** Lo envía el sistema DOSLOVNO, sin modelo, al primer mensaje del lead sin pregunta (saludo «hola», «buenas»…). Si el evento está activo y su fecha no pasó, el sistema añade al final del párrafo del evento «Esta vez es temática de mascarada 🎭». Nombre y «¿estás soltero?» van en la siguiente respuesta.
+- **Как отвечать (для модели):** Lo envía el sistema DOSLOVNO, sin modelo, al primer mensaje del lead sin pregunta (saludo «hola», «buenas»…). Si el evento está activo y su fecha no pasó, el sistema añade al final del párrafo del evento «Esta vez es una noche de máscaras 🎭». Nombre y «¿estás soltero?» van en la siguiente respuesta.
 - **Флаги:** действие: ответить; можно почти дословно; дословно без модели при условии `{"primer_mensaje_del_lead": true, "pregunta_concreta": false, "presentacion_hecha": false, "interes": ["sin_definir"], "auto_saludo": false}`
 - **Источник:** сценарий №1 дословно (бэкап scenarios_all_before_rag_20261022T040921Z, одобрен владелицей); 2026-10-22: приветствие на голое «hola»
 
@@ -832,7 +832,7 @@
 
 > ¡Hola! Soy Anna, fundadora de Match Match Agency 🤍
 >
-> El [event_weekday] [event_date] tenemos Slavic-Latino Connect Night en [event_address]: una noche para conocer en persona a mujeres eslavas solteras que viven en CDMX y buscan una relación seria. Esta vez es temática de mascarada 🎭
+> El [event_weekday] [event_date] tenemos Slavic-Latino Connect Night en [event_address]: una noche para conocer en persona a mujeres eslavas solteras que viven en CDMX y buscan una relación seria. Esta vez es una noche de máscaras 🎭
 >
 > Y si prefieres algo más personal, también puedo presentarte mujeres que seleccione especialmente para ti.
 >

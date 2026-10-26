@@ -140,8 +140,10 @@ _EVENT_VAR_KEYS = ("event_address", "event_date", "event_time",
                    "event_price_next",
                    # предпродажа до даты, день недели ивента, зачёркнутая цена (2026-10-22)
                    "event_presale_until", "event_weekday", "event_promo",
-                   # тема ивента («Esta vez es temática de mascarada 🎭»); пусто → без фразы
-                   "event_theme_phrase")
+                   # тема ивента («Esta vez es una noche de máscaras 🎭»); пусто → без фразы
+                   "event_theme_phrase",
+                   # цена ивента как в карточке Ани: «~9000 MXN~ $6,000 MXN» (решение владелицы 2026-10-27)
+                   "event_precio")
 
 # Испанские месяцы для человекочитаемой даты в сообщениях лиду.
 _ES_MONTHS = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
@@ -163,7 +165,18 @@ def _fmt_date_es(iso: str) -> str:
 
 _ES_WEEKDAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 # Производные токены: значение считается из другой настройки.
-_DERIVED_KEYS = {"event_weekday": "event_date", "event_promo": "event_price_old"}
+_DERIVED_KEYS = {"event_weekday": "event_date", "event_promo": "event_price_old",
+                 "event_precio": ("event_price_nonmember", "event_price_old")}
+
+
+def precio_evento(settings: dict) -> str | None:
+    """«~9000 MXN~ $6,000 MXN» (зачёркнутая старая и текущая) или «$6,000 MXN» без старой; цены нет — None."""
+    nuevo = re.sub(r"\D", "", settings.get("event_price_nonmember") or "")
+    if not nuevo:
+        return None
+    viejo = re.sub(r"\D", "", settings.get("event_price_old") or "")
+    actual = f"${int(nuevo):,} MXN"
+    return f"~{viejo} MXN~ {actual}" if viejo and viejo != nuevo else actual
 
 
 def _iso_date(v: str):
@@ -180,6 +193,8 @@ def event_token_value(key: str, settings: dict, today=None) -> str | None:
     None (срок предпродажи прошёл). event_weekday — день недели из event_date.
     event_promo — « ~9,000 MXN~» (зачёркнутая старая цена) или пусто, если event_price_old нет.
     """
+    if key == "event_precio":
+        return precio_evento(settings)
     if key == "event_promo":
         old = (settings.get("event_price_old") or "").strip()
         return f" ~{old} MXN~" if old else ""
@@ -217,7 +232,11 @@ async def _fill_event_vars(text: str) -> str | None:
     present = [k for k in _EVENT_VAR_KEYS if f"[{k}]" in text]
     if not present and "[event_link]" not in text:
         return text
-    keys = sorted({_DERIVED_KEYS.get(k, k) for k in present} | {"event_active"})
+    keys = set()
+    for k in present:
+        d = _DERIVED_KEYS.get(k, k)
+        keys |= set(d) if isinstance(d, tuple) else {d}
+    keys = sorted(keys | {"event_active"})
     s = await db.get_settings(keys)
     # Ивент выключен (прошёл/не анонсирован) или нужное значение не задано — баббл с
     # датой/ценой/адресом/ссылкой ивента НЕ отправляем (None = дроп), а не шлём «дыру»

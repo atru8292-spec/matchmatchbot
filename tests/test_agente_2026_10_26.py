@@ -18,7 +18,7 @@ from tests.test_agencia_modelo_2026_10_26 import VENTANAS
 from tests.test_rag_e2e import SETTINGS, Dialog, all_text
 
 AGENTE = {**SETTINGS, **VENTANAS, "agency_mode": "model",
-          "event_theme_phrase": "Esta vez es temática de mascarada 🎭", "course_link": "https://rusaencdmx.com/curso"}
+          "event_theme_phrase": "Esta vez es una noche de máscaras 🎭", "course_link": "https://rusaencdmx.com/curso"}
 SEED = knowledge.load_seed()
 BY = {r["id"]: r for r in SEED}
 SALUDO = rag.greeting_hola_bubbles(BY["greeting_hola"], AGENTE)
@@ -197,7 +197,7 @@ async def test_three_questions_all_answered_or_alerted(monkeypatch):
 async def test_first_hola_greeting_verbatim_no_model(monkeypatch):
     d, g = dialogo(monkeypatch)
     res = await d.say("Hola")
-    assert all_text(res) == SALUDO and "mascarada" in SALUDO[1] and g.contextos == []
+    assert all_text(res) == SALUDO and "noche de máscaras" in SALUDO[1] and g.contextos == []
 
 
 @pytest.mark.parametrize("primero", [("", True), ("hola, esta soy yo", True)])
@@ -669,7 +669,8 @@ def test_owner_facts_script(monkeypatch):
     import sys
     from scripts import add_facts_2026_10_26 as sc, import_knowledge
     assert set(sc.FACT_IDS) == {"event_frequency", "event_women_location", "event_call_duration", "agency_women_origin",
-                                "event_women_ages", "agency_women_ages",
+                                "event_women_ages", "agency_women_ages", "event_halloween", "event_costume_optional",
+                                "event_price", "event_price_steps",
                                 "agency_women_location", "agency_clients_main", "service_women_location",
                                 "agency_clients_countries"}
     assert sc.main(["--commit"]) == 2

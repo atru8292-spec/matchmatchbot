@@ -949,7 +949,7 @@ class TestDayOf:
     _SETTINGS = {
         "event_active": "1",
         "event_date": "2026-07-22", "event_time": "8:30 PM", "event_start": "8:30 PM",
-        "event_end": "12:00 AM", "event_address": "Roma Norte",
+        "event_end": "12:00 AM", "event_address": "Polanco",
         "event_link": "https://tix.example/22",
         "course_link": "https://cursos.example",
     }
@@ -970,7 +970,7 @@ class TestDayOf:
     def test_preview_renders_both_templates(self, client):
         d = client.get("/api/mini/event/day-of/preview").json()
         a = " ".join(d["templateA"]); b = " ".join(d["templateB"])
-        assert "8:30 PM" in a and "Roma Norte" in a
+        assert "8:30 PM" in a and "Polanco" in a
         assert "https://tix.example/22" not in a          # A — без ссылки
         assert "https://tix.example/22" in b              # B — со ссылкой
 
