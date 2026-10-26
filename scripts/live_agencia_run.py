@@ -30,6 +30,7 @@ import escalation  # noqa: E402
 import filters  # noqa: E402
 import knowledge  # noqa: E402
 import memory  # noqa: E402
+import pago_recibo  # noqa: E402
 import main as bot_main  # noqa: E402
 import sender  # noqa: E402
 import servicio  # noqa: E402
@@ -130,17 +131,47 @@ def _row(row: dict) -> None:
                                ensure_ascii=False, default=str) + "\n")
 
 
+async def _ruteo_main(d, text, photo, dialog, alerts0) -> bool:
+    """Решение filters.decide и то, что с ним делает main, без модели. True — ход обработан."""
+    combined = "\n".join(x for x in (text, "[photo received]" if photo else "") if x)
+    dec = filters.decide(d.lead, False, combined, d.lead["phone"], frozenset({d.lead["phone"]}))
+    if dec.action == "needs_ai":
+        return False
+    d._add("lead", combined)
+    msgs, who = [], f"тишина (код, {dec.action})"
+    if dec.action == "payment_claim":
+        msgs, who = [pago_recibo.ACK], "код (оплата: ответ и алерт Ане)"
+        STATE.setdefault("alerts", []).append("💳 (алерт об оплате, не отправлено)")
+        for b in msgs:
+            d._add("anna", b)
+    elif dec.action in ("companion_question", "call_request", "silent_language"):
+        d.lead["mode"] = "manual"
+        STATE.setdefault("alerts", []).append(f"(алерт Ане: {dec.reason}, не отправлено)")
+    print(f"    [ход] {dialog} | {combined!r} | {who} | {msgs}", file=sys.stderr)
+    _row({"d": dialog, "lead": combined, "who": who, "msgs": msgs, "silent_reason": dec.reason,
+          "model_calls": 0, "mode": d.lead.get("mode"), "alerts": _new_alerts(alerts0),
+          "perfil": {k: d.lead.get(k) for k in ("interest", "name", "age", "is_single", "profession",
+                                                 "email", "photo_received") if d.lead.get(k) is not None}})
+    return True
+
+
 def _new_alerts(n0: int) -> list[str]:
     return STATE.get("alerts", [])[n0:]
 
 
-async def say(d, text, photo=False, dialog=""):
+async def say(d, text, photo=False, dialog="", ruteo=False):
     if STATE["stopped"]:
         _row({"d": dialog, "lead": text or "[фото одобрено]", "who": f"не прогнано ({STATE['stopped']})"})
         return None
     calls0 = STATE["calls"]
     alerts0 = len(STATE.get("alerts", []))
     STATE["last_invite"] = None
+    if ruteo:
+        # как main._process_burst_impl: все решения filters.decide до модели (номер тестовый, как
+        # …8880 в rag_test: пауза и «русский номер» его не касаются)
+        hecho = await _ruteo_main(d, text, photo, dialog, alerts0)
+        if hecho:
+            return None
     if text and not photo:
         # как main: детерминированные фильтры до модели (английский — тишина, ручной режим, алерт)
         dec = filters.decide(d.lead, False, text, d.lead["phone"])
@@ -154,6 +185,8 @@ async def say(d, text, photo=False, dialog=""):
             return None
     r = await d.say(text, photo=photo)
     used = STATE["calls"] - calls0
+    if ruteo and (r.get("llamada_lista") or r.get("pasar_a_manual") or r.get("agenda_error")):
+        d.lead["mode"] = "manual"            # как main: имя и почта, «Suerte!», сбой записи → Аня
     ruta = memory.ruta(d.lead, text or "")
     meta = r.get("rag_meta") or {}
     msgs = list(r.get("messages") or []) + list(r.get("after_media") or [])
@@ -173,6 +206,10 @@ async def say(d, text, photo=False, dialog=""):
         "invite_allowed": STATE.get("last_invite"),
         "has_invite": any(servicio.es_invitacion(m) or rag._CALL_RE.search(m) for m in msgs),
         "llamada_lista": r.get("llamada_lista"),
+        "regen": any("повторная генерация" in n or "проверка перед отправкой" in n for n in (meta.get("notas") or [])),
+        "perfil": {k: d.lead.get(k) for k in ("interest", "name", "age", "is_single", "profession",
+                                               "email", "photo_received", "funnel_stage") if d.lead.get(k) is not None},
+        "agenda": r.get("agenda"), "agenda_alerta": r.get("agenda_alerta"), "action": r.get("action"),
         "sin_respuesta": r.get("sin_respuesta"),
         "idioma": (r.get("rag_estado") or {}).get("idioma"),
         "interest": d.lead.get("interest"), "ruta": ruta,
@@ -354,48 +391,64 @@ async def dialogos_regresion(solo=None):
         mp.undo()
 
 
-# Режим agency_mode='model' (решение владелицы 2026-10-26). Только для будущей проверки с её
-# разрешением: LIVE_SET=model LIVE_MAX_CALLS=90 LIVE_MAX_USD=0.8 (оценка ~80 вызовов, ~$0.6).
-# Каждый диалог с чистого лида, календарь — заглушка; «вечером в воскресенье» — подмена часов agenda.
+# Режим agency_mode='model', живая проверка 2026-10-26 (разрешение владелицы на этот запуск).
+# 8 полных цепочек, лид как живой человек. Порядок — приоритет при лимите: А, В, Ж, З, Д, Б, Г, Е.
+# FOTO — одобренное фото (Vision — заглушка ok); ("ya pagué", True) — текст со скрином оплаты;
+# SI_OFERTA — «si perfecto», если бот предложил время; RESET — Аня вернула лида боту (марафоны вопросов:
+# после тишины и алерта лид иначе остался бы в ручном режиме, и следующие правила не проверились бы).
+FOTO, RESET = "FOTO", "RESET"
 MODELO = (
-    ("M1·hola→rusas", None, ["Hola", "Quiero conocer mujeres rusas, busco pareja", ANKETA]),
-    ("M2·hola→info", None, ["Hola", "información"]),
-    ("M3·buenas→eslava", None, ["Buenas", "busco pareja eslava"]),
-    ("M4·hola→evento", None, ["Hola", "hay algún evento?"]),
-    ("M5·до звонка", None, ["Hola", "Quiero conocer mujeres rusas", ANKETA, "sí tengo tiempo", "SI_OFERTA_TARDE",
-                           "sí", "Carlos Pérez, carlos.perez@gmail.com"]),
-    ("M6·вопросы", "pitched", ["cómo funciona?", "de qué países son?", "cómo funciona?"]),
-    ("M7·gracias", "pitched", ["gracias"]),
-    ("M8·агентство→ивент", "pitched", ["y hay algún evento?", "me interesa el evento"]),
-    ("M9·ивент→личное", "evento", ["no puedo ir en esa fecha, tienen algo más personal?", "sí"]),
-    ("M10·нет факта", "pitched", ["¿las mujeres hablan francés?"]),
-    ("M11·звонок вечером в воскресенье", "pitched_domingo", ["Ok, si tengo tiempo para una llamada", "SI_OFERTA"]),
+    ("А·агентство сговорчивый", None, ["Hola", "Quiero conocer mujeres rusas, busco pareja",
+                                       "tengo 42 , soltero y soy ingeniero civil", FOTO,
+                                       "Ok, si tengo tiempo para una llamada", "mañana en la tarde", "SI_OFERTA",
+                                       "Carlos Pérez García, carlos.perez@gmail.com", "gracias"]),
+    ("В·ивент до оплаты", None, ["novia rusa", "si me interesa?", "soy Jorge tengo 45 años soy medico y soltero",
+                                FOTO, "ok como pago", "con tarjeta", ("ya pagué", True), "gracias 🙌"]),
+    ("Ж·марафон агентства", "agencia3", ["cuántas parejas han formado?", "tienen oficina en Polanco?",
+                                        "cuánto tiempo llevan?", "puedo ver fotos de las chicas?",
+                                        "las chicas hablan español?", "de qué países son?", "son reales?",
+                                        "cuántas chicas tienen?", "tienen instagram?", "cuanto cuesta?",
+                                        "cuanto cuesta entonces?", RESET, "garantizan que encuentro pareja?", RESET,
+                                        "qué pasa si no me gusta ninguna", RESET, "puedo pagar en pesos?", RESET,
+                                        "eres un bot?"]),
+    ("З·марафон ивента", "evento3", ["cuánto cuesta el boleto?", "dónde es?", "a qué hora?",
+                                     "cuántas mujeres van?", "hablan español?", "puedo ir solo?",
+                                     "hay descuento?", RESET, "puedo pagar en el evento?",
+                                     "me devuelven el dinero si no voy?", RESET, "qué incluye?"]),
+    ("Д·ивент→агентство", None, ["Vi el evento 🙂", "Carlos, 40, abogado, soltero", FOTO,
+                                 "no puedo ir en esa fecha\ny algo más personal?", "si platícame",
+                                 "si tengo tiempo", "SI_OFERTA", "Carlos Ruiz, cruiz@gmail.com"]),
+    ("Б·агентство скептик", None, ["Hola, información", "es real esto?", "cuanto cuesta el sevicio?",
+                                   "cómo funciona?", "39, soltero, contador", FOTO, "ahorita no tengo tiempo",
+                                   "el jueves a las 10", "Luis Ramírez, luisr@hotmail.com"]),
+    ("Г·ивент вопросы", None, ["hay algún evento?", "cuándo es y dónde", "y cuánto cuesta", "qué incluye?",
+                              "hay dress code?", "no sé si es para mí", "lo pienso", "😅",
+                              "puedo ir con un amigo?"]),
+    ("Е·агентство→ивент", None, ["Hola", "busco pareja eslava", "soltero, 36, arquitecto",
+                                 "y el evento cuándo es?", "me interesa ir al evento", "me llamo Andrés", FOTO,
+                                 "como pago?", "tarjeta"]),
 )
 
 
 async def dialogos_modelo(solo=None):
-    from datetime import datetime as _dt
-    import agenda
     from tests import agenda_stub
-    from tests.test_agencia_anya_2026_10_24 import lead_ready, pitched, started
     ventanas = {f"assignee_{s}_{k}": v for s, end in (("anya", "16:00"), ("mila", "14:00"), ("rita", "14:00"))
                 for k, v in (("tz", "America/Mexico_City"), ("start", "07:00"), ("end", end))}
     from tests.test_rag_e2e import SETTINGS as _S
-    ajustes = {**_S, **ventanas, "agency_mode": "model"}
+    ajustes = {**_S, **ventanas, "agency_mode": "model",
+               "event_theme_phrase": "Esta vez es temática de Halloween 🎃"}
     for nombre, prep, turnos in MODELO:
         if solo and nombre.split("·")[0] not in solo.split(","):
             continue
         mp = MonkeyPatch()
-        d = Dialog(mp, lead={"interest": "event", "name": "Carlos", "is_single": True, "age": 38,
-                             "profession": "ingeniero", "photo_received": True} if prep == "evento" else
-                   ({**lead_ready(), "name": "Carlos"} if prep and prep.startswith("pitched") else None),
-                   settings=ajustes)
+        d = Dialog(mp, lead={"phone": "wa_5215500000777", "whatsapp_name": "Carlos"}, settings=ajustes)
         mp.setattr(rag, "_chat", counted_chat)
         mp.setattr(rag, "_embed_batch", real_embed)
         mp.setattr(rag, "load_prompt", lambda: open("anna_prompt_conversation.md", encoding="utf-8").read())
         rag._prompt_cache = None
         rag._prompt_agencia_cache = None
         knowledge._seed_embeddings.clear()
+
         async def _no_send(*a, **k):
             return 0
 
@@ -404,22 +457,54 @@ async def dialogos_modelo(solo=None):
             return True
         mp.setattr(sender, "send", _no_send)
         mp.setattr(escalation, "_send_telegram", _tg)
-        if prep and prep.startswith("pitched"):
-            started(d)
-            pitched(d)
-        if prep == "evento":
-            d._add("lead", "Vi el evento")
-            d._add("anna", "Aquí puedes apartar tu lugar: [event_link]")
-        now = _dt(2026, 10, 25, 21, 0, tzinfo=agenda.CDMX) if prep == "pitched_domingo" else agenda_stub.NOW
-        agenda_stub.Calendario(mp, d.lead, now=now)
+        if os.environ.get("LIVE_FAKE"):
+            from tests.test_rag_e2e import model as fake_model
+
+            async def fake_chat(model_name, system, user, cost, **kw):
+                STATE["calls"] += 1
+                if model_name == rag.CHECK_MODEL:
+                    return {"afirmaciones": []}
+                return fake_model(["[ответ модели]"])
+
+            async def fake_embed(texts, cost=None):
+                return [[1.0, float(len(t) % 7)] for t in texts]
+            mp.setattr(rag, "_chat", fake_chat)
+            mp.setattr(rag, "_embed_batch", fake_embed)
+        agenda_stub.Calendario(mp, d.lead, now=agenda_stub.NOW)
+        # подготовка без модели: первые шаги «как уже было» (марафоны)
+        if prep == "agencia3":
+            d.lead.update(interest="agency", is_single=True, age=41, profession="ingeniero", photo_received=True)
+            d._add("lead", "Hola")
+            d._add("anna", "¡Hola! 🤍 Soy Anna, fundadora de Match Match Agency. Cuéntame qué estás buscando.")
+            d._add("lead", "busco pareja")
+            d._add("anna", servicio.bienvenida_tras_saludo())
+            d._add("anna", servicio.ANKETA)
+            d._add("lead", "soltero, 41, ingeniero")
+            d._add("anna", servicio.FOTOS)
+            d._add("lead", "[photo received]")
+            d._add("anna", servicio.INVITACION)
+        if prep == "evento3":
+            d.lead.update(interest="event", name="Miguel", is_single=True, age=37, profession="dentista",
+                          photo_received=True)
+            d._add("lead", "novia rusa")
+            d._add("anna", "Hola, soy Anna, fundadora de Match Match Agency 🤍")
+            d._add("lead", "Miguel, 37, dentista, soltero")
+            d._add("anna", "¡Gracias, Miguel! Y por último, mándame 2 o 3 fotos tuyas, por favor 🤍")
+            d._add("lead", "[photo received]")
+            d._add("anna", rag.CTA_LINK.replace("[event_link]", _S["event_link"]))
         for t in turnos:
-            if t == ANKETA:
-                await _anketa(d, nombre)
-            elif t in ("SI_OFERTA", "SI_OFERTA_TARDE"):
-                if "Estás disponible" in _ultimo_bot(d) or "Estas disponible" in _ultimo_bot(d):
-                    await say(d, "mejor mañana en la tarde" if t == "SI_OFERTA_TARDE" else "sí", False, nombre)
+            if t == RESET:
+                d.lead["mode"] = "auto"           # Аня вернула лида боту
+                continue
+            if isinstance(t, tuple):
+                await say(d, t[0], t[1], nombre, ruteo=True)
+            elif t == FOTO:
+                await say(d, "", True, nombre, ruteo=True)
+            elif t == "SI_OFERTA":
+                if "disponible" in _ultimo_bot(d) or "te queda" in _ultimo_bot(d):
+                    await say(d, "si perfecto", False, nombre, ruteo=True)
             else:
-                await say(d, t, False, nombre)
+                await say(d, t, False, nombre, ruteo=True)
         mp.undo()
 
 

@@ -433,3 +433,98 @@ async def test_lead_date_allowed_in_model_answer(monkeypatch):
     # дата из сообщения лида — не «дата без источника»: ответ не отклоняется целиком
     assert all_text(r) and servicio.TE_PLATICO not in all_text(r)
     assert not any("fecha sin fuente" in n for n in (r.get("rag_meta") or {}).get("notas") or [])
+
+
+@pytest.mark.asyncio
+async def test_model_es_real_without_interest_answered(monkeypatch):
+    """Режим model, лид без ясного интереса: «es real esto?» — ответ модели фактами, не тишина."""
+    d = Dialog(monkeypatch, settings=MODEL)
+    scripted(monkeypatch, d, {"Hola, información": [SALUDO],
+                              "es real esto?": [m(["Sí, llevamos alrededor de 3 años como agencia."],
+                                                  fuentes=["agency_years"])]})
+    await d.say("Hola, información")
+    r = await d.say("es real esto?")
+    assert r["action"] == "respond" and d.model_calls[-1] == "es real esto?"
+
+
+# ───────────────────────── по живому прогону 1 (2026-10-26) ─────────────────────────
+
+@pytest.mark.asyncio
+async def test_r1_first_contact_kept_intact(monkeypatch):
+    """«Hola» — приветствие модели с вопросом уходит целиком (слотовая логика ивента его не режет)."""
+    d = Dialog(monkeypatch, settings=MODEL)
+    scripted(monkeypatch, d, {"Hola": [m(["¡Hola! 🤍 Soy Anna, fundadora de Match Match Agency.",
+                                          "Cuéntame, ¿qué estás buscando?"])]})
+    r = await d.say("Hola")
+    assert all_text(r) == ["¡Hola! 🤍 Soy Anna, fundadora de Match Match Agency.", "Cuéntame, ¿qué estás buscando?"]
+
+
+@pytest.mark.asyncio
+async def test_r1_three_data_questions_in_one(monkeypatch):
+    d = Dialog(monkeypatch, settings=MODEL)
+    scripted(monkeypatch, d, {"Hola": [SALUDO], "busco pareja": [m(
+        ["Trabajamos con hombres mexicanos que quieren conocer mujeres de Rusia, Ucrania y Bielorrusia.",
+         "Platícame de ti: ¿eres soltero, cuántos años tienes y a qué te dedicas?"], extracted={"interest": "agency"})]})
+    await d.say("Hola")
+    r = await d.say("busco pareja")
+    assert all_text(r)[-1] == "Platícame de ti: ¿eres soltero, cuántos años tienes y a qué te dedicas?"
+
+
+@pytest.mark.asyncio
+async def test_r1_price_first_time_without_interest_then_silence(monkeypatch):
+    d = Dialog(monkeypatch, settings=MODEL)
+    scripted(monkeypatch, d, {"Hola, información": [SALUDO],
+                              "cuanto cuesta el sevicio?": [m(["Es un servicio 100% personalizado, se depende de tus necesidades",
+                                                               "Lo vemos en la llamada."])]})
+    await d.say("Hola, información")
+    r = await d.say("cuanto cuesta el sevicio?")
+    assert all_text(r)[0] == servicio.PRECIO
+    assert sum(1 for t in all_text(r) if "100% personalizado" in t.lower()) == 1, "её фраза один раз, без копии модели"
+    r = await d.say("y cuánto cuesta entonces?")
+    assert r["action"] == "silent"
+
+
+@pytest.mark.asyncio
+async def test_r1_price_phrase_not_dropped_as_repeat(monkeypatch):
+    d = pitched(started(Dialog(monkeypatch, lead={**lead_ready(), "name": "Carlos"}, settings=MODEL)), 1)
+    d._add("anna", "La selección es personalizada según lo que buscas y tus necesidades.")
+    scripted(monkeypatch, d, {"cuanto cuesta?": [m([], paso="precio_primera_vez")]})
+    r = await d.say("cuanto cuesta?")
+    assert servicio.PRECIO in all_text(r)
+
+
+@pytest.mark.asyncio
+async def test_r1_repeat_question_como_te_comentaba(monkeypatch):
+    """Аккаунты уже давала — «tienen instagram?»: модель повторила их, повтор не уходит, а уходит её
+    короткое «Como te comentaba…» (не «😊»)."""
+    d = pitched(started(Dialog(monkeypatch, lead={**lead_ready(), "name": "Carlos"}, settings=MODEL)), 1)
+    d._add("lead", "son reales?")
+    d._add("anna", "Esta es la cuenta de la agencia: @matchmatchagency, y mi cuenta personal: @rusaencdmx")
+    scripted(monkeypatch, d, {"tienen instagram?": [m(
+        ["Esta es la cuenta de la agencia: @matchmatchagency, y mi cuenta personal: @rusaencdmx"])]})
+    r = await d.say("tienen instagram?")
+    assert all_text(r) and all_text(r)[0].startswith("Como te comentaba")
+
+
+def test_r1_samples_by_step():
+    by = {"greeting_hola": {"contenido_es": "¡Hola! 🤍 Soy Anna"}, "greeting_service": {"contenido_es": "Hola! servicio"}}
+    import ejemplos_ana
+    assert ejemplos_ana.elegir("saludo", "Hola", by)[0]["id"] == "greeting_hola"
+    assert "BIENVENIDA" not in [e["id"] for e in ejemplos_ana.elegir("saludo", "Hola", by)]
+    ids = [e["id"] for e in ejemplos_ana.elegir("saludo", "Quiero conocer mujeres rusas, busco pareja", by)]
+    assert ids[0] in ("greeting_service", "BIENVENIDA") and "greeting_hola" not in ids
+    assert ejemplos_ana.elegir("invitar", "cómo funciona?", by)[0]["id"] == "COMO_FUNCIONA"
+
+
+@pytest.mark.asyncio
+async def test_r1_samples_are_verification_sources(monkeypatch):
+    d = pitched(started(Dialog(monkeypatch, lead={**lead_ready(), "name": "Carlos"}, settings=MODEL)), 1)
+    seen = scripted(monkeypatch, d, {"puedo ver fotos de las chicas?": [m(["No manejamos un catálogo."])]})
+    await d.say("puedo ver fotos de las chicas?")
+    assert any(f["id"] == "ejemplo_CATALOGO" for f in seen[-1]["user"]["fichas"])
+
+
+def test_r1_prompt_rules_present():
+    txt = rag.load_prompt_agencia_modelo()
+    assert "De 1 a 3 mensajes cortos" in txt and "tienen oficina en Polanco" in txt
+    assert "no escribas NADA sobre la llamada" in txt

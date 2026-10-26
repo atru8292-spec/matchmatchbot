@@ -21,10 +21,14 @@ def _txt(x) -> str:
 def _catalogo() -> list[tuple]:
     s = servicio
     return [
-        ("greeting_hola", {"saludo"}, None, lambda by: (by.get("greeting_hola") or {}).get("contenido_es")),
-        ("greeting_service", {"saludo", "servicio"}, None,
+        # первый контакт: на голое «Hola»/«información» — её greeting_hola; на «busco pareja / quiero
+        # conocer rusas» — её ответ про агентство (живой прогон 2026-10-26: на «Hola» модель брала
+        # BIENVENIDA «Muchas gracias por tu mensaje…» без приветствия и вопроса)
+        ("greeting_hola", set(), lambda t: not _quiere_servicio(t),
+         lambda by: (by.get("greeting_hola") or {}).get("contenido_es")),
+        ("greeting_service", {"servicio"}, _quiere_servicio,
          lambda by: (by.get("greeting_service") or {}).get("contenido_es")),
-        ("BIENVENIDA", {"saludo", "servicio"}, None, s.BIENVENIDA),
+        ("BIENVENIDA", {"servicio"}, _quiere_servicio, s.BIENVENIDA),
         ("ANKETA", {"datos"}, None, s.ANKETA),
         ("FOTOS", {"fotos"}, None, s.FOTOS),
         ("PARA_QUE_FOTO", {"fotos"}, s.pregunta_para_que_foto, s.PARA_QUE_FOTO),
@@ -45,6 +49,10 @@ def _catalogo() -> list[tuple]:
         ("CORREO", {"datos_contacto"}, None, s.CORREO),
         ("DOGON", set(), None, s.DOGON),
     ]
+
+
+def _quiere_servicio(text: str) -> bool:
+    return bool(servicio.SERVICIO_RE.search(text or ""))
 
 
 def _es_caro(text: str) -> bool:
@@ -71,7 +79,9 @@ def elegir(paso: str, user_text: str, by_id: dict, k: int = TOP_K) -> list[dict]
     for i, (rid, pasos, det, texto) in enumerate(_catalogo()):
         score = 0
         try:
-            if det is not None and det(user_text or ""):
+            # приветствия — только на первом шаге: посреди разговора их детектор не считается
+            saludo = rid in ("greeting_hola", "greeting_service", "BIENVENIDA")
+            if det is not None and (paso == "saludo" or not saludo) and det(user_text or ""):
                 score += 3
         except Exception:
             pass

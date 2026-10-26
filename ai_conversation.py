@@ -221,6 +221,9 @@ def _slot_permitido(lead: dict, mem: dict) -> bool:
 _PREGUNTA_INTERES_RE = re.compile(r"qu[eé]\s+(?:est[aá]s\s+buscando|buscas|te\s+interesa)", re.IGNORECASE)
 
 
+_FRASES_DOSLOVNO = (servicio.PRECIO, servicio.INVITACION, servicio.INVITACION_CORTA)
+
+
 def revision_previa(bubbles: list[str], mem: dict, lead: dict, user_text: str,
                     extracted: dict | None = None) -> list[tuple[int, str]]:
     """(номер пузыря, что не так) для пузырей, которые нельзя отправлять: повторное приветствие или
@@ -232,6 +235,8 @@ def revision_previa(bubbles: list[str], mem: dict, lead: dict, user_text: str,
     llenos = _slots_llenos(merged, mem)
     previos = _salientes(mem, 6)
     for i, b in enumerate(bubbles):
+        if b in _FRASES_DOSLOVNO:
+            continue                 # её дословные фразы ставит код, один раз за диалог
         corto_a_saludo = is_bare_greeting(user_text) and len(_words(b)) <= 4 and not _SOY_ANNA_RE.search(b)
         if bot_ya and (_SALUDO_INICIO_RE.search(b) or _SOY_ANNA_RE.search(b)) and not corto_a_saludo:
             probs.append((i, "saluda o se presenta otra vez; ya escribiste en este diálogo"))
@@ -277,13 +282,16 @@ def _de_modelo(result: dict) -> bool:
     return not meta.get("literal") and not (set(meta.get("fuentes") or []) & (_FUENTES_CODIGO | {"agenda"}))
 
 
-def seguro(result: dict, probs: list[tuple[int, str]], mem: dict, user_text: str) -> dict:
+def seguro(result: dict, probs: list[tuple[int, str]], mem: dict, user_text: str,
+           lead: dict | None = None) -> dict:
     """Проверка не прошла и после повторной генерации: без плохих пузырей; если ничего не осталось —
     короткая её фраза (или 😊) и мягкий алерт Ане «ℹ️ Бот ответил не на всё», без ручного режима."""
     malos = {i for i, _ in probs}
     msgs = [b for i, b in enumerate(result.get("messages") or []) if i not in malos]
     if not msgs:
-        msgs = [servicio.TE_PLATICO] if not _bot_ya_dijo(mem, servicio.TE_PLATICO) else ["😊"]
+        corta = como_te_comentaba(mem, lead or {}) if mem.get("repregunta") else None
+        msgs = [corta] if corta else (
+            [servicio.TE_PLATICO] if not _bot_ya_dijo(mem, servicio.TE_PLATICO) else ["😊"])
     meta = dict(result.get("rag_meta") or {})
     meta["notas"] = list(meta.get("notas") or []) + [f"проверка перед отправкой: {[p for _, p in probs]}"]
     return {**result, "messages": msgs, "rag_meta": meta,
@@ -338,6 +346,10 @@ def frases_de_ana(bubbles: list[str], out: dict, mem: dict, user_text: str, invi
     раз — её «es un servicio 100% personalizado…» первым сообщением, без своих слов модели о цене."""
     def _es_inv(x):
         return bool(_CALL_RE.search(x)) and ("?" in x or bool(_OFERTA_LLAMADA_RE.search(x)))
+    def _copia(b):            # модель сама написала её фразу (живой прогон: PRECIO ушла дважды)
+        n = antirepeticion.normalizar(b)
+        return any(antirepeticion.normalizar(f)[:40] in n for f in _FRASES_DOSLOVNO)
+    bubbles = [b for b in bubbles if not _copia(b)]
     sin_inv = [b2 for b2 in ((_drop_sentences(b, _es_inv) if _es_inv(b) else b) for b in bubbles) if b2.strip()]
     quiere_inv = out.get("paso") == "invitar" or sin_inv != list(bubbles)
     bubbles = sin_inv
@@ -1392,37 +1404,41 @@ def check_reply(bubbles: list[str], *, mem: dict, fichas: list[dict], lead: dict
         if new != bubbles:
             notes.append("убрала повторную презентацию")
             bubbles = new
-    # Факт без вопроса лида убираем; на его место — следующий вопрос по слоту, если он нужен.
-    # Если от ответа ничего не остаётся — оставляем как есть: ложное молчание хуже.
-    trimmed = drop_unasked_facts(bubbles, user_text, mem)
-    if permitidos is not None:
-        # вопросы не по очереди и про уже известное — до добавления вопроса кодом
-        new = drop_out_of_order_slot_questions(trimmed, permitidos)
-        if new != trimmed:
-            notes.append("убрала вопрос по слоту не по порядку")
-            trimmed = new
-    new = add_slot_question(trimmed, pregunta_siguiente, user_text, answered)
-    if not new:
-        notes.append("факт без вопроса лида оставлен: без него ответ пустой")
-    else:
-        if trimmed != bubbles:
-            notes.append("убрала факт без вопроса лида")
-        if new != trimmed:
-            notes.append("добавила вопрос по следующему слоту")
-        bubbles = new
-    new = drop_repeated_slot_question(bubbles, mem.get("ultimo_mensaje_anna"), answered)
-    if new != bubbles:
-        notes.append("убрала повтор вопроса по слоту")
-        bubbles = new
-    if not dio_algo:
-        new = drop_unearned_thanks(bubbles)
-        if new != bubbles:
-            notes.append("убрала «Gracias» без повода")
+    # Режим model ветки агентства (живой прогон 2026-10-26): шаги анкеты, вопросы и благодарности
+    # ведёт модель по истории — слотовая логика ветки ивента её ответ ломала («Hola» без вопроса,
+    # анкета из одного «¿eres soltero?», после данных «Te platico…» вместо просьбы о фото).
+    if not mem.get("modelo_agencia"):
+        # Факт без вопроса лида убираем; на его место — следующий вопрос по слоту, если он нужен.
+        # Если от ответа ничего не остаётся — оставляем как есть: ложное молчание хуже.
+        trimmed = drop_unasked_facts(bubbles, user_text, mem)
+        if permitidos is not None:
+            # вопросы не по очереди и про уже известное — до добавления вопроса кодом
+            new = drop_out_of_order_slot_questions(trimmed, permitidos)
+            if new != trimmed:
+                notes.append("убрала вопрос по слоту не по порядку")
+                trimmed = new
+        new = add_slot_question(trimmed, pregunta_siguiente, user_text, answered)
+        if not new:
+            notes.append("факт без вопроса лида оставлен: без него ответ пустой")
+        else:
+            if trimmed != bubbles:
+                notes.append("убрала факт без вопроса лида")
+            if new != trimmed:
+                notes.append("добавила вопрос по следующему слоту")
             bubbles = new
-    new = purchase_before_photo(bubbles, mem, user_text)
-    if new != bubbles:
-        notes.append("покупка до фото: ответ по сути и просьба фото без объяснений")
-        bubbles = new
+        new = drop_repeated_slot_question(bubbles, mem.get("ultimo_mensaje_anna"), answered)
+        if new != bubbles:
+            notes.append("убрала повтор вопроса по слоту")
+            bubbles = new
+        if not dio_algo:
+            new = drop_unearned_thanks(bubbles)
+            if new != bubbles:
+                notes.append("убрала «Gracias» без повода")
+                bubbles = new
+        new = purchase_before_photo(bubbles, mem, user_text)
+        if new != bubbles:
+            notes.append("покупка до фото: ответ по сути и просьба фото без объяснений")
+            bubbles = new
     new = whole_price(bubbles, settings)
     if new != bubbles:
         notes.append("цена целой мыслью")
@@ -3052,7 +3068,12 @@ def revisar(out: dict, mem: dict, lead: dict, merged: dict, user_text: str,
         # анкету задали целиком: отдельных вопросов по слотам нет, недостающее добавит _generate
         cal_next = {**cal_next, "puede_preguntar": False}
     bubbles = list(out["bubbles"])
-    paso = paso_extra_ok(out.get("paso_extra") or {}, cal_next)
+    if mem.get("modelo_agencia"):
+        # режим model: вопрос шага пишет модель в своих пузырях (или в paso_extra), без кода слотов
+        texto_paso = ((out.get("paso_extra") or {}).get("texto") or "").strip()
+        paso = texto_paso if texto_paso and texto_paso not in bubbles else None
+    else:
+        paso = paso_extra_ok(out.get("paso_extra") or {}, cal_next)
     if paso:
         bubbles.append(paso)
     # Числа — из фич, которые модель видела, и карточки ивента: «10,000» из тарифа услуги
@@ -3196,7 +3217,7 @@ async def _generate(lead: dict, user_text: str, prompt: str, cost: Cost) -> dict
             return {**r2, "messages": _hasta_dos_emojis(r2.get("messages") or [])}
         result, probs = r2, p2
     if probs:
-        result = seguro(result, probs, mem, user_text)
+        result = seguro(result, probs, mem, user_text, lead)
     return {**result, "messages": _hasta_dos_emojis(result.get("messages") or [])}
 
 
@@ -3664,8 +3685,9 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     # 2.51. Безопасность, отзывы, отбор гостей, остались ли места — в базе этого нет: молча Ане
     # до модели (прогон 2026-10-23: модель уходила от «¿es seguro?» и выдумывала «sí, hay lugares»).
     tema = tema_fuera_de_base(user_text)
-    if agencia:
-        tema = None          # агентство: на общие вопросы отвечает модель фактами (решение 2026-10-24)
+    if agencia or modelo_ag:
+        tema = None          # агентство: на общие вопросы отвечает модель фактами (решение 2026-10-24);
+        #                      режим model — и первый контакт без ясного интереса («¿es real esto?»)
     if tema == "остались ли места":
         # места: «Todavía hay lugares» только при app_settings.event_seats_available='1'
         if settings.get("event_seats_available") == "1":
@@ -3724,6 +3746,12 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     # 2.65. Ответ на анкету (cuestionario): разбор кодом, недостающее одним сообщением один раз,
     # «no»/«solo curiosidad»/неясно про серьёзные отношения — молча Ане; вопрос лида — модель
     # (недостающее добавится к её ответу один раз).
+    if modelo_ag and servicio.pregunta_precio(user_text, "servicio") and not servicio.solo_anya(user_text):
+        # цена услуги (жёсткая рамка, как в шаблонах): первый раз её фраза дословно, второй — тишина
+        if _bot_ya_dijo(mem, servicio.PRECIO):
+            return _silent("лид второй раз спрашивает цену услуги — ответь сама", kind=FUERA_DE_BASE,
+                           rag_meta={**meta, "fuentes": ["servicio_sin_precio"]})
+        mem["precio_primera"] = True
     paso = None if modelo_ag else await cuestionario_paso(lead, mem, by_id, user_text, meta)
     if paso is not None:
         return paso
@@ -3781,6 +3809,14 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
             fichas, recs = fichas + evento, recs + evento
     else:
         fichas = await knowledge.search(vec, recs, embed_records, top_k=TOP_K)
+    if modelo_ag:
+        # режим model: выбранные образцы Ани — её утверждённые тексты, тоже источник для проверок
+        # (живой прогон 2026-10-26: верификатор резал её же «no manejamos un catálogo…»)
+        muestras = [{"id": f"ejemplo_{e['id']}", "tipo": "fact", "titulo": "Frase de Anna",
+                     "contenido_es": e["texto"], "solo_lectura": True}
+                    for e in ejemplos_ana.elegir(ejemplos_ana.paso_actual(lead, mem.get("ya_hecho") or {}),
+                                                 user_text, by_id)]
+        fichas, recs = fichas + muestras, recs + muestras
     always = ({"estilo": [], "ejemplos_buenos": []} if agencia else knowledge.always_in_context(recs))
     name_rec = by_id.get("event_name")
     card = memory.evento_actual(settings)
@@ -3793,6 +3829,13 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
             "Los mensajes del cliente marcados solo_contexto llegaron antes de que empezaras a "
             "contestar: son solo contexto. No contestes preguntas de esos mensajes, salvo que el "
             "cliente las repita en su mensaje actual.")
+    if modelo_ag and not mem.get("repregunta"):
+        # режим model: лид спрашивает то, что бот уже сказал сам (без его вопроса), — коротко
+        # «como te comentaba», а не повтор (живой прогон 2026-10-26: «tienen instagram?» → «😊»)
+        dichos = antirepeticion.hechos_en("\n".join(_salientes(mem)))
+        tema = next(iter(antirepeticion.temas_preguntados(user_text) & dichos), None)
+        if tema:
+            mem["repregunta"] = tema
     if mem.get("repregunta"):
         context["repregunta"] = (
             "El cliente vuelve a preguntar algo que ya le respondiste. Contesta en UNA frase corta, "
@@ -3862,6 +3905,11 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
                            extracted=out["extracted"], rag_estado=estado,
                            rag_meta={**meta, "fuentes": ["agenda"], "literal": True,
                                      "notas": ["«avísame» про звонок заменено конкретным слотом"]})
+        if mem.get("modelo_agencia") and not out["bubbles"] and (
+                mem.get("precio_primera") or out.get("paso") in ("precio_primera_vez", "invitar")):
+            # модель по правилам ничего не написала о цене или звонке — только её дословная фраза
+            return _result(frases_de_ana([], out, mem, user_text, invite_ok), extracted=out["extracted"],
+                           rag_estado=estado, rag_meta={**meta, "fuentes": ["servicio_sin_precio"], "literal": True})
         if mem.get("modelo_agencia"):
             if out.get("silencio"):
                 # опасная тема, которую модель увидела сама (договор, гарантии, «ты бот?» и т. п.)
@@ -3948,7 +3996,10 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
                     bubbles = new
                 else:
                     reason = "после проверок ответ пустой"
-        if agencia and es_charla(user_text) and (not reason or reason == "после проверок ответ пустой"):
+        if agencia and es_charla(user_text) and _salientes(mem) \
+                and (not reason or reason == "после проверок ответ пустой"):
+            # (первый контакт «Hola» в режиме model — не короткая реплика посреди разговора: приветствие
+            # с вопросом уходит целиком, живой прогон 2026-10-26)
             # короткая реплика лида — один короткий тёплый ответ без вопроса, приглашения и фактов.
             # Берём первую реплику модели (общая чистка выбрасывает «Va 😊» как «пустую») и
             # прогоняем через три ограждения: суммы, ники/ссылки, обещания.
