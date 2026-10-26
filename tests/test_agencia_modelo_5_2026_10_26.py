@@ -8,14 +8,16 @@ import json
 import pytest
 
 import ai_conversation as rag
+import interes
 import servicio
 from tests.test_agencia_modelo_2026_10_26 import MODEL, TEMPLATES, m, scripted
 from tests.test_rag_e2e import Dialog, all_text
 
 MODELO_DIRIA = m(["¡Hola! 🤍 Soy Anna, fundadora de Match Match Agency. Cuéntame qué estás buscando 😉."])
+# «Hola, cuánto cuesta?» — отдельно: там уточнение (решение 2026-10-26), «¿es real?» — приветствие и модель
 PRIMEROS = ["Hola", "Buenas tardes", "información", "Hola, información", "Quiero conocer mujeres rusas",
             "Quiero conocer mujeres rusas, busco pareja", "busco pareja eslava", "novia rusa",
-            "Hola, cuánto cuesta?", "Hola, soy soltero, 36, arquitecto", "hay algún evento?"]
+            "Hola, soy soltero, 36, arquitecto", "hay algún evento?"]
 
 
 async def _primero(monkeypatch, settings, texto):
@@ -66,12 +68,9 @@ async def test_novia_rusa_first_is_greeting_event(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_hola_cuanto_cuesta_like_templates(monkeypatch):
-    dt, rt = await _primero(monkeypatch, TEMPLATES, "Hola, cuánto cuesta?")
+    """Решение 2026-10-26 (позже): общий вопрос о цене — её приветствие и уточнение «ивент или подбор», без цены."""
     dm, rm = await _primero(monkeypatch, MODEL, "Hola, cuánto cuesta?")
-    if not dt.model_calls:
-        assert all_text(rm) == all_text(rt)
-    else:
-        assert dm.model_calls
+    assert all_text(rm)[-1] == interes.PREGUNTA_PREFERENCIA and dm.model_calls == []
 
 
 @pytest.mark.asyncio
@@ -82,11 +81,11 @@ async def test_hola_then_quiero_conocer_no_second_greeting(monkeypatch):
     r1 = await d.say("Hola")
     assert d.model_calls == [] and len(all_text(r1)) == 3
     r2 = await d.say("Quiero conocer mujeres rusas, busco pareja")
-    assert d.model_calls == ["Quiero conocer mujeres rusas, busco pareja"], "со второго ответа — модель"
-    assert seen[-1]["user"]["modo_agencia"]["siguiente_paso"]["paso"] == "datos"
+    # её объяснение услуги и анкета кодом (решение 2026-10-26, позже), без повторного приветствия
+    assert d.model_calls == [] and all_text(r2) == [servicio.bienvenida_tras_saludo(), servicio.ANKETA]
     assert not any(t.lower().lstrip("¡").startswith(("hola", "muchas gracias por tu mensaje")) or "Soy Anna" in t
                    for t in all_text(r2))
-    assert all_text(r2)[-1].endswith("a qué te dedicas?")
+    assert all_text(r2)[-1].endswith("a que te dedicas?")
 
 
 @pytest.mark.parametrize("activo,halloween", [("1", True), ("0", False)])
@@ -165,7 +164,8 @@ async def test_first_message_service_price_her_phrase_by_code(monkeypatch):
     d = Dialog(monkeypatch, settings=MODEL)
     scripted(monkeypatch, d, {"cuánto cuesta el servicio?": [MODELO_DIRIA]})
     r = await d.say("cuánto cuesta el servicio?")
-    assert all_text(r)[0] == servicio.PRECIO and d.model_calls == []
+    assert all_text(r)[0] == "¡Hola! 🤍" and servicio.PRECIO in all_text(r) and d.model_calls == [], \
+        "первый ответ: её приветствие, потом её фраза о цене"
 
 
 @pytest.mark.asyncio

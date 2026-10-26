@@ -42,8 +42,8 @@ def _agencia(monkeypatch, lead=None, settings=MODEL):
 @pytest.mark.asyncio
 async def test_busco_pareja_failed_check_sends_her_anketa(monkeypatch):
     d = _agencia(monkeypatch)
-    scripted(monkeypatch, d, {"busco pareja eslava": [INVENTA]})
-    r = await d.say("busco pareja eslava")
+    scripted(monkeypatch, d, {"me parece muy interesante lo que hacen": [INVENTA]})
+    r = await d.say("me parece muy interesante lo que hacen")
     assert all_text(r) == [servicio.ANKETA] and not r.get("sin_respuesta")
 
 
@@ -89,11 +89,11 @@ async def test_question_without_facts_still_te_platico(monkeypatch):
 async def test_evasive_verdict_ignored_when_lead_did_not_ask(monkeypatch):
     """«Уклончивость» верификатора на «busco pareja» не валит ответ: это не вопрос."""
     d = _agencia(monkeypatch)
-    scripted(monkeypatch, d, {"busco pareja eslava": [m(["Justo eso hacemos: buscamos a alguien con tus valores."],
+    scripted(monkeypatch, d, {"me parece muy interesante lo que hacen": [m(["Justo eso hacemos: buscamos a alguien con tus valores."],
                                                         fuentes=["service_what"])]})
     _evasiva(monkeypatch)
-    r = await d.say("busco pareja eslava")
-    assert all_text(r)[0].startswith("Justo eso hacemos") and d.model_calls.count("busco pareja eslava") == 1
+    r = await d.say("me parece muy interesante lo que hacen")
+    assert all_text(r)[0].startswith("Justo eso hacemos") and d.model_calls.count("me parece muy interesante lo que hacen") == 1
 
 
 @pytest.mark.asyncio
@@ -248,13 +248,17 @@ async def test_slot_templates_unchanged_early(monkeypatch):
 # ───────────────────────── ревью 2026-10-26 ─────────────────────────
 
 @pytest.mark.parametrize("texto,esperado", [("Busco pareja", [servicio.BIENVENIDA, servicio.ANKETA]),
-                                            ("Hola, ¿qué es esto?", [servicio.BIENVENIDA, servicio.ANKETA])])
+                                            ("Hola, ¿qué es esto?", None)])
 @pytest.mark.asyncio
 async def test_first_contact_failed_check_her_greeting(monkeypatch, texto, esperado):
     d = Dialog(monkeypatch, settings=MODEL)
     scripted(monkeypatch, d, {texto: [INVENTA]})
     r = await d.say(texto)
-    assert all_text(r) == esperado, "первый ответ — её приветствие, не тишина и не «Te platico»"
+    if esperado is None:
+        # вопрос первым сообщением, ответ модели не прошёл: её greeting_hola, потом «Te platico…» и «ℹ️» (2026-10-26)
+        assert all_text(r)[0] == "¡Hola! 🤍" and all_text(r)[-1] == servicio.TE_PLATICO and r.get("sin_respuesta")
+    else:
+        assert all_text(r) == esperado, "первый ответ — её приветствие, не тишина и не «Te platico»"
 
 
 @pytest.mark.asyncio

@@ -67,10 +67,13 @@ async def test_model_no_second_greeting(monkeypatch, hola, segundo):
     r1 = await d.say(hola)
     assert all_text(r1)[0].startswith("¡Hola!") and hola not in d.model_calls, "первое приветствие — её текст"
     r2 = await d.say(segundo)
-    assert d.model_calls.count(segundo) == 2, "повторное приветствие поймано — одна повторная генерация"
     assert not any(t.lower().startswith(("hola", "¡hola", "muchas gracias por tu mensaje")) for t in all_text(r2))
-    assert "revision_previa" in seen[-1]["user"]
-    assert seen[0]["user"]["modo_agencia"]["mensajes_bot"] >= 1
+    if servicio.bienvenida_tras_saludo() in all_text(r2):
+        # «busco pareja» после приветствия — её объяснение услуги и анкета кодом (решение 2026-10-26)
+        assert all_text(r2) == [servicio.bienvenida_tras_saludo(), servicio.ANKETA] and segundo not in d.model_calls
+    else:
+        assert d.model_calls.count(segundo) == 2, "повторное приветствие поймано — одна повторная генерация"
+        assert "revision_previa" in seen[-1]["user"] and seen[0]["user"]["modo_agencia"]["mensajes_bot"] >= 1
 
 
 @pytest.mark.asyncio
@@ -260,11 +263,12 @@ async def test_switch_templates_uses_her_templates(monkeypatch):
 @pytest.mark.asyncio
 async def test_switch_model_goes_through_model(monkeypatch):
     d = Dialog(monkeypatch, settings=MODEL)
-    scripted(monkeypatch, d, {"hola": [SALUDO], "Quiero conocer mujeres rusas": [m(["Trabajamos con mujeres eslavas."])]})
+    scripted(monkeypatch, d, {"hola": [SALUDO], "y de qué países son?": [m(["Trabajamos con mujeres eslavas."])]})
     await d.say("hola")
     await d.say("Quiero conocer mujeres rusas")
-    # первый ответ — её приветствие дословно, без модели (решение владелицы 2026-10-26); дальше модель
-    assert d.model_calls == ["Quiero conocer mujeres rusas"]
+    await d.say("y de qué países son?")
+    # первый ответ — её приветствие, второй — её объяснение услуги и анкета (решения 2026-10-26); дальше модель
+    assert d.model_calls == ["y de qué países son?"]
 
 
 def test_default_mode_is_templates():
@@ -467,7 +471,8 @@ async def test_r1_three_data_questions_in_one(monkeypatch):
          "Platícame de ti: ¿eres soltero, cuántos años tienes y a qué te dedicas?"], extracted={"interest": "agency"})]})
     await d.say("Hola")
     r = await d.say("busco pareja")
-    assert all_text(r)[-1] == "Platícame de ti: ¿eres soltero, cuántos años tienes y a qué te dedicas?"
+    # после её приветствия «busco pareja» — её объяснение и её анкета дословно, без модели (решение 2026-10-26)
+    assert all_text(r) == [servicio.bienvenida_tras_saludo(), servicio.ANKETA] and "busco pareja" not in d.model_calls
 
 
 @pytest.mark.asyncio
@@ -558,9 +563,9 @@ async def test_p2_next_step_given_to_model_no_repeat(monkeypatch):
         "Quiero conocer mujeres rusas, busco pareja": [m(["¡Qué bien! Platícame de ti: ¿eres soltero, cuántos años tienes y a qué te dedicas?"])]})
     await d.say("Hola")
     r = await d.say("Quiero conocer mujeres rusas, busco pareja")
-    ctx = seen[-1]["user"]["modo_agencia"]["siguiente_paso"]
-    assert ctx["paso"] == "datos" and "NO la expliques otra vez" in ctx["instruccion"]
-    assert all_text(r)[-1].endswith("a qué te dedicas?")
+    # её объяснение и анкета кодом (решение 2026-10-26); шаг для модели проверяется отдельно
+    assert all_text(r)[-1] == servicio.ANKETA and seen == []
+    assert rag.siguiente_paso({}, _mem_bot("Puedo presentarte personalmente mujeres."), "busco pareja") == "datos"
 
 
 @pytest.mark.asyncio

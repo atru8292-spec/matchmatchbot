@@ -2609,7 +2609,8 @@ class TestBareGreetingNeverSilent:
         r = await rag.generate_reply(p.lead, [], "Hola")
         assert p.model_calls() == []
         assert r["action"] == "respond"
-        assert r["messages"] == S1                       # ивент выключен — без фразы про Хеллоуин
+        # ивент выключен — без фразы про Хеллоуин и без её предложения про ивент (решение 2026-10-26)
+        assert r["messages"] == [S1[0], S1[1].split(" O, si prefieres")[0], *S1[2:]]
         assert "[" not in " ".join(r["messages"])
 
     async def test_event_active_hola_literal(self, monkeypatch):

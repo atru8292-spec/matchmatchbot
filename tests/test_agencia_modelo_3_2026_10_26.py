@@ -76,7 +76,7 @@ async def test_anketa_after_greeting_fills_profile_no_repeat(monkeypatch):
     await d.say("Hola")
     assert d.model_calls == [], "первый ответ — её greeting_hola без модели (решение 2026-10-26)"
     r = await d.say("Quiero conocer mujeres rusas, busco pareja")
-    assert all_text(r)[-1].endswith("a qué te dedicas?")
+    assert all_text(r)[-1] == servicio.ANKETA, "её объяснение и анкета кодом (решение 2026-10-26)"
     r = await d.say("soltero, 36, arquitecto")
     ctx = seen[-1]["user"]["modo_agencia"]
     assert ctx["perfil_lead"]["age"] == 36 and ctx["siguiente_paso"]["paso"] == "fotos"
