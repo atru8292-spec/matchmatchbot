@@ -81,8 +81,38 @@ _NAME_RE = re.compile(r"\b(?:(?i:me\s+llamo|mi\s+nombre\s+es)\s+([A-Za-zÁÉÍÓ
 _AGE_EXPLICIT_RE = re.compile(r"\btengo\s+([2-9]\d)\b|\b([2-9]\d)\s*a[ñn]os\b", re.IGNORECASE)
 _AGE_PART_RE = re.compile(r"^\s*([2-9]\d)\s*$")
 # Профессия фразой: «trabajo en ventas», «me dedico a la construcción», «trabajo como chofer»
-_PROF_PHRASE_RE = re.compile(r"\b(?:trabajo\s+(?:en|como|de)|me\s+dedico\s+a)\s+(?:la\s+|el\s+|los\s+|las\s+)?"
-                             r"([a-záéíóúñ][a-záéíóúñ ]{2,40})", re.IGNORECASE)
+_PROF_PHRASE_RE = re.compile(r"\b(?:trabajo\s+(?:en|como|de)|me\s+dedico\s+a)\s+(?:la\s+|el\s+|los\s+|las\s+|"
+                             r"una\s+|un\s+)?([a-záéíóúñ][a-záéíóúñ ]{2,40})", re.IGNORECASE)
+# Сфера работы без глагола (прогон по реальным вопросам 2026-10-26: «en sistemas» не распознавалось,
+# бот переспрашивал профессию): «en sistemas», «soy de ventas», «del área de finanzas».
+_CAMPO = (r"sistemas|ventas|finanzas|marketing|mercadotecnia|recursos\s+humanos|construcci[oó]n|"
+          r"tecnolog[ií]as?|inform[aá]tica|computaci[oó]n|contabilidad|log[ií]stica|seguros|bienes\s+ra[ií]ces|"
+          r"publicidad|dise[nñ]o|software|programaci[oó]n|telecomunicaciones|banca|gobierno|turismo|"
+          r"transporte|manufactura|miner[ií]a|petr[oó]leo|energ[ií]a|medicina|odontolog[ií]a|derecho")
+_PROF_CAMPO_RE = re.compile(rf"(?:^|\bsoy\s+|\btrabajo\s+)(?:en|de|del?\s+[aá]rea\s+de)\s+(?:la\s+|el\s+)?({_CAMPO})\b",
+                            re.IGNORECASE)
+# Свой бизнес и работа на себя: «tengo mi negocio», «tengo 2 negocios», «tengo una empresa», «negocio propio»,
+# «trabajo por mi cuenta»
+# без отрицания («no tengo negocio» — не профессия, ревью 2026-10-26)
+_PROF_NEGOCIO_RE = re.compile(r"(?<!\bno\s)(?<!\bni\s)\b(?:tengo|manejo|administro|dirijo)\s+"
+                              r"(?:mi|mis|un|una|unos|unas|dos|tres|\d+)?\s*"
+                              r"(?:propi[oa]s?\s+)?(?:negocios?|empresas?|compa[nñ][ií]as?)\b|"
+                              r"(?<!\bno\stengo\s)\b(?:negocios?|empresas?)\s+propi[oa]s?\b", re.IGNORECASE)
+# только про работу: «voy por mi cuenta», «lo pago por mi cuenta» — не профессия (ревью 2026-10-26)
+_PROF_CUENTA_RE = re.compile(r"\btrabajo\s+por\s+mi\s+cuenta\b", re.IGNORECASE)
+
+
+def profesion_en(text: str) -> str | None:
+    """Профессия из формулировок без названия профессии (сфера, свой бизнес, на себя). None — нет."""
+    for part in _parts(text):
+        m = _PROF_CAMPO_RE.search(part)
+        if m:
+            return re.sub(r"\s+", " ", m.group(1).strip().lower())
+    if _PROF_NEGOCIO_RE.search(text or ""):
+        return "negocio propio"
+    if _PROF_CUENTA_RE.search(text or ""):
+        return "independiente"
+    return None
 _PROFESSIONS = {
     "abogado", "abogada", "ingeniero", "ingeniera", "doctor", "doctora", "medico", "médico",
     "contador", "contadora", "arquitecto", "arquitecta", "empresario", "empresaria", "maestro",
@@ -149,6 +179,7 @@ def analizar(text: str, responde_cuestionario: bool = True) -> dict:
     m = _PROF_PHRASE_RE.search(text)
     if m:
         out["profession"] = re.split(r"[,.;!?]| y ", m.group(1))[0].strip()
+    otra = profesion_en(text)
     parts = _parts(text)
     for idx, part in enumerate(parts):
         if out["age"] is None and _AGE_PART_RE.match(part):
@@ -156,6 +187,8 @@ def analizar(text: str, responde_cuestionario: bool = True) -> dict:
             continue
         if _PROF_PHRASE_RE.search(part) or _NAME_RE.search(part):
             continue
+        if otra and (_PROF_CAMPO_RE.search(part) or _PROF_NEGOCIO_RE.search(part) or _PROF_CUENTA_RE.search(part)):
+            continue                                 # «en sistemas», «tengo mi negocio» — не имя
         # часть про «холост» или серьёзные отношения — не имя («no tengo novia», «nada serio»)
         if any(rx.search(part) for rx in (_SINGLE_NEG_RE, _SINGLE_YES_RE, _SINGLE_NO_RE,
                                           _SERIA_NO_RE, _SERIA_DUDA_RE, _SERIA_YES_RE)):
@@ -175,6 +208,8 @@ def analizar(text: str, responde_cuestionario: bool = True) -> dict:
             out["name"] = w                          # «Luis», «Pedro»
         elif idx == 0 and len(parts) >= 2 and len(w) > 2:
             out["name"] = w.capitalize()             # «luis, 35, abogado»
+    if not out["profession"] and otra:
+        out["profession"] = otra
     return out
 
 

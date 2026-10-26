@@ -1,6 +1,6 @@
 # База знаний режима rag: ревью
 
-Источник: `knowledge/seed.json`, версия 2026-10-22b. Записей: 112, ждут Аню: 9.
+Источник: `knowledge/seed.json`, версия 2026-10-22b. Записей: 113, ждут Аню: 9.
 Документ собран скриптом `scripts/knowledge_review.py`, руками не править.
 
 - Записи с `confirmado=false` в ответы не подаются, пока Аня не подтвердит.
@@ -395,6 +395,19 @@
 - **Как отвечать (для модели):** Si insiste en una fecha de fin de semana: no prometas nada, falta_dato.
 - **Флаги:** действие: ответить
 - **Источник:** №30
+
+### `event_frequency` · Cada cuánto hay eventos · ✅ подтверждено
+
+**Текст (es):**
+
+> Hacemos eventos aproximadamente una vez al mes en CDMX.
+
+**Перевод:** Ивенты проходят примерно раз в месяц в Мехико.
+
+- **Когда:** ¿cada cuánto hacen eventos?, ¿cada cuándo hacen estos eventos?, ¿con qué frecuencia hay eventos?, ¿hacen eventos seguido?, ¿va a haber más eventos?, no puedo en esa fecha, ¿habrá otro?
+- **Как отвечать (для модели):** Directo, en una frase. Si no puede en esta fecha: que hay uno más o menos cada mes. La fecha del siguiente no la inventes.
+- **Флаги:** действие: ответить
+- **Источник:** подтверждено владелицей 2026-10-26: ивенты примерно раз в месяц
 
 ### `event_city` · Ciudad de los eventos · ✅ подтверждено
 
