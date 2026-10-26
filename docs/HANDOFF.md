@@ -82,15 +82,18 @@ OPENAI_API_KEY="$(ssh -o BatchMode=yes root@2.26.71.254 'grep -E "^OPENAI_API_KE
 
 ## б) Прод и локальное
 
-**На проде:** коммит `690c069` (деплой 2026-10-26 по разрешению владелицы, коммиты после `eceb870` до `690c069`
-включительно: `fb060f1`, `25d8b4d`, `4d72a08`, `d6b3726`, `6f58941`, `5f4919a`, `74af59e`, `690c069`).
-- **Проверено:** `git log -1` на сервере = `690c069`, сервис active, `/health` ok, в последних 100 строках журнала
-  0 Traceback.
-- **Как привезено:** бандлом (`git fetch <bundle> rag-funnel` и `git reset --hard 690c069`), на GitHub не пушилось.
+**На проде:** коммит `4bc0732` (деплой 2026-10-26 по разрешению владелицы, коммиты после `690c069` до `4bc0732`
+включительно: `49dca4f`, `1c72144`, `4bc0732`).
+- **Проверено:** `git log -1` на сервере = `4bc0732`, сервис active, `/health` ok, в последних 100 строках журнала
+  0 Traceback и ошибок импорта.
+- **Как привезено:** бандлом (`git fetch <bundle> rag-funnel` и `git reset --hard 4bc0732`), на GitHub не пушилось.
   Новых зависимостей и миграций нет.
-- **Бэкап:** метка `pre-deploy-2026-10-26b` (= `eceb870`) и копия каталога `/opt/matchmatch-bot.bak-20261026b`.
-  Прошлый бэкап: метка `pre-deploy-2026-10-26` (= `70f2f9b`) и `/opt/matchmatch-bot.bak-20261026`.
-- **Откат кода:** `cd /opt/matchmatch-bot && git reset --hard eceb870 && systemctl restart matchmatch-bot`.
+- **Бэкап:** метка `pre-deploy-2026-10-26c` (= `690c069`) и копия каталога `/opt/matchmatch-bot.bak-20261026c`.
+  Прошлые: `pre-deploy-2026-10-26b` (= `eceb870`) и `/opt/matchmatch-bot.bak-20261026b`; `pre-deploy-2026-10-26`
+  (= `70f2f9b`) и `/opt/matchmatch-bot.bak-20261026`.
+- **Откат кода:** `cd /opt/matchmatch-bot && git reset --hard 690c069 && systemctl restart matchmatch-bot`.
+- **Прошлый деплой** (тот же день): коммиты после `eceb870` до `690c069`: `fb060f1`, `25d8b4d`, `4d72a08`,
+  `d6b3726`, `6f58941`, `5f4919a`, `74af59e`, `690c069`.
 - **Прод-БД 2026-10-26** (по разрешению владелицы):
   - в базу знаний записан факт `event_pay_onsite` с эмбеддингом (`scripts/add_fact_pago_evento.py --write`, было
     111 записей, стало 112, бэкап на сервере `docs/backups/knowledge_before_import_20261026T060032Z.json`);
@@ -98,7 +101,7 @@ OPENAI_API_KEY="$(ssh -o BatchMode=yes root@2.26.71.254 'grep -E "^OPENAI_API_KE
 - **Откат режима:** `UPDATE app_settings SET value='templates' WHERE key='agency_mode'`.
 - **Откат факта:** `DELETE FROM knowledge WHERE id='event_pay_onsite'` (или `UPDATE knowledge SET activo=false WHERE
   id='event_pay_onsite'`).
-- **Настройки после деплоя** (прочитаны из прод-БД 2026-10-26): `reply_mode=rag_test`, `bot_paused=1`,
+- **Настройки до и после деплоя `4bc0732`** (прочитаны из прод-БД 2026-10-26, только SELECT): `reply_mode=rag_test`, `bot_paused=1`,
   `scheduler_enabled=0`, `event_active=1`, `agency_mode=model`, `bot_live_since` нет. `go_live.py` не запускался.
 
 **Тестовые номера:** `rag_test` отвечает режимом rag только им. Это `SILENT_BYPASS_PHONES`
