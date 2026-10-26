@@ -82,14 +82,24 @@ OPENAI_API_KEY="$(ssh -o BatchMode=yes root@2.26.71.254 'grep -E "^OPENAI_API_KE
 
 ## б) Прод и локальное
 
-**На проде:** коммит `eceb870` (деплой 2026-10-26 по разрешению владелицы, все коммиты после `70f2f9b`;
-`git log -1` на сервере = `eceb870`, сервис active, `/health` ok, в журнале без Traceback). Коммиты привезены
-на сервер бандлом (`git fetch <bundle> rag-funnel` и `git reset --hard eceb870`), на GitHub не пушились.
-Бэкап: метка `pre-deploy-2026-10-26` (= `70f2f9b`) и копия каталога `/opt/matchmatch-bot.bak-20261026`.
-Откат: `cd /opt/matchmatch-bot && git reset --hard 70f2f9b && systemctl restart matchmatch-bot`
-(до `70f2f9b` на проде был `53b38ae`, по reflog сервера). `go_live.py` не запускался, `bot_live_since` нет.
-Настройки `app_settings`: `reply_mode=rag_test`, `bot_paused=1`, `scheduler_enabled=0`, `event_active=1`
-(прочитаны из прод-БД 2026-10-24).
+**На проде:** коммит `690c069` (деплой 2026-10-26 по разрешению владелицы, коммиты после `eceb870` до `690c069`
+включительно: `fb060f1`, `25d8b4d`, `4d72a08`, `d6b3726`, `6f58941`, `5f4919a`, `74af59e`, `690c069`).
+- **Проверено:** `git log -1` на сервере = `690c069`, сервис active, `/health` ok, в последних 100 строках журнала
+  0 Traceback.
+- **Как привезено:** бандлом (`git fetch <bundle> rag-funnel` и `git reset --hard 690c069`), на GitHub не пушилось.
+  Новых зависимостей и миграций нет.
+- **Бэкап:** метка `pre-deploy-2026-10-26b` (= `eceb870`) и копия каталога `/opt/matchmatch-bot.bak-20261026b`.
+  Прошлый бэкап: метка `pre-deploy-2026-10-26` (= `70f2f9b`) и `/opt/matchmatch-bot.bak-20261026`.
+- **Откат кода:** `cd /opt/matchmatch-bot && git reset --hard eceb870 && systemctl restart matchmatch-bot`.
+- **Прод-БД 2026-10-26** (по разрешению владелицы):
+  - в базу знаний записан факт `event_pay_onsite` с эмбеддингом (`scripts/add_fact_pago_evento.py --write`, было
+    111 записей, стало 112, бэкап на сервере `docs/backups/knowledge_before_import_20261026T060032Z.json`);
+  - `app_settings.agency_mode='model'`.
+- **Откат режима:** `UPDATE app_settings SET value='templates' WHERE key='agency_mode'`.
+- **Откат факта:** `DELETE FROM knowledge WHERE id='event_pay_onsite'` (или `UPDATE knowledge SET activo=false WHERE
+  id='event_pay_onsite'`).
+- **Настройки после деплоя** (прочитаны из прод-БД 2026-10-26): `reply_mode=rag_test`, `bot_paused=1`,
+  `scheduler_enabled=0`, `event_active=1`, `agency_mode=model`, `bot_live_since` нет. `go_live.py` не запускался.
 
 **Тестовые номера:** `rag_test` отвечает режимом rag только им. Это `SILENT_BYPASS_PHONES`
 и вкладка «Тест» мини-CRM, см. `docs/ROLLBACK_reply_mode.md`. В бэкапах есть тестовый лид `wa_79635708880`.
@@ -128,7 +138,7 @@ OPENAI_API_KEY="$(ssh -o BatchMode=yes root@2.26.71.254 'grep -E "^OPENAI_API_KE
 ## в) Политика бота (решения владелицы, по смыслу)
 
 - Бот пишет как Аня. Два режима ветки агентства, переключатель `app_settings.agency_mode` (решение владелицы
-  2026-10-26, по умолчанию `templates`, откат: `UPDATE app_settings SET value='templates' WHERE key='agency_mode'`):
+  2026-10-26, по умолчанию в коде `templates`; на проде с 2026-10-26 включён `model`, откат: `UPDATE app_settings SET value='templates' WHERE key='agency_mode'`):
   - `templates` (как в `eceb870`): готовые шаги воронки её текстами дословно (`servicio.py`), модель отвечает в её тоне.
     Если бот уже поздоровался, BIENVENIDA уходит без первого абзаца (без «Hola! Muchas gracias por tu mensaje!…»).
   - `model` (как n8n-версия, «пусть просто ИИ переписывается»): каждый ответ агентства и первого контакта без ясного
@@ -346,7 +356,7 @@ OPENAI_API_KEY="$(ssh -o BatchMode=yes root@2.26.71.254 'grep -E "^OPENAI_API_KE
    Живьём не проверено. Нужен короткий прогон А и Б перед включением по умолчанию.
    Отчёт: `docs/model_mode_fixes_4_2026-10-26.md`.
 3. Патч сценариев `scripts/patch_scenarios_no_service_price.py --commit` — ждёт «ок» владелицы.
-4. ~~Деплой rag-funnel~~ — выкачен `eceb870` 2026-10-26. Дальше: ручная проверка владелицей на тестовом номере …8880.
+4. ~~Деплой rag-funnel~~ — выкачен `690c069` 2026-10-26 (режим `model` включён). Дальше: ручная проверка владелицей на тестовом номере …8880.
 5. Вопросы к Ане: гарантии, число знакомств, сроки, «что если никто не понравится»; подтвердить 180 пар и 3 года.
 6. Ивент, ждут ответа владелицы:
    - после ответа про Instagram бот переспрашивает возраст («¿Cuántos años tienes y a qué te dedicas?»);
