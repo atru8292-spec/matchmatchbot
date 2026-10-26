@@ -20,6 +20,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import booking
+import db
 import gcal
 import memory
 import servicio
@@ -32,7 +33,12 @@ HORIZONTE = timedelta(days=14)        # дальше двух недель св�
 MAX_CONSULTAS = 60                    # не больше 60 запросов к календарю на один поиск
 MAX_OFERTAS = 2                       # после двух отказов подряд — вопрос о его времени
 
-OFERTA = "Estas disponible {cuando}, hora de Ciudad de México?"
+OFERTA = "Estás disponible {cuando}, hora de Ciudad de México?"
+# Алерты Ане и Арине при подборе слота без календаря или без окон (решение 2026-10-26)
+ALERTA_CALENDARIO = "календарь не прочитался, проверь слот вручную"
+ALERTA_SIN_VENTANAS = "окна в мини-CRM не заданы, взяла окна Ани по умолчанию 07:00–16:00, проверь слот"
+VENTANA_ANYA_DEFECTO = ("America/Mexico_City", "07:00", "16:00")
+PREFERIR_LABORABLE = timedelta(hours=72)   # будни в приоритете, если будний слот не дальше 3 суток
 ERROR_LEAD = booking.message_for(booking.Result(booking.Outcome.ERROR))
 ALERTA_ERROR = "Google не записал, назначь время сама"
 RESERVA = ("booked", "rescheduled", "same")     # исходы, после которых звонок записан
@@ -56,25 +62,80 @@ def oferta_texto(dt: datetime) -> str:
 
 # ───────────────────────── ближайший свободный час ─────────────────────────
 
-async def proximo_slot(desde: datetime, now: datetime, excluir: datetime | None = None) -> datetime | None:
-    """Ближайший целый час не раньше desde и now+2ч, который покрывает чьё-то окно из мини-CRM
-    и свободен в календаре (booking._pick_assignee — та же проверка, что при записи).
-    excluir — час, который не предлагать (уже записанный при переносе). Сбой Google
-    пробрасывается: вызывающий отвечает исходом ERROR."""
-    schedules = await booking._load_schedules()
-    cur = max(desde, now + MIN_ADELANTO).astimezone(CDMX)
-    if cur.minute or cur.second or cur.microsecond:
-        cur = cur.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
-    fin = cur + HORIZONTE
+async def horarios() -> tuple[dict, bool]:
+    """Окна Ани, Милы и Риты из мини-CRM (как booking) и признак «окон нет вообще»: тогда окна Ани
+    по умолчанию 07:00–16:00 по Мехико (решение 2026-10-26)."""
+    try:
+        raw = await db.get_settings(booking.SCHEDULE_KEYS)
+    except Exception:
+        logger.exception("agenda: окна не прочитались — окна Ани по умолчанию")
+        raw = {}
+    if not any(raw.get(k) for k in booking.SCHEDULE_KEYS):
+        return {"Аня": VENTANA_ANYA_DEFECTO}, True
+    return await booking._load_schedules(), False
+
+
+async def proximo_slot(desde: datetime, now: datetime, excluir: datetime | None = None,
+                       franja: tuple | None = None, calendario: bool = True,
+                       schedules: dict | None = None) -> datetime | None:
+    """Ближайший целый час не раньше desde и now+2ч, который покрывает чьё-то окно и свободен в
+    календаре (booking._pick_assignee — та же проверка, что при записи). Будни в приоритете: если
+    ближайший слот в выходной, а будний есть не дальше 3 суток, — будний.
+    excluir — час, который не предлагать (уже записанный при переносе).
+    franja — (день или None, час с, час до) из «mañana en la tarde»: сначала ищем там.
+    calendario=False — только по окнам (календарь не прочитался). Сбой Google пробрасывается."""
+    if schedules is None:
+        schedules = (await horarios())[0]
+
+    async def libre(cur: datetime) -> bool:
+        if not booking._covering_names(cur, schedules):
+            return False
+        if not calendario:
+            return True
+        return await booking._pick_assignee(cur, schedules) is not None
+
+    def candidatos():
+        cur = max(desde, now + MIN_ADELANTO).astimezone(CDMX)
+        if cur.minute or cur.second or cur.microsecond:
+            cur = cur.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+        fin = cur + HORIZONTE
+        while cur < fin:
+            if excluir is None or abs((cur - excluir).total_seconds()) >= 60:
+                yield cur
+            cur += timedelta(hours=1)
+
     consultas = 0
-    while cur < fin and consultas < MAX_CONSULTAS:
-        if (excluir is None or abs((cur - excluir).total_seconds()) >= 60) \
-                and booking._covering_names(cur, schedules):
-            consultas += 1
-            if await booking._pick_assignee(cur, schedules) is not None:
-                return cur
-        cur += timedelta(hours=1)
-    return None
+    elegido = None
+    for cur in candidatos():
+        if franja:
+            dia, h1, h2 = franja
+            if dia is not None and cur.date() != dia.date():
+                continue
+            if h1 is not None and not (h1 <= cur.hour < h2):
+                continue
+        if not booking._covering_names(cur, schedules):
+            continue
+        consultas += 1
+        if consultas > MAX_CONSULTAS:
+            break
+        if await libre(cur):
+            elegido = cur
+            break
+    if elegido is None and franja:
+        return await proximo_slot(desde, now, excluir, None, calendario, schedules)
+    if elegido is not None and elegido.weekday() >= 5 and not franja:
+        for cur in candidatos():
+            if cur <= elegido:
+                continue
+            if cur - now > PREFERIR_LABORABLE:
+                break
+            if cur.weekday() < 5 and booking._covering_names(cur, schedules):
+                consultas += 1
+                if consultas > MAX_CONSULTAS:
+                    break
+                if await libre(cur):
+                    return cur
+    return elegido
 
 
 # ───────────────────────── время из текста лида ─────────────────────────
@@ -200,6 +261,31 @@ def _fecha(base: datetime, d: int, mes: int) -> datetime | None:
     return f
 
 
+_FRANJAS = (("manana", 7, 12), ("tarde", 12, 19), ("noche", 18, 23), ("mediodia", 11, 14))
+
+
+def franja_de(text: str, now: datetime) -> tuple | None:
+    """Неточное время лида → промежуток для поиска слота: «mañana en la tarde» — (завтра, 12, 19),
+    «el viernes» — (пятница, None, None), «en la mañana» — (None, 7, 12), «a las 10» — (None, 10, 11).
+    None — ничего не понятно («cualquier hora» и т. п.: ближайший слот)."""
+    t = _sin_acentos(text)
+    hoy = now.astimezone(CDMX)
+    dia = _dia(t, hoy)
+    h1 = h2 = None
+    for palabra, a, b in _FRANJAS:
+        if re.search(rf"(?:en|por|a)\s+la\s+{palabra}\b|\b{palabra}\b(?!\s+a\s+las)", t) and \
+                not (palabra == "manana" and re.search(r"(?<!de la )(?<!en la )(?<!por la )\bmanana\b", t)
+                     and not re.search(r"(?:en|por)\s+la\s+manana", t)):
+            h1, h2 = a, b
+            break
+    hora = _hora(t)
+    if hora is not None and h1 is None:
+        h1, h2 = hora[0], hora[0] + 1
+    if dia is None and h1 is None:
+        return None
+    return (dia, h1, h2)
+
+
 def interpretar(text: str, now: datetime, dia_base: datetime | None = None) -> tuple[str, datetime | None]:
     """Время звонка из сообщения лида, относительно текущей даты в Мехико.
     ("exacta", dt по Мехико) — день и час; ("vaga", None) — «mañana en la tarde», «el viernes»,
@@ -225,7 +311,7 @@ def interpretar(text: str, now: datetime, dia_base: datetime | None = None) -> t
 
 # ───────────────────────── состояние по истории ─────────────────────────
 
-_OFERTA_RE = re.compile(r"Estas disponible (.+?), hora de Ciudad de México\?")
+_OFERTA_RE = re.compile(r"Est[aá]s disponible (.+?), hora de Ciudad de México\?")
 _ALT_RE = re.compile(r"¿te queda (.+?)\? O dime otra hora")
 _CUANDO_RE = re.compile(r"(\d{1,2}) de (" + "|".join(_MESES) + r") a las (\d{1,2}):(\d{2}) (AM|PM)")
 _PIDE_HORA = ("a qué hora exacta te queda", "Esa fecha ya pasó", "qué hora dentro de ese rango te queda",
@@ -294,6 +380,63 @@ def ofertas_seguidas(mem: dict) -> int:
     return n
 
 
+# «Ok, si tengo tiempo para una llamada», «claro, cuando quieras», «cualquier hora» — согласие, даже
+# длиннее шести слов (живой тест 2026-10-26: servicio.acepta_llamada такое отбрасывал).
+_SI_AMPLIO_RE = re.compile(r"^\W*(?:s[ií]+|ok|okay|va|vale|dale|sale|claro|perfecto|de\s+acuerdo|me\s+parece|"
+                           r"est[aá]\s+bien|con\s+gusto|por\s+supuesto|listo)\b|\btengo\s+tiempo\b|"
+                           r"\bcualquier\s+(?:hora|d[ií]a|momento)\b|\bcuando\s+(?:quieras|gustes|puedas|sea)\b|"
+                           r"\bme\s+(?:late|parece\s+bien)\b", re.IGNORECASE)
+_LIBRE_RE = re.compile(r"\bcualquier\s+(?:hora|d[ií]a|momento)\b|\bcuando\s+(?:quieras|gustes|puedas|sea)\b",
+                       re.IGNORECASE)
+
+
+_NEGACION_RE = re.compile(r"\bno\s+(?:tengo|puedo|me\s+da|alcanzo|estoy|creo|quiero)|\bahor(?:it)?a\s+no\b|"
+                          r"\btodav[ií]a\s+no\b|\ba[uú]n\s+no\b|\bluego\b|\bdespu[eé]s\b|\bnunca\b",
+                          re.IGNORECASE)
+_MENCION_LLAMADA_RE = re.compile(r"llamada|ll[aá]m|m[aá]rcame|h[aá]blame|\btiempo\b|\bhora\b|agend|platicamos|hablamos|\bmarcar|"
+                                 r"cualquier\s+(?:hora|d[ií]a|momento)|cuando\s+(?:quieras|gustes|puedas|sea)",
+                                 re.IGNORECASE)
+
+
+def invitacion_reciente(mem: dict, last: str, n: int = 3) -> bool:
+    """Бот звал на звонок в одном из последних n ответов (а не только в последнем: между приглашением
+    и «sí» бот мог ответить на «¿cómo funciona?», живой тест 2026-10-26), и лид от звонка не отказался."""
+    if servicio.ofrecio_llamada(last) or servicio.es_invitacion(last):
+        return True
+    turnos, cur, prev_bot = [], [], False
+    for m in reversed(mem.get("prior") or []):
+        es_bot = memory.autor(m) in ("anna_bot", "anya_manual")
+        if es_bot:
+            cur.append(m.get("text") or "")
+        elif cur:
+            turnos.append(" ".join(cur))
+            cur = []
+            if servicio.rechaza_llamada(m.get("text") or ""):
+                return False
+        if len(turnos) >= n:
+            break
+    if cur and len(turnos) < n:
+        turnos.append(" ".join(cur))
+    return any(servicio.es_invitacion(t) or servicio.ofrecio_llamada(t) for t in turnos[:n])
+
+
+def acepta(text: str, ofrecida: bool, en_ultimo: bool = True) -> bool:
+    """Согласие на звонок: её прежний детектор или (после приглашения) широкое «sí, tengo tiempo».
+    Приглашение было не в последнем ответе бота — голое «ok» это «понял», а не согласие: нужно
+    упоминание звонка или времени («Ok, si tengo tiempo para una llamada»)."""
+    if not en_ultimo and not _MENCION_LLAMADA_RE.search(text or ""):
+        return False
+    if _NEGACION_RE.search(text or ""):
+        return False          # «ahorita no tengo tiempo», «todavía no» — отказ, не согласие (ревью)
+    if servicio.acepta_llamada(text, ofrecida=ofrecida):
+        return True
+    if not ofrecida or servicio.rechaza_llamada(text) or _RECHAZO_RE.search(text):
+        return False
+    if "?" in text and not servicio._TIME_Q_RE.search(text):
+        return False
+    return len(text.split()) <= 14 and bool(_SI_AMPLIO_RE.search(text))
+
+
 def reservado(lead: dict, now: datetime) -> datetime | None:
     """Время уже записанного звонка (в будущем), если запись была."""
     at = lead.get("videocall_at")
@@ -309,20 +452,29 @@ def _res(messages: list[str], **extra) -> dict:
     return {"messages": messages, **extra}
 
 
-async def _proponer(lead: dict, desde: datetime, now: datetime, excluir: datetime | None = None) -> dict:
-    """Предложить ближайший свободный час. Google не настроен или упал — ERROR; свободного часа
-    в две недели нет — спрашиваем его время (текст VAGUE)."""
-    if not gcal.is_configured():
-        logger.warning("agenda [%s]: google не настроен — назначит Аня", lead.get("phone"))
-        return _res([ERROR_LEAD], agenda_error=True)
-    try:
-        slot = await proximo_slot(desde, now, excluir)
-    except Exception:
-        logger.exception("agenda [%s]: поиск свободного часа упал", lead.get("phone"))
-        return _res([ERROR_LEAD], agenda_error=True)
+async def _proponer(lead: dict, desde: datetime, now: datetime, excluir: datetime | None = None,
+                    franja: tuple | None = None) -> dict:
+    """Предложить ближайший свободный час — всегда конкретный, не «avísame» (решение 2026-10-26).
+    Google не настроен или упал — слот по окнам без календаря и алерт Ане и Арине; окон нет —
+    окна Ани по умолчанию и алерт; свободного часа в две недели нет — спрашиваем его время."""
+    schedules, sin_ventanas = await horarios()
+    alertas = [ALERTA_SIN_VENTANAS] if sin_ventanas else []
+    slot = None
+    if gcal.is_configured():
+        try:
+            slot = await proximo_slot(desde, now, excluir, franja, True, schedules)
+        except Exception:
+            logger.exception("agenda [%s]: календарь не прочитался — слот по окнам", lead.get("phone"))
+            alertas.append(ALERTA_CALENDARIO)
+            slot = await proximo_slot(desde, now, excluir, franja, False, schedules)
+    else:
+        logger.warning("agenda [%s]: google не настроен — слот по окнам", lead.get("phone"))
+        alertas.append(ALERTA_CALENDARIO)
+        slot = await proximo_slot(desde, now, excluir, franja, False, schedules)
+    extra = {"agenda_alerta": "; ".join(alertas)} if alertas else {}
     if slot is None:
-        return await _preguntar_hora()
-    return _res([oferta_texto(slot)], agenda={"paso": "oferta", "when": slot.isoformat()})
+        return {**(await _preguntar_hora()), **extra}
+    return _res([oferta_texto(slot)], agenda={"paso": "oferta", "when": slot.isoformat()}, **extra)
 
 
 async def _preguntar_hora() -> dict:
@@ -389,8 +541,11 @@ async def paso(lead: dict, mem: dict, user_text: str, agencia: bool) -> dict | N
             else:
                 desde = oferta + timedelta(hours=1)
             return await _proponer(lead, desde, now, excluir=ya)
+        if _LIBRE_RE.search(text) and not rechazo:
+            return await _reservar(lead, oferta, now, mem)     # «cualquier hora» на наш час — согласие
         if tipo == "vaga":
-            return await _preguntar_hora()
+            # «mejor mañana en la tarde» — слот в этом промежутке, а не вопрос (решение 2026-10-26)
+            return await _proponer(lead, now, now, excluir=oferta, franja=franja_de(text, now))
         if _SI_RE.search(text) and "?" not in text:
             return await _reservar(lead, oferta, now, mem)
         return None
@@ -400,8 +555,8 @@ async def paso(lead: dict, mem: dict, user_text: str, agencia: bool) -> dict | N
         tipo, dt = interpretar(text, now)
         if tipo == "exacta":
             return await _reservar(lead, dt, now, mem)
-        if tipo == "vaga":
-            return await _preguntar_hora()
+        if tipo == "vaga" or _LIBRE_RE.search(text):
+            return await _proponer(lead, now, now, franja=franja_de(text, now))
         return None
 
     # 3. Уже записан: перенос («mejor otro día», другое время) — через RESCHEDULED.
@@ -419,13 +574,20 @@ async def paso(lead: dict, mem: dict, user_text: str, agencia: bool) -> dict | N
     if last.endswith(servicio.NOMBRE_EMAIL) or last.endswith(servicio.CORREO):
         return None
 
-    # 4. Согласие на приглашение («sí», «ok», «va», «llámame»), можно сразу со временем.
-    ofrecida = servicio.ofrecio_llamada(last)
+    # 4. Согласие на приглашение («sí», «ok», «va», «llámame», «Ok, si tengo tiempo para una llamada»),
+    # можно сразу со временем. Приглашение — в одном из последних ответов бота, не только в последнем.
+    en_ultimo = servicio.ofrecio_llamada(last) or servicio.es_invitacion(last)
+    ofrecida = en_ultimo or invitacion_reciente(mem, last)
     tipo, dt = interpretar(text, now)
     if ofrecida and not servicio.rechaza_llamada(text) and tipo == "exacta" and "?" not in text:
         return await _reservar(lead, dt, now, mem)
-    if servicio.acepta_llamada(text, ofrecida=ofrecida):
-        if tipo == "vaga":
-            return await _preguntar_hora()
-        return await _proponer(lead, now, now)
+    if acepta(text, ofrecida, en_ultimo):
+        return await _proponer(lead, now, now, franja=franja_de(text, now) if tipo == "vaga" else None)
     return None
+
+
+async def slot_para_modelo(lead: dict) -> dict:
+    """Предложение времени для ответа модели, которая поняла согласие сама (метка necesita_slot) или
+    написала «avísame»: тот же конкретный слот, что и шагом выше."""
+    now = ahora()
+    return await _proponer(lead, now, now)

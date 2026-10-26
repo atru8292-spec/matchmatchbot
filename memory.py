@@ -641,7 +641,7 @@ async def build(lead: dict, user_text: str, now: datetime | None = None) -> dict
     """Собрать память лида из БД. Номера нет (песочница) — пустая история."""
     now = now or datetime.now(timezone.utc)
     phone = lead.get("phone")
-    settings = await db.get_settings(EVENT_KEYS + [LIVE_KEY])
+    settings = await db.get_settings(EVENT_KEYS + [LIVE_KEY, "agency_mode"])
     live = _live(settings.get(LIVE_KEY))
     msgs, notes, desde = [], [], None
     if phone:

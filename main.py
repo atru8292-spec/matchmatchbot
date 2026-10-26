@@ -868,6 +868,13 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
             await escalation.notify_partial_answer(lead, combined, result["sin_respuesta"])
         except Exception:
             logger.exception("алерт «ответил не на всё» не ушёл [%s]", phone)
+    if result.get("agenda_alerta"):
+        # слот предложен без календаря или по окнам по умолчанию — проверить вручную (2026-10-26)
+        try:
+            await escalation.notify_agenda_alerta(lead, result["agenda_alerta"],
+                                                  (result.get("messages") or [None])[0])
+        except Exception:
+            logger.exception("алерт по слоту не ушёл [%s]", phone)
     if result.get("agenda_error"):
         # Запись на звонок не удалась (Google не настроен или упал): лиду её тёплое «Déjame
         # confirmar…», ручной режим, время назначает Аня (решение владелицы 2026-10-26).

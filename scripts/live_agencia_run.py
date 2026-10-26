@@ -189,6 +189,10 @@ async def main() -> int:
     prep = [("Hola, busco conocer una mujer eslava para algo serio", 0), ("Luis, 35, abogado, soltero", 0), ("", 1)]
     # раунд «только испанский» (2026-10-24)
     solo = os.environ.get("LIVE_ONLY")          # «3,4,5» — только эти диалоги
+    if os.environ.get("LIVE_SET") == "model":
+        await dialogos_modelo(solo)
+        print(json.dumps({"rows": ROWS, "state": STATE}, ensure_ascii=False, indent=1, default=str))
+        return 0
     if os.environ.get("LIVE_SET") in ("route", "route2"):
         await dialogos_ruta(solo)
         if os.environ.get("LIVE_SET") == "route2":
@@ -347,6 +351,75 @@ async def dialogos_regresion(solo=None):
         agenda_stub.Calendario(mp, d.lead)
         for t in turnos:
             await say(d, t, False, nombre)
+        mp.undo()
+
+
+# Режим agency_mode='model' (решение владелицы 2026-10-26). Только для будущей проверки с её
+# разрешением: LIVE_SET=model LIVE_MAX_CALLS=90 LIVE_MAX_USD=0.8 (оценка ~80 вызовов, ~$0.6).
+# Каждый диалог с чистого лида, календарь — заглушка; «вечером в воскресенье» — подмена часов agenda.
+MODELO = (
+    ("M1·hola→rusas", None, ["Hola", "Quiero conocer mujeres rusas, busco pareja", ANKETA]),
+    ("M2·hola→info", None, ["Hola", "información"]),
+    ("M3·buenas→eslava", None, ["Buenas", "busco pareja eslava"]),
+    ("M4·hola→evento", None, ["Hola", "hay algún evento?"]),
+    ("M5·до звонка", None, ["Hola", "Quiero conocer mujeres rusas", ANKETA, "sí tengo tiempo", "SI_OFERTA_TARDE",
+                           "sí", "Carlos Pérez, carlos.perez@gmail.com"]),
+    ("M6·вопросы", "pitched", ["cómo funciona?", "de qué países son?", "cómo funciona?"]),
+    ("M7·gracias", "pitched", ["gracias"]),
+    ("M8·агентство→ивент", "pitched", ["y hay algún evento?", "me interesa el evento"]),
+    ("M9·ивент→личное", "evento", ["no puedo ir en esa fecha, tienen algo más personal?", "sí"]),
+    ("M10·нет факта", "pitched", ["¿las mujeres hablan francés?"]),
+    ("M11·звонок вечером в воскресенье", "pitched_domingo", ["Ok, si tengo tiempo para una llamada", "SI_OFERTA"]),
+)
+
+
+async def dialogos_modelo(solo=None):
+    from datetime import datetime as _dt
+    import agenda
+    from tests import agenda_stub
+    from tests.test_agencia_anya_2026_10_24 import lead_ready, pitched, started
+    ventanas = {f"assignee_{s}_{k}": v for s, end in (("anya", "16:00"), ("mila", "14:00"), ("rita", "14:00"))
+                for k, v in (("tz", "America/Mexico_City"), ("start", "07:00"), ("end", end))}
+    from tests.test_rag_e2e import SETTINGS as _S
+    ajustes = {**_S, **ventanas, "agency_mode": "model"}
+    for nombre, prep, turnos in MODELO:
+        if solo and nombre.split("·")[0] not in solo.split(","):
+            continue
+        mp = MonkeyPatch()
+        d = Dialog(mp, lead={"interest": "event", "name": "Carlos", "is_single": True, "age": 38,
+                             "profession": "ingeniero", "photo_received": True} if prep == "evento" else
+                   ({**lead_ready(), "name": "Carlos"} if prep and prep.startswith("pitched") else None),
+                   settings=ajustes)
+        mp.setattr(rag, "_chat", counted_chat)
+        mp.setattr(rag, "_embed_batch", real_embed)
+        mp.setattr(rag, "load_prompt", lambda: open("anna_prompt_conversation.md", encoding="utf-8").read())
+        rag._prompt_cache = None
+        rag._prompt_agencia_cache = None
+        knowledge._seed_embeddings.clear()
+        async def _no_send(*a, **k):
+            return 0
+
+        async def _tg(token, chat, text, kb=None):
+            STATE.setdefault("alerts", []).append(text)
+            return True
+        mp.setattr(sender, "send", _no_send)
+        mp.setattr(escalation, "_send_telegram", _tg)
+        if prep and prep.startswith("pitched"):
+            started(d)
+            pitched(d)
+        if prep == "evento":
+            d._add("lead", "Vi el evento")
+            d._add("anna", "Aquí puedes apartar tu lugar: [event_link]")
+        now = _dt(2026, 10, 25, 21, 0, tzinfo=agenda.CDMX) if prep == "pitched_domingo" else agenda_stub.NOW
+        agenda_stub.Calendario(mp, d.lead, now=now)
+        for t in turnos:
+            if t == ANKETA:
+                await _anketa(d, nombre)
+            elif t in ("SI_OFERTA", "SI_OFERTA_TARDE"):
+                if "Estás disponible" in _ultimo_bot(d) or "Estas disponible" in _ultimo_bot(d):
+                    await say(d, "mejor mañana en la tarde" if t == "SI_OFERTA_TARDE" else "sí", False, nombre)
+            else:
+                await say(d, t, False, nombre)
         mp.undo()
 
 

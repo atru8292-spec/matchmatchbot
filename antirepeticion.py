@@ -70,7 +70,8 @@ HECHOS = {
     "cuenta_agencia": (r"@matchmatchagency", r"es\s+real|estafa|fraude|confiable|instagram|\bscam\b|legit|is\s+it\s+real"),
     "blog": (r"@rusaencdmx", r"qui[eé]n\s+eres|d[oó]nde\s+(?:publican|veo)|tu\s+instagram"),
     "origen": (r"rusia,?\s+ucrania|russia,?\s+ukraine|rusas,?\s+ucranianas",
-               r"de\s+d[oó]nde\s+son|son\s+(?:mexicanas|rusas)|nacionalidad|where\s+are\s+they\s+from"),
+               r"de\s+d[oó]nde\s+son|son\s+(?:mexicanas|rusas)|nacionalidad|where\s+are\s+they\s+from|"
+               r"de\s+qu[eé]\s+pa[ií]s(?:es)?|qu[eé]\s+pa[ií]ses|de\s+d[oó]nde\s+vienen"),
     "precio": (r"100%\s+personalizado|100%\s+personalized", r"cu[aá]nto\s+(?:cuesta|cobran|es|sale)|precio|"
                r"costo|how\s+much|\bprice\b|\bcost\b"),
     "como_funciona": (r"busqueda\s+personalizada\s+buscamos|b[uú]squeda\s+personalizada\s+buscamos|"

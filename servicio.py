@@ -29,6 +29,13 @@ BIENVENIDA = (
     "personalizado, en el que te presentamos mujeres cuidadosamente seleccionadas que cumplen "
     "con tus preferencias y requisitos.")
 ANKETA = "Platicame de ti - eres soltero? tu edad? a que te dedicas?"
+
+
+def bienvenida_tras_saludo() -> str:
+    """BIENVENIDA, когда бот уже поздоровался (её приветствие ушло): без первого абзаца («Hola!
+    Muchas gracias por tu mensaje! Sí, somos una agencia boutique…» — агентство уже представлено
+    в приветствии), её же второй и третий абзацы дословно (решение 2026-10-26, без своих связок)."""
+    return "\n\n".join(BIENVENIDA.split("\n\n")[1:])
 # Недостающее — только её вопрос по каждому слоту.
 P_SOLTERO = "Eres soltero?"
 P_EDAD = "Cuántos años tienes?"

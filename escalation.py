@@ -364,6 +364,19 @@ async def notify_partial_answer(lead: dict, last_msg: str, preguntas: list[str])
     await _send_business_alert(text, lead_action_kb(phone) if phone else None, phone=phone)
 
 
+async def notify_agenda_alerta(lead: dict, motivo: str, oferta: str | None = None) -> None:
+    """Слот предложен без календаря или по окнам по умолчанию — Ане и Арине проверить вручную
+    (решение 2026-10-26)."""
+    phone = (lead or {}).get("phone", "")
+    lines = [f"📅 {motivo}", _lead_name(lead)]
+    if oferta:
+        lines.append(f"Бот предложил: «{oferta[:160]}»")
+    if phone:
+        lines.append(f"👉 {_wa_link(phone)}")
+    await _send_business_alert("\n".join(lines), lead_action_kb(phone) if phone else None,
+                               phone=phone, also_dev=True)
+
+
 async def notify_call_ready(lead: dict, last_msg: str, nombre: str | None = None,
                             email: str | None = None, cuando: str | None = None) -> None:
     """Лид дал имя и почту для звонка. Ане и Арине. cuando — бот уже записал его на звонок

@@ -76,7 +76,7 @@ def test_interpretar_otro_huso_a_cdmx():
 
 def test_oferta_formato():
     assert agenda.oferta_texto(LUN_11) == \
-        "Estas disponible lunes 26 de octubre a las 11:00 AM, hora de Ciudad de México?"
+        "Estás disponible lunes 26 de octubre a las 11:00 AM, hora de Ciudad de México?"
     assert agenda.ofrecido(agenda.oferta_texto(LUN_11), NOW) == LUN_11
 
 
@@ -95,10 +95,21 @@ async def test_slot_from_crm_windows_not_text(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_slot_not_before_two_hours_next_day(monkeypatch):
-    """13:00, окна 7–14 → сегодня свободного часа через 2 часа нет — завтра 7:00."""
+    """13:00, окна 7–14 у всех троих → сегодня свободного часа через 2 часа нет — завтра 7:00."""
+    crm = {**SETTINGS, **{f"assignee_{s}_{k}": v for s in ("anya", "mila", "rita")
+                          for k, v in (("tz", "America/Mexico_City"), ("start", "07:00"), ("end", "14:00"))}}
+    d, cal = invited(monkeypatch, settings=crm, now=NOW.replace(hour=13))
+    r = await d.say("ok")
+    assert all_text(r) == [agenda.oferta_texto(at(MAR, 7))] and not r.get("agenda_alerta")
+
+
+@pytest.mark.asyncio
+async def test_no_windows_uses_anya_default_and_alerts(monkeypatch):
+    """Окон в мини-CRM нет вообще — окна Ани по умолчанию 07:00–16:00 и алерт (решение 2026-10-26)."""
     d, cal = invited(monkeypatch, now=NOW.replace(hour=13))
     r = await d.say("ok")
-    assert all_text(r) == [agenda.oferta_texto(at(MAR, 7))]
+    assert all_text(r) == [agenda.oferta_texto(NOW.replace(hour=15))]
+    assert agenda.ALERTA_SIN_VENTANAS in r["agenda_alerta"]
 
 
 # ───────────────────────── диалоги ─────────────────────────
@@ -164,10 +175,11 @@ async def test_past_time(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_vague_time_asks_exact(monkeypatch):
+async def test_vague_time_offers_slot_in_range(monkeypatch):
+    """«sí, mañana en la tarde» — конкретный слот завтра после обеда, а не вопрос (решение 2026-10-26)."""
     d, cal = invited(monkeypatch)
     r = await d.say("sí, mañana en la tarde")
-    assert all_text(r) == [vague_msg()] and cal.created == []
+    assert all_text(r) == [agenda.oferta_texto(at(MAR, 12))] and cal.created == []
     r = await d.say("a las 11am del martes")
     assert all_text(r)[0] == booked_msg(at(MAR, 11))
 
@@ -194,10 +206,13 @@ async def test_refusal_otro_dia_offers_next_day(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_google_failure_error_text_and_flag(monkeypatch):
+    """Календарь не прочитался при подборе — слот по окнам и алерт (не молчим и не откладываем,
+    решение 2026-10-26); сбой при самой записи — как раньше «Déjame confirmar…» и ручной режим."""
     d, cal = invited(monkeypatch)
     cal.error = True
     r = await d.say("sí")
-    assert all_text(r) == [agenda.ERROR_LEAD] and r["agenda_error"] is True
+    assert all_text(r) == [agenda.oferta_texto(LUN_11)] and not r.get("agenda_error")
+    assert agenda.ALERTA_CALENDARIO in r["agenda_alerta"]
     r2_d, cal2 = invited(monkeypatch)
     cal2.error = True
     r2 = await r2_d.say("sí, mañana a las 10am")
@@ -209,7 +224,7 @@ async def test_google_not_configured_error(monkeypatch):
     d = pitched(started(Dialog(monkeypatch, lead=lead_ready())))
     agenda_stub.Calendario(monkeypatch, d.lead, configured=False)
     r = await d.say("sí")
-    assert all_text(r) == [agenda.ERROR_LEAD] and r["agenda_error"] is True
+    assert all_text(r) == [agenda.oferta_texto(LUN_11)] and agenda.ALERTA_CALENDARIO in r["agenda_alerta"]
 
 
 @pytest.mark.asyncio

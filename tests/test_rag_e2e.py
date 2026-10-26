@@ -208,7 +208,9 @@ async def test_c_service_path(monkeypatch):
     await d.say("hola")
     r = await d.say("quiero conocer mujeres rusas")
     assert d.lead.get("interest") == "agency"
-    assert all_text(r) == [rag.servicio.BIENVENIDA, rag.servicio.ANKETA]
+    # бот уже поздоровался: без повторного «Hola! Muchas gracias…» и представления (живой тест 2026-10-26)
+    assert all_text(r) == [rag.servicio.bienvenida_tras_saludo(), rag.servicio.ANKETA]
+    assert not any(t.startswith("Hola") for t in all_text(r))
     r = await d.say("Luis, soy soltero")
     assert all_text(r) == [rag.servicio.P_EDAD_PROFESION]
     r = await d.say("tengo 41, soy abogado")
