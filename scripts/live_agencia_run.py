@@ -402,7 +402,7 @@ async def dialogos_regresion(solo=None):
 FOTO, RESET = "FOTO", "RESET"
 MODELO = (
     ("А·агентство сговорчивый", None, ["Hola", "Quiero conocer mujeres rusas, busco pareja",
-                                       "tengo 42 , soltero y soy ingeniero civil", FOTO,
+                                       "soltero, 36, arquitecto", FOTO,
                                        "Ok, si tengo tiempo para una llamada", "mañana en la tarde", "SI_OFERTA",
                                        "Carlos Pérez García, carlos.perez@gmail.com", "gracias"]),
     ("В·ивент до оплаты", None, ["novia rusa", "si me interesa?", "soy Jorge tengo 45 años soy medico y soltero",

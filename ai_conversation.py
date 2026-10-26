@@ -223,6 +223,112 @@ _PREGUNTA_INTERES_RE = re.compile(r"qu[eé]\s+(?:est[aá]s\s+buscando|buscas|te\
 
 _FRASES_DOSLOVNO = (servicio.PRECIO, servicio.INVITACION, servicio.INVITACION_CORTA, servicio.FOTOS)
 
+# Данные лида в режиме model (решение 2026-10-26, как в n8n): модель возвращает в extracted то, что
+# лид сказал в этом сообщении, код проверяет разумность и пишет в профиль; разбор анкеты кодом —
+# запасной, если модель поле не вернула (живой прогон: «soltero, 36, arquitecto» не записалось).
+_EMAIL_OK_RE = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[a-z]{2,}$", re.IGNORECASE)
+_EDAD_ANOS_RE = re.compile(r"\b[2-9]\d\s*a[ñn]os\b", re.IGNORECASE)
+_PROFESION_DICHA_RE = re.compile(r"\b(?:me\s+dedico\s+a|trabajo\s+como|soy\s+(?:un\s+)?[a-záéíóúñ]+(?:o|a|or|ista|e)\b)",
+                                 re.IGNORECASE)
+_NO_PROFESION_RE = re.compile(r"lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|semana|hora|"
+                              r"casa|tiempo|ma[nñ]ana|tarde|noche", re.IGNORECASE)
+_SOLTERO_DICHO_RE = re.compile(r"\b(?:soy|estoy)\s+(?:solter|divorciad|separad|viud)", re.IGNORECASE)
+
+
+def datos_validos(ex: dict) -> dict:
+    """Поля модели, которые можно писать в профиль: возраст — число (младше 18 оставляем: это блок по
+    возрасту, как раньше), холост — да или нет, email — по формату, имя и профессия — короткий текст
+    без цифр и вопросов. Остальные ключи extracted — как были."""
+    out = dict(ex or {})
+    if "age" in out and not (isinstance(out["age"], int) and 10 <= out["age"] <= 99):
+        out.pop("age")
+    if "is_single" in out and not isinstance(out["is_single"], bool):
+        out.pop("is_single")
+    if "email" in out:
+        e = str(out["email"] or "").strip().lower()
+        if _EMAIL_OK_RE.match(e):
+            out["email"] = e
+        else:
+            out.pop("email")
+    for k, palabras in (("name", 3), ("profession", 6)):
+        if k not in out:
+            continue
+        v = str(out[k] or "").strip(" .,!¡")
+        if not v or len(v) > 60 or len(v.split()) > palabras or re.search(r"[\d?¿@]", v):
+            out.pop(k)
+        else:
+            out[k] = v
+    return out
+
+
+def datos_de_texto(user_text: str, mem: dict) -> dict:
+    """Запасной разбор кодом (cuestionario.analizar). Ответ на её вопрос о данных (в последних двух
+    ответах бота) — всё, что разобрал; иначе только сказанное явно («tengo 36», «me llamo Luis»,
+    «trabajo en…», «soy soltero»): «busco una doctora» — не профессия лида."""
+    text = re.sub(r"\[фото[^\]]*\]", " ", user_text or "")
+    if not text.strip():
+        return {}
+    preguntas = set().union(*[antirepeticion.slots_preguntados(t) for t in _salientes(mem, 2)] or [set()])
+    pregunto = bool(preguntas & {"age", "profession", "is_single", "name"}) or any(
+        cuestionario.es_compuesta(t) for t in _salientes(mem, 2))
+    r = cuestionario.analizar(text, pregunto)
+    out: dict = {}
+    # возраст кодом — только в рамках 28–76 (блок по возрасту решает модель: «tengo 20 minutos» —
+    # не возраст) и без её вопроса — только «N años»
+    if r.get("age") and MIN_AGE <= r["age"] <= MAX_AGE and (pregunto or _EDAD_ANOS_RE.search(text)):
+        out["age"] = r["age"]
+    # холост — по слову (soltero, divorciado…), не по «Sí» в начале; без её вопроса — «soy soltero»
+    if r.get("is_single") is True and (cuestionario._SINGLE_YES_RE.search(text)
+                                       or cuestionario._SINGLE_NEG_RE.search(text)) \
+            and (pregunto or _SOLTERO_DICHO_RE.search(text)):
+        out["is_single"] = True              # «нет» кодом не ставим: блок решает модель или Аня
+    prof = r.get("profession")
+    if prof and not _NO_PROFESION_RE.search(prof) and (pregunto or _PROFESION_DICHA_RE.search(text)):
+        out["profession"] = prof
+    m = re.search(r"(?i:me\s+llamo|mi\s+nombre\s+es)\s+([A-Za-zÁÉÍÓÚÑáéíóúñ]+)", text)
+    if r.get("name") and m:
+        out["name"] = r["name"]              # имя кодом — только «me llamo / mi nombre es»
+    _, email = servicio.nombre_y_email(text)
+    if email:
+        out["email"] = email
+    return datos_validos(out)
+
+
+def con_datos(extracted: dict | None, mem: dict) -> dict:
+    """extracted модели (проверенный) + недостающее из разбора кодом."""
+    modelo = datos_validos(extracted or {})
+    return {**{k: v for k, v in (mem.get("datos_turno") or {}).items() if k not in modelo}, **modelo}
+
+
+# Стандартные хвосты («Si tienes alguna otra duda… dime 😊») — звучат как робот (решение 2026-10-26).
+_COLA_PLANTILLA_RE = re.compile(
+    r"\bsi\s+tienes\s+(?:alguna\s+|cualquier\s+|m[aá]s\s+)?(?:otra\s+)?(?:duda|pregunta)|"
+    r"\bcualquier\s+(?:cosa|duda|pregunta)\b|\bestoy\s+(?:aqu[ií]\s+)?(?:para\s+lo\s+que\s+necesites|"
+    r"para\s+ayudarte|a\s+tus\s+[oó]rdenes)|\baqu[ií]\s+estoy\s+(?:para|si|por)\b|\bquedo\s+(?:atent[oa]|"
+    r"pendiente|a\s+tus\s+[oó]rdenes)|\bno\s+dudes\s+en\b|\blo\s+que\s+necesites\b|\bcon\s+gusto\s+te\s+ayudo\b",
+    re.IGNORECASE)
+COLA_PROBLEMA = "termina con una frase de plantilla («si tienes dudas…», «cualquier cosa…»): quítala"
+
+
+def _cola(x: str) -> bool:
+    return bool(_COLA_PLANTILLA_RE.search(x))
+
+
+_GRACIAS_INI_RE = re.compile(r"^\W*(?:muchas\s+|mil\s+)?gracias\b", re.IGNORECASE)
+
+
+def sin_doble_gracias(msgs: list[str]) -> list[str]:
+    """Две благодарности подряд («Gracias! 😊» и её «Muchas gracias! Y por último…»): первая уходит —
+    пузырь целиком, если в нём только спасибо, иначе только предложение со спасибо."""
+    out: list[str] = []
+    for b in msgs:
+        if out and _GRACIAS_INI_RE.search(b):
+            prev = _drop_sentences(out[-1], lambda x: bool(_GRACIAS_INI_RE.search(x)))
+            prev = "" if re.fullmatch(r"[\W_]*", prev) else prev
+            out[-1:] = [prev] if prev else []
+        out.append(b)
+    return out
+
 
 def revision_previa(bubbles: list[str], mem: dict, lead: dict, user_text: str,
                     extracted: dict | None = None) -> list[tuple[int, str]]:
@@ -249,6 +355,8 @@ def revision_previa(bubbles: list[str], mem: dict, lead: dict, user_text: str,
             probs.append((i, "pregunta qué busca, pero ya lo dijo"))
         elif _aplaza_llamada(b):
             probs.append((i, "pospone la llamada en vez de proponer una hora concreta"))
+        elif _cola(b):
+            probs.append((i, COLA_PROBLEMA))
     return probs
 
 
@@ -286,16 +394,29 @@ def seguro(result: dict, probs: list[tuple[int, str]], mem: dict, user_text: str
            lead: dict | None = None) -> dict:
     """Проверка не прошла и после повторной генерации: без плохих пузырей; если ничего не осталось —
     короткая её фраза (или 😊) и мягкий алерт Ане «ℹ️ Бот ответил не на всё», без ручного режима."""
-    malos = {i for i, _ in probs}
-    msgs = [b for i, b in enumerate(result.get("messages") or []) if i not in malos]
+    malos = {i for i, p in probs if p != COLA_PROBLEMA}
+    colas = {i for i, p in probs if p == COLA_PROBLEMA}
+    msgs = []
+    for i, b in enumerate(result.get("messages") or []):
+        if i in colas:
+            b = _drop_sentences(b, _cola)            # хвост — только это предложение, остальное уходит
+        if i not in malos and b.strip() and not re.fullmatch(r"[\W_]*", b):
+            msgs.append(b)
+    if msgs and not malos:
+        return {**result, "messages": msgs}
     if not msgs:
         corta = como_te_comentaba(mem, lead or {}) if mem.get("repregunta") else None
         msgs = [corta] if corta else (
             [servicio.TE_PLATICO] if not _bot_ya_dijo(mem, servicio.TE_PLATICO) else ["😊"])
     meta = dict(result.get("rag_meta") or {})
     meta["notas"] = list(meta.get("notas") or []) + [f"проверка перед отправкой: {[p for _, p in probs]}"]
-    return {**result, "messages": msgs, "rag_meta": meta,
-            "sin_respuesta": result.get("sin_respuesta") or servicio.preguntas_de(user_text) or [user_text]}
+    out = {**result, "messages": msgs, "rag_meta": meta}
+    if pregunta_o_pide(user_text) or mem.get("no_responder"):
+        # «ℹ️ Бот ответил не на всё» — только если лид спрашивал или просил (решение 2026-10-26)
+        out["sin_respuesta"] = result.get("sin_respuesta") or servicio.preguntas_de(user_text) or [user_text]
+    else:
+        out.pop("sin_respuesta", None)
+    return out
 
 
 def limites_modelo(paso_srv: dict, mem: dict) -> dict | None:
@@ -319,13 +440,18 @@ _SERVICIO_DICHO_RE = re.compile(r"agencia\s+boutique|trabajamos\s+principalmente
                                 r"ayudamos\s+a\s+(?:personas|hombres)\s+a\s+encontrar\s+pareja|matchmaking",
                                 re.IGNORECASE)
 _INSTRUCCION_PASO = {
+    "saludo": "Primer mensaje y el cliente solo saludó: saluda y preséntate como en su ejemplo greeting_hola y "
+              "pregúntale qué está buscando. Todavía NO le preguntes sus datos (edad, soltero, a qué se dedica).",
     "servicio": "Explica en 1 o 2 frases cortas qué hace la agencia, como en los ejemplos, y pregunta sus datos "
                 "(soltero, edad, a qué se dedica) en una sola pregunta.",
     "datos": "La agencia ya está explicada: NO la expliques otra vez. Pregunta sus datos (soltero, edad, a qué se "
-             "dedica) en una sola pregunta corta. Si ya se la hiciste y no contestó, pregúntala de nuevo con otras "
-             "palabras y más corto.",
-    "fotos": 'Toca pedir sus fotos: pon "paso": "fotos" y no escribas tú la petición de fotos (el código añade la '
-             'frase de Anna). Puedes contestar antes lo que preguntó.',
+             "dedica) en una sola pregunta corta. Pregunta solo lo que falta en perfil_lead.",
+    "esperar_datos": "Hace poco ya le preguntaste sus datos y todavía no los dio: NO se los vuelvas a pedir. "
+                     "Contesta lo que dijo como una persona, corto (si dice qué busca, cuéntale en una frase cómo lo "
+                     "hace Anna, sin repetir lo que ya dijiste).",
+    "fotos": 'Toca pedir sus fotos: pon "paso": "fotos" y no escribas tú la petición de fotos ni «gracias» (el '
+             'código añade la frase de Anna, que ya empieza con «Muchas gracias!»). Si preguntó algo, contéstalo; si '
+             'solo dio sus datos, bubbles puede ir vacío.',
     "invitar": 'Contesta lo que dijo y pon "paso": "invitar" (el código añade la invitación de Anna a la llamada).',
     "hora": "Ya lo invitaste a la llamada. Contesta su mensaje; si acepta la llamada, pon necesita_slot.",
     "datos_contacto": "La llamada ya está agendada. Si faltan su nombre completo y su email, pídelos.",
@@ -338,10 +464,17 @@ def siguiente_paso(lead: dict, mem: dict, user_text: str) -> str:
     приглашение → время → имя и email. По истории исходящих и профилю, без модели."""
     todo = _salientes(mem)
     foto = bool(lead.get("photo_received")) or "[фото одобрено" in (user_text or "")
+    if not todo and is_bare_greeting(user_text):
+        return "saludo"            # на голое «Hola» анкету не задаём (прогон 2026-10-26: потом повтор)
     if not any(_SERVICIO_DICHO_RE.search(t) for t in todo):
         return "servicio"
-    if lead.get("is_single") is not True or not lead.get("age") or not lead.get("profession"):
-        return "datos"
+    falta = {k for k, ok in (("is_single", lead.get("is_single") is True), ("age", lead.get("age")),
+                             ("profession", lead.get("profession"))) if not ok}
+    if falta:
+        recientes = set().union(*[antirepeticion.slots_preguntados(t)
+                                  for t in _salientes(mem, antirepeticion.VENTANA)] or [set()])
+        # спросили недавно — тот же вопрос защита от повторов всё равно вырежет: не просим снова
+        return "esperar_datos" if falta & recientes else "datos"
     if not foto:
         return "fotos"
     if lead.get("videocall_event_id"):
@@ -356,6 +489,7 @@ def contexto_modelo(lead: dict, mem: dict, by_id: dict, user_text: str) -> dict:
     и аккаунты, число сообщений бота, время, образцы Ани (3 по шагу и смыслу)."""
     ya = mem.get("ya_hecho") or {}
     todo = _salientes(mem)
+    lead = {**lead, **(mem.get("datos_turno") or {})}     # с данными этого сообщения (разбор кодом)
     paso = ejemplos_ana.paso_actual(lead, ya)
     perfil = {k: lead.get(k) for k in ("name", "age", "is_single", "profession", "email", "city")
               if lead.get(k) not in (None, "")}
@@ -417,7 +551,7 @@ def frases_de_ana(bubbles: list[str], out: dict, mem: dict, user_text: str, invi
     return bubbles or list(sin_inv) or [servicio.TE_PLATICO]
 
 
-async def sin_aplazar(result: dict, lead: dict, mem: dict) -> dict:
+async def sin_aplazar(result: dict, lead: dict, mem: dict, user_text: str = "") -> dict:
     """Ветка агентства (оба режима): «avísame / en cuanto tengas un momento» про звонок не уходит —
     вместо этого конкретный ближайший слот из agenda (живой тест 2026-10-26)."""
     if result.get("action") != "respond" or not es_agencia(lead, mem.get("calificacion")) \
@@ -429,7 +563,7 @@ async def sin_aplazar(result: dict, lead: dict, mem: dict) -> dict:
     if not _slot_permitido(lead, mem):
         resto = [b for b in msgs if not _aplaza_llamada(b)]
         return {**result, "messages": resto} if resto else result
-    p = await agenda.slot_para_modelo(lead)
+    p = await agenda.slot_para_modelo(lead, user_text if mem.get("modelo_agencia") else "")
     resto = [b for b in msgs if not _aplaza_llamada(b) and not (_CALL_RE.search(b) and "?" in b)]
     extra = {k: v for k, v in p.items() if k != "messages"}
     meta = dict(result.get("rag_meta") or {})
@@ -750,6 +884,17 @@ _LINK_REQUEST_RE = re.compile(r"link|enlace|p[aá]same|m[aá]ndame\s+el|otra\s+v
 def has_question(text: str) -> bool:
     text = text or ""
     return "?" in text or "¿" in text or bool(_QUESTION_WORD_RE.search(text))
+
+
+# Просьба без вопроса («pásame el teléfono», «quiero saber las garantías», «dime los tiempos») —
+# тоже вопрос для «ℹ️ Бот ответил не на всё» (режим model, ревью 2026-10-26).
+_PIDE_RE = re.compile(r"\b(?:quiero\s+saber|quisiera\s+saber|necesito\s+saber|dime|d[ií]game|p[aá]same|"
+                      r"m[aá]ndame|env[ií]ame|me\s+(?:das|pasas|mandas|env[ií]as|explicas|dices)|"
+                      r"quiero\s+(?:un|una|el|la|los|las|ver)\b)", re.IGNORECASE)
+
+
+def pregunta_o_pide(text: str) -> bool:
+    return has_question(text) or bool(_PIDE_RE.search(text or ""))
 
 
 def interes_en_extracted(result: dict, lead: dict, user_text: str) -> None:
@@ -3312,9 +3457,19 @@ async def _generate(lead: dict, user_text: str, prompt: str, cost: Cost) -> dict
         mem = await memory.build(lead, user_text)   # анкета и маршрут — по новому интересу
         mem["cambio_interes"] = cambio
     result = tras_interes(await _generate_turno(lead, user_text, prompt, cost, mem), lead, mem, user_text)
-    result = await sin_aplazar(result, lead, mem)
+    result = await sin_aplazar(result, lead, mem, user_text)
     if not mem.get("modelo_agencia"):
         return result
+    result = await _revision_modelo(result, lead, user_text, prompt, cost, mem)
+    if result.get("messages"):
+        result = {**result, "messages": sin_doble_gracias(result["messages"])}
+    # данные лида из этого сообщения — во всех путях ответа (готовые шаги, запись, тишина), как в n8n
+    return {**result, "extracted": con_datos(result.get("extracted"), mem)}
+
+
+async def _revision_modelo(result: dict, lead: dict, user_text: str, prompt: str, cost: Cost,
+                           mem: dict) -> dict:
+    """Режим model: общая проверка перед отправкой и одна повторная генерация."""
     result = _repetido_no_silencio(result)
     if result.get("action") != "respond":
         return result
@@ -3332,7 +3487,7 @@ async def _generate(lead: dict, user_text: str, prompt: str, cost: Cost) -> dict
         mem["revision_previa"] = [p for _, p in probs]
         logger.info("rag модель агентства: проверка перед отправкой %s — повторная генерация", probs)
         r2 = tras_interes(await _generate_turno(lead, user_text, prompt, cost, mem), lead, mem, user_text)
-        r2 = _repetido_no_silencio(await sin_aplazar(r2, lead, mem))
+        r2 = _repetido_no_silencio(await sin_aplazar(r2, lead, mem, user_text))
         if r2.get("action") != "respond":
             return r2
         p2 = revision_previa(r2.get("messages") or [], mem, lead, user_text, r2.get("extracted"))
@@ -3686,6 +3841,7 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     mem["modelo_agencia"] = modelo_ag
     if modelo_ag:
         meta["modo"] = "model"
+        mem["datos_turno"] = datos_de_texto(user_text, mem)
 
     if len(mem["prior"]) > memory.WINDOW:
         try:
@@ -3850,8 +4006,9 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     mem["by_id"] = by_id
     # 2.514. Запись на звонок (решение владелицы 2026-10-26): согласие на звонок, наше
     # предложение времени, его время, перенос — кодом через booking и Google Календарь.
-    # Только ветка агентства; ивент — как раньше.
-    paso_agenda = await agenda.paso(lead, mem, user_text, agencia)
+    # Только ветка агентства; ивент — как раньше. Режим model — и лид без названного интереса
+    # (живой прогон 2026-10-26: согласился на звонок, а записи не было — интерес пустой).
+    paso_agenda = await agenda.paso(lead, mem, user_text, agencia or modelo_ag)
     if paso_agenda is not None:
         extra = {k: v for k, v in paso_agenda.items() if k != "messages"}
         return _result(paso_agenda["messages"], **extra,
@@ -4053,6 +4210,8 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
             return _silent(f"техническая ошибка: {motivo_tecnico(e)}", kind=TECNICO, rag_meta=meta)
 
         meta["fuentes"] = out["fuentes"]
+        if modelo_ag:
+            out["extracted"] = con_datos(out["extracted"], mem)
         if intento == 1:
             if out["en_tema"]:
                 estado["fuera_de_tema_seguidos"] = 0
@@ -4063,8 +4222,8 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
 
         if agencia and any(_aplaza_llamada(b) for b in out["bubbles"]) and _slot_permitido(lead, mem):
             # «en cuanto tengas un momento, me avisas y agendamos» — не уходит (оба режима, живой тест
-            # 2026-10-26): вместо этого конкретный ближайший слот
-            p = await agenda.slot_para_modelo(lead)
+            # 2026-10-26): вместо этого конкретный ближайший слот («ahorita no» — режим model, с завтра)
+            p = await agenda.slot_para_modelo(lead, user_text if modelo_ag else "")
             return _result(p["messages"], **{k: v for k, v in p.items() if k != "messages"},
                            extracted=out["extracted"], rag_estado=estado,
                            rag_meta={**meta, "fuentes": ["agenda"], "literal": True,
@@ -4091,15 +4250,17 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
                                kind=FUERA_DE_BASE, **extra)
             if out.get("necesita_slot"):
                 # согласие на звонок, которое модель поняла сама: конкретный слот, не «avísame»
-                p = await agenda.slot_para_modelo(lead)
+                p = await agenda.slot_para_modelo(lead, user_text)
                 return _result(p["messages"], **{k: v for k, v in p.items() if k != "messages"},
                                extracted=out["extracted"], rag_estado=estado,
                                rag_meta={**meta, "fuentes": ["agenda"], "literal": True})
         if out["falta_dato"]:
             if agencia:
-                # нет фактов — не тишина: её спокойная фраза и тихое уведомление Ане (2026-10-24)
-                return _result([servicio.TE_PLATICO], sin_respuesta=servicio.preguntas_de(user_text),
-                               **extra)
+                # нет фактов — не тишина: её спокойная фраза и тихое уведомление Ане (2026-10-24);
+                # режим model — уведомление только на вопрос лида
+                pregunto = not modelo_ag or pregunta_o_pide(user_text)
+                return _result([servicio.TE_PLATICO],
+                               sin_respuesta=servicio.preguntas_de(user_text) if pregunto else [], **extra)
             return _silent("нет данных в базе знаний", kind=FUERA_DE_BASE, **extra)
         if out["accion"] == "silent":
             return _silent("модель решила передать Ане", kind=FUERA_DE_BASE, **extra)
@@ -4311,8 +4472,9 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
             # ответ не прошёл проверки и после повторной попытки — не тишина, а её спокойная
             # фраза и тихое уведомление Ане (суммы, ники и обещания до лида не дошли)
             logger.info("rag агентство: проверка не прошла (%s) — спокойная фраза", reason)
-            return _result([servicio.TE_PLATICO], sin_respuesta=servicio.preguntas_de(user_text)
-                           or [user_text], **extra)
+            pregunto = not modelo_ag or pregunta_o_pide(user_text)
+            return _result([servicio.TE_PLATICO], sin_respuesta=(servicio.preguntas_de(user_text)
+                                                                 or [user_text]) if pregunto else [], **extra)
         return _silent(reason, kind=VERIFICACION,
                        silent_detail=(reason if detail is True else detail or None), **extra)
 
@@ -4341,6 +4503,9 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     if agencia:
         result["messages"] = con_cuenta_personal(result["messages"], user_text, recs)
     pendientes = unir_preguntas(list(mem.get("no_responder") or []) + list(sin_respuesta))
+    if modelo_ag and not pregunta_o_pide(user_text):
+        # режим model: лид ни о чём не спрашивал — без «ℹ️» и без «Te platico…» (темы «отвечает Аня» — остаются)
+        pendientes = unir_preguntas(list(mem.get("no_responder") or []))
     if pendientes and agencia:
         result["sin_respuesta"] = pendientes        # тихое уведомление Ане «ℹ️ Бот ответил не на всё»
         # её спокойная фраза — только если в ответе нет приглашения на звонок (там то же самое)

@@ -586,8 +586,20 @@ async def paso(lead: dict, mem: dict, user_text: str, agencia: bool) -> dict | N
     return None
 
 
-async def slot_para_modelo(lead: dict) -> dict:
+# «Сейчас не могу» (живой прогон 2026-10-26: «ahorita no tengo tiempo» → слот сегодня в 11:00):
+# слот не в тот же день, а с завтрашнего.
+_NO_AHORA_RE = re.compile(r"\b(?:ahorita|ahora|hoy)\s+no\b|\bno\s+tengo\s+tiempo|"
+                          r"\b(?:estoy|ando)\s+(?:muy\s+)?(?:ocupad|en\s+el\s+trabajo|trabajando|manejando)|"
+                          r"\bno\s+puedo\s+(?:ahorita|ahora|hoy)|\ben\s+este\s+momento\s+no\b", re.IGNORECASE)
+
+
+def no_ahora(text: str | None) -> bool:
+    return bool(_NO_AHORA_RE.search(text or ""))
+
+
+async def slot_para_modelo(lead: dict, user_text: str = "") -> dict:
     """Предложение времени для ответа модели, которая поняла согласие сама (метка necesita_slot) или
-    написала «avísame»: тот же конкретный слот, что и шагом выше."""
+    написала «avísame»: тот же конкретный слот, что и шагом выше. Лид сказал «сейчас не могу» —
+    ближайший час с завтрашнего дня (режим model передаёт его текст)."""
     now = ahora()
-    return await _proponer(lead, now, now)
+    return await _proponer(lead, _siguiente_dia(now) if no_ahora(user_text) else now, now)
