@@ -1899,6 +1899,8 @@ class TestStartupSweep:
         monkeypatch.setattr(main.escalation, "notify_error", err_mock)
         fake_deb = MagicMock(); fake_deb.trigger = AsyncMock(); fake_deb.shutdown = AsyncMock()
         monkeypatch.setattr(main, "Debouncer", lambda *a, **k: fake_deb)
+        # цикл напоминаний в день звонка (2026-10-27) — свои тесты; здесь только sweep
+        monkeypatch.setattr(main.scheduler, "run_call_reminder_loop", AsyncMock())
 
         async with main.lifespan(main.app):
             pass

@@ -143,7 +143,7 @@ async def test_main_name_email_manual_and_alert_nothing_to_lead(monkeypatch):
     upd.assert_any_await("wa_5215512345678", mode="manual")
     alert.assert_awaited_once()
     assert alert.call_args.kwargs == {"nombre": "Luis Pérez", "email": "l@x.com", "cuando": None, "evento": False,
-                                      "asignado": None}
+                                      "asignado": None, "meet": None}
     send.assert_not_awaited()
 
 

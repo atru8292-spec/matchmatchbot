@@ -219,7 +219,7 @@ async def test_event_full_path_to_booking(monkeypatch):
     assert cal.minutes == [15] and cal.saved[0]["assignee"] == "Рита"
     assert all_text(r2)[0].startswith("¡Listo! Te confirmo la videollamada") and all_text(r2)[-1] == servicio.NOMBRE_EMAIL
     r3 = await d.say("Raúl Pérez García raul.perez@ejemplo.com")
-    assert all_text(r3) == [servicio.GRACIAS] and r3["llamada_lista"] and r3["llamada_evento"]
+    assert all_text(r3) == [agenda.LINK_LUEGO] and r3["llamada_lista"] and r3["llamada_evento"]   # ссылки Meet нет (2026-10-27)
     assert not any("Rita" in x for x in t1 + all_text(r2) + all_text(r3))
 
 
@@ -228,7 +228,7 @@ def _cal():
 
 
 @pytest.mark.asyncio
-async def test_real_answer_si_and_duration_books_and_answers(monkeypatch):
+async def test_real_answer_si_and_duration_asks_again_then_books(monkeypatch):
     """L032: «¿Qué tal, Ana? … Sí, me parece bien que agendemos… ¿Cuánto tiempo necesitas…?» на наше время —
     запись и «Dura unos 15 minutos 😊»."""
     d, g = dialogo(monkeypatch, {**EVENTO, "age": 46, "profession": "sistemas", "photo_received": True})
@@ -239,8 +239,11 @@ async def test_real_answer_si_and_duration_books_and_answers(monkeypatch):
     res = await d.say("¿Qué tal, Ana? ¿Cómo estás? Sí, me parece bien que agendemos una pregunta. ¿Cuánto tiempo "
                       "necesitas para esa breve videollamada?")
     t = all_text(res)
-    assert "Dura unos 15 minutos 😊" in t and cal.created and cal.minutes == [15]
-    assert t.count(servicio.NOMBRE_EMAIL) == 1
+    # согласие вместе с вопросом — не запись: ответ и переспрос того же времени (решение владелицы 2026-10-27)
+    assert t == ["Dura unos 15 minutos 😊", "¿Te queda bien entonces el martes 27 de octubre a las 11:00 AM, hora de Ciudad de México?"]
+    assert not cal.created
+    r2 = await d.say("sí")
+    assert cal.created and cal.minutes == [15] and all_text(r2)[-1] == servicio.NOMBRE_EMAIL
 
 
 @pytest.mark.asyncio

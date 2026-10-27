@@ -312,15 +312,19 @@ class TestTick:
         monkeypatch.setattr(scheduler, "_bot_paused", AsyncMock(return_value=False))
         monkeypatch.setattr(scheduler, "_scheduler_enabled", AsyncMock(return_value=True))
 
-    async def test_tick_runs_all(self, monkeypatch):
+    @pytest.mark.parametrize("call_reminder,videocall", [("0", True), ("1", False), (None, False)])
+    async def test_tick_runs_all(self, monkeypatch, call_reminder, videocall):
+        """Напоминание #49 за 2 часа — только когда её напоминание в день звонка выключено (2026-10-27)."""
         f = AsyncMock(); e = AsyncMock(); v = AsyncMock()
         monkeypatch.setattr(scheduler, "run_followups", f)
         monkeypatch.setattr(scheduler, "run_event_reminders", e)
         monkeypatch.setattr(scheduler, "run_videocall_reminders", v)
+        monkeypatch.setattr(db, "get_settings", AsyncMock(
+            return_value={} if call_reminder is None else {"call_reminder_enabled": call_reminder}))
         await scheduler.tick()
         f.assert_awaited_once()
         e.assert_awaited_once()
-        v.assert_awaited_once()
+        assert v.await_count == (1 if videocall else 0)
 
     async def test_tick_followup_failure_alerts_and_continues(self, monkeypatch):
         monkeypatch.setattr(scheduler, "run_followups", AsyncMock(side_effect=RuntimeError("x")))
@@ -467,7 +471,7 @@ class TestTickPause:
 
     async def test_not_paused_runs_tick(self, monkeypatch):
         monkeypatch.setattr(db, "get_settings", AsyncMock(
-            return_value={"bot_paused": "0", "scheduler_enabled": "1"}))
+            return_value={"bot_paused": "0", "scheduler_enabled": "1", "call_reminder_enabled": "0"}))
         f = AsyncMock(); monkeypatch.setattr(scheduler, "run_followups", f)
         e = AsyncMock(); monkeypatch.setattr(scheduler, "run_event_reminders", e)
         v = AsyncMock(); monkeypatch.setattr(scheduler, "run_videocall_reminders", v)

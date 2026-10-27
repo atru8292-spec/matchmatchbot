@@ -877,6 +877,9 @@ def tipo_llamada(ruta: str, mem: dict) -> str:
     last = mem.get("ultimo_mensaje_anna") or ""
     if _oferta_evento(last):
         return "evento"
+    if "te queda bien entonces el" in last.lower():
+        # переспрос времени — тип по предыдущему предложению
+        return "evento" if any(_oferta_evento(t) for t in rag._salientes(mem, 4)) else "agencia"
     if agenda.ofrecido(last, agenda.ahora()) is not None or servicio.es_invitacion(last):
         return "agencia"
     return llamada_de(ruta, mem) or ("evento" if ruta == "evento" else "agencia")
@@ -984,6 +987,18 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
             r["rag_meta"] = {**meta, "fuentes": ["nombre_email"], "literal": True}
             if r.get("llamada_lista") and tipo_llamada(ruta, mem) == "evento":
                 r["llamada_evento"] = True          # звонок перед ивентом — пометка в алерте Ане и Арине
+            if r.get("llamada_lista") and lead.get("videocall_event_id") and isinstance(lead.get("videocall_at"), datetime):
+                # записан ботом: после почты — данные звонка со ссылкой Meet (как Аня, L032) или её «Listo, en un
+                # ratito te mando el link 🤍» (решение владелицы 2026-10-27)
+                extra = lead.get("extra_data") if isinstance(lead.get("extra_data"), dict) else {}
+                meet = extra.get("videocall_meet")
+                if meet:
+                    r["messages"] = [agenda.datos_llamada_texto(lead["videocall_at"], meet)]
+                    await agenda.invitar_lead(lead.get("videocall_event_id"), (r.get("llamada_datos") or {}).get("email"),
+                                              lead.get("phone"))
+                else:
+                    r["messages"] = [agenda.LINK_LUEGO]
+                r["meet_link"] = meet
             return r
 
     try:
@@ -1063,11 +1078,19 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
             lineas = [x.strip() for x in texto.split("\n") if x.strip()]
             lineas += [re.split(r"[,.!?¿]", texto.strip())[0].strip()]
             lineas += [x.strip() for x in re.split(r"(?<=[.!?])\s+", texto) if x.strip()]
-            for linea in [x for x in lineas if x]:
-                if servicio.acepta_llamada(linea, ofrecida=ofrecida) or (
-                        hay_oferta and "?" not in linea and agenda._SI_RE.search(linea)):
-                    cita = await _agenda(agenda.paso(lead_turno, mem, linea, True, llamada=llamada))
-                    break
+            # наше время уже предложено, а «sí» пришло с вопросом или сомнением — не записываем: ответ и переспрос
+            # того же времени (решение владелицы 2026-10-27, «Si, cuánto dura la llamada?»)
+            if not hay_oferta:
+                for linea in [x for x in lineas if x]:
+                    if servicio.acepta_llamada(linea, ofrecida=ofrecida):
+                        cita = await _agenda(agenda.paso(lead_turno, mem, linea, True, llamada=llamada))
+                        break
+    reoferta: list[str] = []
+    oferta_dt = agenda.ofrecido(last_bot, agenda.ahora())
+    if cita is None and oferta_dt is not None and oferta_dt > agenda.ahora() and not rechazo_evento \
+            and any(agenda._SI_RE.search(x) for x in re.split(r"(?<=[.!?,])\s+|\n", texto) if x.strip()) \
+            and not agenda.consentimiento_claro(texto):
+        reoferta = [agenda.reoferta_texto(oferta_dt)]
     hubo_llamada = bool(lead.get("videocall_event_id")) or evento_invitado(mem) or invitacion_reciente(mem) \
         or _dijo(mem, servicio.INVITACION) or _dijo(mem, INVITA_PRECIO) or agenda.ofrecido(last_bot, agenda.ahora()) is not None
     if cita is None and _REPROGRAMA_RE.search(texto) and not saludo and hubo_llamada and not estado.get("espera_siguiente_evento"):
@@ -1088,10 +1111,11 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         precio.append(INVITA_PRECIO)
     # (2) длительность звонка агентства, приглашение было и записи нет — сразу время (следующий шаг)
     if cual == "agencia" and duracion_texto(by_id, settings, "servicio") and pregunta_duracion(texto, mem) and not cita_msgs \
+            and not reoferta \
             and not lead.get("videocall_event_id") and invitacion_reciente(mem) and not rag.lead_rechazo_llamada(mem):
         cita = await _agenda(agenda.slot_para_modelo(lead_turno, texto, agenda.HORA_MIN_LEAD))
         cita_msgs = list((cita or {}).get("messages") or [])
-    codigo = list(dict.fromkeys(list(saludo or []) + extra_codigo + precio + cita_msgs))     # её текст — один раз
+    codigo = list(dict.fromkeys(list(saludo or []) + extra_codigo + precio + cita_msgs + reoferta))   # её текст — один раз
 
     def cerrada(q: str) -> bool:
         """Вопрос, на который уже ответил её текст кодом: цена (её фраза или уточнение), способ оплаты услуги
@@ -1313,7 +1337,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     # (6) следующий шаг после ответа, когда его нет: агентство — анкета, фото, приглашение; ивент — недостающие
     # данные; интерес не ясен — её уточнение
     ruta_paso = "evento" if ruta == "evento" or (ruta != "servicio" and evento_ctx) else ruta
-    if not saludo and not cita_msgs and not tiene_paso(burbujas + suyos + extra_codigo) \
+    if not saludo and not cita_msgs and not reoferta and not tiene_paso(burbujas + suyos + extra_codigo) \
             and not aplaza and not (rag.es_charla(texto) and not datos_ahora and not _PODEMOS_HABLAR_RE.search(texto)):
         suyos += [x for x in siguiente_suyo(lead_fin, mem, texto, ruta_paso, datos_ahora) if x not in suyos + codigo]
 
@@ -1378,7 +1402,18 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         sin_dato += [q for q in cobertura.preguntas(texto) if not cobertura.cubierta(q, " ".join(burbujas))]
     pregunta_al_final = [interes.PREGUNTA_PREFERENCIA] if edad_sin_ruta and interes.PREGUNTA_PREFERENCIA in extra_codigo else []
     extra_codigo = [x for x in extra_codigo if x not in pregunta_al_final]
-    mensajes = list(dict.fromkeys(list(saludo or []) + extra_codigo + burbujas + suyos + cita_msgs + pregunta_al_final))
+    # (1) её текст с благодарностью в этом ходе («Muchas gracias! Y por último…», «¡Gracias por las fotos!») — своего
+    # «¡Gracias!» перед ним нет. Шаги кодом добавляются и после прошлой чистки (следующий шаг), поэтому — здесь.
+    if any(rag._GRACIAS_INI_RE.search(x) for x in extra_codigo + suyos + cita_msgs + pregunta_al_final):
+        corta = lambda x: bool(rag._GRACIAS_INI_RE.search(x)) and len(re.findall(r"\w+", x)) <= 6  # noqa: E731
+        burbujas = [b for b in (rag._drop_sentences(b, corta) for b in burbujas) if b.strip() and not re.fullmatch(r"[\W_]*", b)]
+    if reoferta:
+        # время переспрашивает код — модель своё время и «¿te parece?» не предлагает
+        burbujas = [b for b in (rag._drop_sentences(b, lambda x: bool(re.search(r"disponible|te\s+queda|horario|\ba\s+las\s+\d", x,
+                                                                                  re.IGNORECASE))) for b in burbujas)
+                    if b.strip() and not re.fullmatch(r"[\W_]*", b)]
+    mensajes = list(dict.fromkeys(list(saludo or []) + extra_codigo + burbujas + suyos + cita_msgs + pregunta_al_final
+                                  + reoferta))
     if not mensajes:
         if not cobertura.preguntas(texto) and (rag.es_charla(texto) or not has_q(texto)):
             return {**rag._result([]), "sin_envio": True, "rag_meta": meta}

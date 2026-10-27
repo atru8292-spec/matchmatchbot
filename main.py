@@ -64,6 +64,8 @@ def _parse_dob(s: str):
 debouncer: Debouncer | None = None
 # Таск планировщика (блок 13): фоллоу-апы + напоминания об ивенте. Отменяется в shutdown.
 scheduler_task = None
+# Таск напоминаний в день звонка (2026-10-27), раз в 5 минут. Отменяется в shutdown.
+call_reminder_task = None
 
 
 # Ожидание перед ответом (решение владелицы 2026-10-23): скользящее окно тишины после
@@ -857,7 +859,8 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
             if isinstance(lead.get("extra_data") or {}, dict) else info.get("assignee")
         await escalation.notify_call_ready(lead, combined, nombre=datos.get("nombre"),
                                            email=datos.get("email"), cuando=cuando,
-                                           evento=bool(result.get("llamada_evento")), asignado=asignado)
+                                           evento=bool(result.get("llamada_evento")), asignado=asignado,
+                                           meet=result.get("meet_link"))
         if result.get("funnel_stage"):
             try:
                 await db.set_funnel_stage(phone, result["funnel_stage"], meta={"scenario_id": None})
@@ -1124,7 +1127,7 @@ async def _handle_videocall_booking(phone: str, lead: dict, combined: str,
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Поднять пул БД и debouncer при старте, аккуратно закрыть при остановке."""
-    global debouncer, scheduler_task
+    global debouncer, scheduler_task, call_reminder_task
     if settings.supabase_db_dsn:
         await db.init_pool()
     else:
@@ -1172,9 +1175,20 @@ async def lifespan(app: FastAPI):
     # копия не слала сообщения; планировщик тикает сразу на старте).
     if db.is_ready() and settings.scheduler_enabled:
         scheduler_task = asyncio.create_task(scheduler.run_loop())
+        # напоминание в день звонка (2026-10-27): свой цикл раз в 5 минут, свой ключ call_reminder_enabled
+        call_reminder_task = asyncio.create_task(scheduler.run_call_reminder_loop())
     elif not settings.scheduler_enabled:
         logger.warning("Планировщик выключен (SCHEDULER_ENABLED=false)")
     yield
+    # сначала отменить оба цикла, потом ждать (ожидание одного не должно давать стартовать другому)
+    for t in (call_reminder_task, scheduler_task):
+        if t is not None:
+            t.cancel()
+    if call_reminder_task is not None:
+        try:
+            await call_reminder_task
+        except asyncio.CancelledError:
+            pass
     if scheduler_task is not None:
         scheduler_task.cancel()
         try:

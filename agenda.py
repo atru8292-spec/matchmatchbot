@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 
 import booking
 import db
+import escalation
 import gcal
 import memory
 import servicio
@@ -39,6 +40,11 @@ OFERTA = "Estás disponible {cuando}, hora de Ciudad de México?"
 INVITA_EVENTO = ("Seleccionamos a los invitados de nuestros eventos con mucho cuidado y nos gustaría conocerte un poco "
                  "mejor. También queremos *contarte más sobre el evento* y sobre el tipo de mujeres que asistirán ☺️")
 OFERTA_EVENTO = "estas disponible para una breve video llamada {cuando}, hora de Ciudad de México?"
+# согласие вместе с вопросом или сомнением («Si, cuánto dura?»): ответ и переспрос того же времени (2026-10-27)
+REOFERTA = "¿Te queda bien entonces el {cuando}, hora de Ciudad de México?"
+# сомнение рядом с «sí» — не ясное согласие: время переспрашиваем, не записываем
+_DUDA_RE = re.compile(r"\bpero\b|\bno\s+s[eé]\b|\btal\s+vez\b|\bcreo\b|\bquiz[aá]s?\b|\bdepende\b|\ba\s+ver\b|"
+                      r"\bigual\s+y\b|\bm[aá]s\s+o\s+menos\b", re.IGNORECASE)
 ALERTA_SIN_RITA = "звонок перед ивентом: окна Риты в мини-CRM не заданы, взяла окна Ани, проверь слот"
 # Алерты Ане и Арине при подборе слота без календаря или без окон (решение 2026-10-26)
 ALERTA_CALENDARIO = "календарь не прочитался, проверь слот вручную"
@@ -60,6 +66,39 @@ def ahora() -> datetime:
 def cuando_es(dt: datetime) -> str:
     """День и время из booking.fmt_es без хвоста «(hora de CDMX)»: пояс назван в самой фразе."""
     return booking.fmt_es(dt).removesuffix(" (hora de CDMX)")
+
+
+# После почты (решение владелицы 2026-10-27, как Аня в L032): данные звонка со ссылкой Meet одним сообщением;
+# ссылки нет (календарь её не создаёт) — её короткое обещание, ссылку шлёт Аня.
+DATOS_LLAMADA = "Te dejo los datos de la videollamada: {cuando}. Link: {link}"
+LINK_LUEGO = "Listo, en un ratito te mando el link 🤍"
+
+
+def datos_llamada_texto(dt: datetime, link: str) -> str:
+    """«martes 27 de octubre, 9:00 AM (hora de CDMX)» и ссылка."""
+    return DATOS_LLAMADA.format(cuando=booking.fmt_es(dt).replace(" a las ", ", ", 1), link=link)
+
+
+async def invitar_lead(event_id: str | None, email: str | None, phone: str | None = None) -> None:
+    """Почта лида — в участники события (только когда календарь умеет Meet и приглашения). Сбой не роняет ответ."""
+    if not (event_id and email and gcal.meet_enabled()):
+        return
+    try:
+        await gcal.add_attendee(event_id, email)
+    except Exception as e:
+        logger.exception("agenda [%s]: не добавила почту в участники", phone)
+        await escalation.notify_error("agenda.add_attendee", repr(e), phone)
+
+
+def reoferta_texto(dt: datetime) -> str:
+    return REOFERTA.format(cuando=cuando_es(dt))
+
+
+def consentimiento_claro(text: str) -> bool:
+    """Ясное «да» на предложенное время: «sí», «va», «perfecto», «claro», «me queda bien», «ok» — без вопроса
+    и без сомнения рядом (решение владелицы 2026-10-27)."""
+    t = (text or "").strip()
+    return bool(_SI_RE.search(t)) and "?" not in t and "¿" not in t and not _DUDA_RE.search(t)
 
 
 def oferta_texto(dt: datetime, tipo: str = "agencia") -> str:
@@ -325,7 +364,8 @@ def interpretar(text: str, now: datetime, dia_base: datetime | None = None) -> t
 
 # ───────────────────────── состояние по истории ─────────────────────────
 
-_OFERTA_RE = re.compile(r"[Ee]st[aá]s disponible (?:para una breve video llamada )?(.+?), hora de Ciudad de México\?")
+_OFERTA_RE = re.compile(r"(?:[Ee]st[aá]s disponible (?:para una breve video llamada )?|[Tt]e queda bien entonces el )"
+                        r"(.+?), hora de Ciudad de México\?")
 _ALT_RE = re.compile(r"¿te queda (.+?)\? O dime otra hora")
 _CUANDO_RE = re.compile(r"(\d{1,2}) de (" + "|".join(_MESES) + r") a las (\d{1,2}):(\d{2}) (AM|PM)")
 _PIDE_HORA = ("a qué hora exacta te queda", "Esa fecha ya pasó", "qué hora dentro de ese rango te queda",
@@ -517,10 +557,14 @@ async def _reservar(lead: dict, dt: datetime, now: datetime, mem: dict | None = 
         if not lead.get("email") and not ya_pedido:
             msgs.append(servicio.NOMBRE_EMAIL)
             return _res(msgs, agenda=info, funnel_stage="videocall_set", **extra_alerta)
-        # почта уже есть — её шага с почтой не будет: сразу ручной режим и алерт «отправь ссылку» (ревью 2026-10-27)
+        # почта уже есть — её шага с почтой не будет: сразу данные звонка (если есть ссылка Meet), ручной режим и
+        # алерт (ревью 2026-10-27)
+        if res.meet_link and res.when:
+            msgs.append(datos_llamada_texto(res.when, res.meet_link))
+            await invitar_lead(res.event_id, lead.get("email"), lead.get("phone"))
         return _res(msgs, agenda=info, funnel_stage="videocall_set", llamada_lista=True,
                     llamada_datos={"nombre": lead.get("name"), "email": lead.get("email")},
-                    llamada_evento=tipo == "evento", **extra_alerta)
+                    llamada_evento=tipo == "evento", meet_link=res.meet_link, **extra_alerta)
     return _res(msgs, agenda=info)
 
 
@@ -547,7 +591,7 @@ async def paso(lead: dict, mem: dict, user_text: str, agencia: bool, llamada: st
         tipo, dt = interpretar(text, now)
         if tipo == "exacta":
             return await _reservar(lead, dt, now, mem, llamada)
-        if rechazo or (_SI_RE.search(text) and "?" not in text):
+        if rechazo or consentimiento_claro(text):
             return await _proponer(lead, now, now, excluir=ya, hora_min=hm, tipo=llamada)
         return None
     if oferta is not None:
@@ -571,7 +615,7 @@ async def paso(lead: dict, mem: dict, user_text: str, agencia: bool, llamada: st
         if tipo == "vaga":
             # «mejor mañana en la tarde» — слот в этом промежутке, а не вопрос (решение 2026-10-26)
             return await _proponer(lead, now, now, excluir=oferta, franja=franja_de(text, now), hora_min=hm, tipo=llamada)
-        if _SI_RE.search(text) and "?" not in text:
+        if consentimiento_claro(text):
             return await _reservar(lead, oferta, now, mem, llamada)
         return None
 

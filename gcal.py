@@ -114,11 +114,16 @@ def _slot_taken_names_sync(start: datetime, end: datetime) -> set[str]:
     return taken
 
 
+def meet_enabled() -> bool:
+    """Создавать ли ссылку Meet и звать лида участником (нужно делегирование домена Workspace)."""
+    return bool(settings.google_meet_enabled)
+
+
 async def create_event(summary: str, start: datetime, description: str = "",
                        color_id: str | None = None, minutes: int = DURATION_MIN) -> dict:
-    """Создать событие (БЕЗ Meet — сервис-аккаунт не может генерить конференцию; ссылку
-    шлёт Аня вручную). color_id — цвет события (см. ASSIGNEES); minutes — длительность (звонок
-    перед ивентом — 15). Вернуть {event_id, html_link}."""
+    """Создать событие. color_id — цвет события (см. ASSIGNEES); minutes — длительность (звонок перед ивентом —
+    15). С google_meet_enabled — со ссылкой Google Meet (conferenceData hangoutsMeet); Google отказал — событие
+    без ссылки (ссылку шлёт Аня вручную). Вернуть {event_id, html_link, meet_link}."""
     return await asyncio.to_thread(_create_event_sync, summary, start, description, color_id, minutes)
 
 
@@ -134,8 +139,48 @@ def _create_event_sync(summary: str, start: datetime, description: str,
     }
     if color_id:
         body["colorId"] = color_id
-    ev = _calendar.events().insert(calendarId=settings.google_calendar_id, body=body).execute()
-    return {"event_id": ev["id"], "html_link": ev.get("htmlLink")}
+    events = _calendar.events()
+    if meet_enabled():
+        import uuid
+        meet_body = {**body, "conferenceData": {"createRequest": {
+            "requestId": uuid.uuid4().hex, "conferenceSolutionKey": {"type": "hangoutsMeet"}}}}
+        try:
+            ev = events.insert(calendarId=settings.google_calendar_id, body=meet_body,
+                               conferenceDataVersion=1).execute()
+            return {"event_id": ev["id"], "html_link": ev.get("htmlLink"), "meet_link": ev.get("hangoutLink")}
+        except Exception:
+            logger.exception("gcal: Meet не создался — событие без ссылки")
+    ev = events.insert(calendarId=settings.google_calendar_id, body=body).execute()
+    return {"event_id": ev["id"], "html_link": ev.get("htmlLink"), "meet_link": None}
+
+
+async def add_attendee(event_id: str, email: str) -> None:
+    """Почту лида — в участники события (приглашение уходит от Google). Только с google_meet_enabled."""
+    await asyncio.to_thread(_add_attendee_sync, event_id, email)
+
+
+def _add_attendee_sync(event_id: str, email: str) -> None:
+    _ensure_clients()
+    ev = _calendar.events().get(calendarId=settings.google_calendar_id, eventId=event_id).execute()
+    attendees = [a for a in ev.get("attendees") or [] if a.get("email") != email] + [{"email": email}]
+    _calendar.events().patch(calendarId=settings.google_calendar_id, eventId=event_id,
+                             body={"attendees": attendees}, sendUpdates="all").execute()
+
+
+async def event_active(event_id: str) -> bool:
+    """Событие есть в календаре и не отменено (для напоминания в день звонка). Сбой — исключение."""
+    return await asyncio.to_thread(_event_active_sync, event_id)
+
+
+def _event_active_sync(event_id: str) -> bool:
+    _ensure_clients()
+    try:
+        ev = _calendar.events().get(calendarId=settings.google_calendar_id, eventId=event_id).execute()
+    except Exception as e:
+        if getattr(getattr(e, "resp", None), "status", None) in (404, 410):
+            return False
+        raise
+    return ev.get("status") != "cancelled"
 
 
 async def patch_event(event_id: str, start: datetime, summary: str | None = None,

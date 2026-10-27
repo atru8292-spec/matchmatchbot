@@ -720,7 +720,7 @@ async def set_videocall_at(phone: str, when) -> None:
 
 
 async def set_videocall_booking(phone: str, when, event_id: str, link: str,
-                                assignee: str | None = None, conn=None) -> None:
+                                assignee: str | None = None, conn=None, meet: str | None = None) -> None:
     """Сохранить автозабронированный звонок: время + id события Google + ссылка на событие.
 
     videocall_event_id нужен для переноса/отмены (patch/delete). calendar_link — ссылка
@@ -731,14 +731,18 @@ async def set_videocall_booking(phone: str, when, event_id: str, link: str,
     соединение (когда вызывается внутри транзакции с advisory-lock от гонки).
     """
     executor = conn or _get_pool()
+    # meet — ссылка Google Meet (extra_data.videocall_meet); при переносе без новой ссылки старая остаётся
+    meet_sql = "  || jsonb_build_object('videocall_meet', $6::text) " if meet else ""
+    args = (phone, when, event_id, link, assignee) + ((meet,) if meet else ())
     try:
         await executor.execute(
             "UPDATE leads SET videocall_at = $2, videocall_event_id = $3, "
             "calendar_link = $4, videocall_reminded_at = NULL, updated_at = now(), "
             "extra_data = COALESCE(extra_data, '{}'::jsonb) "
             "  || jsonb_build_object('videocall_assignee', $5::text) "
+            + meet_sql +
             "WHERE phone = $1",
-            phone, when, event_id, link, assignee,
+            *args,
         )
     except Exception:
         logger.exception("set_videocall_booking failed: phone=%s", phone)
@@ -765,6 +769,27 @@ async def due_videocall_reminders(window_start, window_end, limit: int = 30) -> 
         )
     except Exception:
         logger.exception("due_videocall_reminders failed")
+        raise
+    return [dict(r) for r in rows]
+
+
+async def due_call_reminders(window_start, window_end, limit: int = 30) -> list[dict]:
+    """Записанные ботом звонки в окне [start, end] без напоминания в день звонка (решение владелицы 2026-10-27).
+    Ручной режим не мешает (это её сообщение по назначенному звонку); do_not_contact и whitelist — нет.
+    Идемпотентность — videocall_reminded_at (set_videocall_booking сбрасывает его при переносе)."""
+    try:
+        rows = await _get_pool().fetch(
+            "SELECT l.phone, l.whatsapp_name, l.name, l.videocall_at, l.videocall_event_id "
+            f"FROM leads l LEFT JOIN bot_whitelist w ON {_WL_JOIN} "
+            "WHERE l.videocall_at IS NOT NULL AND l.videocall_event_id IS NOT NULL "
+            "  AND l.videocall_reminded_at IS NULL "
+            "  AND l.videocall_at >= $1 AND l.videocall_at <= $2 "
+            "  AND COALESCE(l.do_not_contact, false) = false AND w.phone IS NULL "
+            "ORDER BY l.videocall_at ASC LIMIT $3",
+            window_start, window_end, limit,
+        )
+    except Exception:
+        logger.exception("due_call_reminders failed")
         raise
     return [dict(r) for r in rows]
 

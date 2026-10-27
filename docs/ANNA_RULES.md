@@ -170,6 +170,15 @@ real (docs/real_questions_run_2026-10-26.md и ответы Ани настоя�
 - Отказ от предложенного часа: следующий; после второго отказа ее «Qué día y a qué hora exacta te queda?…» (HANDOFF).
 - Время лида в его поясе пересчитывается в Мехико, в ответе время по Мехико (HANDOFF).
 - Записан: текст подтверждения, потом «cual es tu nombre completo y tu email?» (HANDOFF).
+- Согласие вместе с вопросом или сомнением («Si, cuánto dura la llamada?»): ответ и переспрос того же времени
+  «¿Te queda bien entonces el {día y hora}, hora de Ciudad de México?»; записывать только после ясного «sí», «va»,
+  «perfecto», «claro», «me queda bien», «ok» без вопроса (решение владелицы 2026-10-27).
+- После почты (как Аня в L032): ссылка Meet есть — «Te dejo los datos de la videollamada: {día, hora} (hora de CDMX).
+  Link: {Meet}», почта лида в участниках; ссылки нет — «Listo, en un ratito te mando el link 🤍», ссылку шлет Аня
+  (решение владелицы 2026-10-27).
+- Напоминание в день звонка: «buenos dias! tenemos una llamada hoy a las {9am}» в 08:00 по Мехико (звонок раньше
+  09:00 — за час), один раз; ключ call_reminder_enabled; на паузе — только тестовым номерам (решение владелицы 2026-10-27).
+- Свое «Gracias» перед ее текстом, который начинается с благодарности, не ставится (решение владелицы 2026-10-27).
 - Имя и почта получены: «Muchas gracias!», ручной режим, алерт Ане и Арине «📞 Лид записан…»; ссылку на звонок шлет Аня (HANDOFF).
 - Google не записал: «Déjame confirmar el horario y te escribo en un ratito 🤍», ручной режим, алерт (HANDOFF).
 - Звонок по агентству: бот сам предлагает время, звонок 30 минут, бесплатно (факт agency_call_duration) (решение владелицы 2026-10-26).

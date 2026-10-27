@@ -88,6 +88,9 @@ class Settings(BaseSettings):
     google_calendar_id: str = ""   # id общего календаря (пока тестовый личный)
     google_sheet_id: str = ""      # id нашей книги (анкеты «Solicitudes» и пр.)
     google_guest_sheet_id: str = ""  # id БОЕВОЙ книги гостевого списка Ани (отдельная книга)
+    # Ссылка Google Meet в событии звонка и почта лида в участниках (2026-10-27). Сервисный аккаунт без
+    # делегирования домена Google Workspace этого не может (календарь — личный gmail), поэтому по умолчанию выкл.
+    google_meet_enabled: bool = False
 
     @property
     def manager_admin_ids(self) -> frozenset[int]:

@@ -57,6 +57,9 @@ class Calendario:
         self.error = False
         self.created: list[tuple[str, datetime]] = []
         self.minutes: list[int] = []          # длительность созданных событий (ивент — 15)
+        self.meet = False                     # календарь создаёт ссылку Meet (google_meet_enabled)
+        self.attendees: list[tuple[str, str]] = []
+        self.deleted: set[str] = set()        # события, удалённые из календаря
         self.patched: list[tuple[str, datetime]] = []
         self.saved: list[dict] = []
         monkeypatch.setattr(agenda, "ahora", lambda: now)
@@ -73,7 +76,9 @@ class Calendario:
                 raise RuntimeError("google caído")
             self.created.append((summary, start))
             self.minutes.append(minutes)
-            return {"event_id": f"ev{len(self.created)}", "html_link": "https://calendar.google.com/x"}
+            n = len(self.created)
+            return {"event_id": f"ev{n}", "html_link": "https://calendar.google.com/x",
+                    "meet_link": f"https://meet.google.com/abc-defg-{n:03d}" if self.meet else None}
 
         async def patch(event_id, start, summary=None, color_id=None, minutes=gcal.DURATION_MIN):
             if self.error:
@@ -81,10 +86,27 @@ class Calendario:
             self.patched.append((event_id, start))
             return {"event_id": event_id, "html_link": "https://calendar.google.com/x"}
 
-        async def save(phone, when, event_id, link, assignee=None, conn=None):
-            self.saved.append({"when": when, "event_id": event_id, "assignee": assignee})
+        async def save(phone, when, event_id, link, assignee=None, conn=None, meet=None):
+            self.saved.append({"when": when, "event_id": event_id, "assignee": assignee, "meet": meet})
             if self.lead is not None:
                 self.lead.update(videocall_at=when, videocall_event_id=event_id, calendar_link=link)
+                extra = dict(self.lead.get("extra_data") or {})
+                extra["videocall_assignee"] = assignee
+                if meet:
+                    extra["videocall_meet"] = meet
+                self.lead["extra_data"] = extra
+
+        async def attendee(event_id, email):
+            self.attendees.append((event_id, email))
+
+        async def active(event_id):
+            if self.error:
+                raise RuntimeError("google caído")
+            return event_id not in self.deleted
+
+        monkeypatch.setattr(gcal, "meet_enabled", lambda: self.meet)
+        monkeypatch.setattr(gcal, "add_attendee", attendee)
+        monkeypatch.setattr(gcal, "event_active", active)
 
         monkeypatch.setattr(gcal, "slot_taken_names", taken)
         monkeypatch.setattr(gcal, "create_event", create)

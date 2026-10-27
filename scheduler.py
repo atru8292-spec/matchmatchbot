@@ -24,6 +24,7 @@ import actions
 import db
 import escalation
 import funnel
+import gcal
 import sender
 import servicio
 from config import settings
@@ -346,6 +347,89 @@ async def run_videocall_reminders(now=None) -> int:
     return sent
 
 
+# ===== C2) Напоминание в день звонка, как Аня (решение владелицы 2026-10-27) =====
+# «buenos dias! tenemos una llamada hoy a las 9am» — в 08:00 по Мехико в день звонка; звонок раньше 09:00 — за час.
+# Свой ключ call_reminder_enabled (по умолчанию 1), от scheduler_enabled не зависит. Глобальная пауза — только
+# тестовым номерам. Одно напоминание на звонок (videocall_reminded_at; перенос его сбрасывает).
+CALL_REMINDER_KEY = "call_reminder_enabled"
+CALL_REMINDER_TEXT = "buenos dias! tenemos una llamada hoy a las {hora}"
+CALL_REMINDER_TICK_SEC = 300               # каждые 5 минут
+CALL_REMINDER_HOUR = 8                     # 08:00 по Мехико
+CALL_REMINDER_LATE = timedelta(hours=2)    # тик пропустили дольше — «buenos dias» уже не к месту, не шлём
+
+
+def hora_ana(dt: datetime) -> str:
+    """Время в её формате: 9am, 11:30am, 1pm."""
+    d = dt.astimezone(CDMX_TZ)
+    h12 = d.hour % 12 or 12
+    return (f"{h12}:{d.minute:02d}" if d.minute else f"{h12}") + ("am" if d.hour < 12 else "pm")
+
+
+def momento_recordatorio(call_at: datetime) -> datetime:
+    """Когда напоминать: 08:00 в день звонка; звонок раньше 09:00 — за час до него."""
+    local = call_at.astimezone(CDMX_TZ)
+    if local.hour < CALL_REMINDER_HOUR + 1:
+        return local - timedelta(hours=1)
+    return local.replace(hour=CALL_REMINDER_HOUR, minute=0, second=0, microsecond=0)
+
+
+async def run_call_reminders(now: datetime | None = None) -> int:
+    """Напоминание в день звонка. Вернуть число отправленных."""
+    now = now or datetime.now(timezone.utc)
+    try:
+        s = await db.get_settings([CALL_REMINDER_KEY, "bot_paused"])
+    except Exception:
+        logger.exception("call reminders: настройки не прочитались — пропуск")
+        return 0
+    if (s.get(CALL_REMINDER_KEY) or "1") != "1":
+        return 0
+    paused = s.get("bot_paused") == "1"
+    leads = await db.due_call_reminders(now, now + timedelta(hours=16))
+    if not leads:
+        return 0
+    bypass = await db.bypass_phone_set() if paused else frozenset()
+    sent = 0
+    for ld in leads:
+        phone, call_at = ld["phone"], ld["videocall_at"]
+        if call_at.tzinfo is None:
+            call_at = call_at.replace(tzinfo=timezone.utc)
+        cuando = momento_recordatorio(call_at)
+        if not (cuando <= now < min(call_at, cuando + CALL_REMINDER_LATE)):
+            continue
+        if paused and canonical_phone(phone) not in bypass:
+            continue          # глобальная пауза: только тестовые номера
+        try:
+            if not await gcal.event_active(ld["videocall_event_id"]):
+                logger.info("call reminder [%s]: событие удалено или отменено — не напоминаю", phone)
+                continue
+        except Exception:
+            logger.exception("call reminder [%s]: календарь не прочитался — не напоминаю", phone)
+            continue
+        try:
+            ok = await sender.send(phone, [CALL_REMINDER_TEXT.format(hora=hora_ana(call_at))])
+            if ok == 0:
+                continue      # Wazzup не принял — повторим на следующем тике
+            await db.mark_videocall_reminded(phone)
+            sent += 1
+        except Exception as e:
+            logger.exception("call reminder упал для %s", phone)
+            await escalation.notify_error("scheduler.call_reminder", repr(e), phone)
+    if sent:
+        logger.info("call reminders: отправлено %d", sent)
+    return sent
+
+
+async def run_call_reminder_loop() -> None:
+    """Цикл напоминаний в день звонка (каждые 5 минут), отдельно от почасового тика."""
+    while True:
+        try:
+            await run_call_reminders()
+        except Exception as e:
+            logger.exception("run_call_reminders упал")
+            await escalation.notify_error("scheduler.call_reminder", repr(e))
+        await asyncio.sleep(CALL_REMINDER_TICK_SEC)
+
+
 # ===== Тик и цикл =====
 
 async def _bot_paused() -> bool:
@@ -467,7 +551,9 @@ async def tick() -> None:
         logger.exception("run_event_reminders упал")
         await escalation.notify_error("scheduler.events", repr(e))
     try:
-        await run_videocall_reminders()
+        # напоминание #49 за 2 часа — только если нет её напоминания в день звонка (не дублировать)
+        if (await db.get_settings([CALL_REMINDER_KEY])).get(CALL_REMINDER_KEY, "1") != "1":
+            await run_videocall_reminders()
     except Exception as e:
         logger.exception("run_videocall_reminders упал")
         await escalation.notify_error("scheduler.videocall", repr(e))

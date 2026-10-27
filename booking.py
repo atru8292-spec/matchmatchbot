@@ -66,6 +66,8 @@ class Result:
     assignee: str | None = None    # кто ведёт (Аня/Мила/Рита) — только при BOOKED/RESCHEDULED
     hours_text: str | None = None  # «7am a 2pm» реальное окно (из расписаний), для VAGUE/OUT_OF_HOURS
     sin_rita: bool = False         # звонок перед ивентом: окна Риты не заданы, взяты окна Ани
+    meet_link: str | None = None   # ссылка Google Meet события (если календарь её создал)
+    event_id: str | None = None    # id события Google (для участников)
 
 
 # ===== расписание троих =====
@@ -327,9 +329,11 @@ async def resolve_and_book(lead: dict, proposed_iso, now: datetime, tipo: str = 
                     outcome = Outcome.BOOKED
 
                 link = ev.get("html_link") or ""  # ссылка на событие в календаре (для Ани)
+                meet = ev.get("meet_link")        # Google Meet (только с google_meet_enabled)
                 await db.set_videocall_booking(lead["phone"], dt, ev["event_id"], link,
-                                               assignee=assignee_name, conn=conn)
-                return Result(outcome, when=dt, link=link, assignee=assignee_name, sin_rita=sin_rita)
+                                               assignee=assignee_name, conn=conn, meet=meet)
+                return Result(outcome, when=dt, link=link, assignee=assignee_name, sin_rita=sin_rita, meet_link=meet,
+                              event_id=ev["event_id"])
     except Exception:
         logger.exception("resolve_and_book упал → ERROR (фолбэк на Аню)")
         return Result(Outcome.ERROR)
