@@ -104,8 +104,11 @@ OPENAI_API_KEY="$(ssh -o BatchMode=yes root@2.26.71.254 'grep -E "^OPENAI_API_KE
   `google-oauth-web-client.json` (клиент Web application «MatchMatch bot calendar web», redirect
   `https://2-26-71-254.sslip.io/oauth/google/callback`), `google-oauth-state.json` (одноразовая ссылка входа, 7 дней,
   переживает рестарт), после входа — `google-oauth-token.json`; `google-oauth-alert.txt` — когда был алерт. Старый
-  Desktop-клиент удалён. **Аня ещё не нажала «Разрешить»** (на 2026-10-28): пока токена нет — сервисный аккаунт без
-  Meet, лиду «Listo, en un ratito te mando el link 🤍». Новая ссылка: `sudo -u matchmatch venv/bin/python -m
+  Desktop-клиент удалён. **Аня нажала «Разрешить» 2026-10-28** (токен сохранён 04:16 по серверу; чтение
+  календаря — accessRole owner). Живая проверка 2026-10-28: событие «ТЕСТ» на …8880 в её календаре создано кодом
+  бота от её имени (organizer — она), ссылка Meet есть, гость atru8292@gmail.com получил письмо-приглашение
+  (тема «Приглашение от неизвестного отправителя: …» — у лида, не знакомого с Аней, будет так же), событие удалено.
+  Токен слетит — сервисный аккаунт без Meet, лиду «Listo, en un ratito te mando el link 🤍». Новая ссылка: `sudo -u matchmatch venv/bin/python -m
   scripts.google_oauth_link`. Токен слетел — сервисный аккаунт и алерт в личный чат «Доступ Google к календарю Ани
   слетел, нужно заново нажать Разрешить» раз в сутки.
 - **Про ссылку — один раз, после почты:** в подтверждении записи ссылки нет; после почты — данные звонка со ссылкой
