@@ -10,7 +10,8 @@
   2. проверяет, что условие бьёт ровно по одному лиду;
   3. удаляет только его сообщения;
   4. сбрасывает анкету и память (имя, «холост ли», возраст, профессия, интерес, фото, email,
-     звонок, сводка памяти), стадию → new, режим → auto.
+     звонок, сводка памяти), стадию → new, режим → auto;
+  5. событие брони — из календаря (по id из брони; только …8880, …8289, …1866 — booking.borrar_evento_de_prueba).
 Журнал смен стадий, фото и действия менеджера не трогает.
 
 venv/bin/python -m scripts.reset_test_lead                       # сухой прогон, wa_79635708880
@@ -28,6 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, ".")
 
+import booking
 import db
 from phones import canonical_phone, canonical_set
 
@@ -75,6 +77,10 @@ async def reset(conn, phone: str, test_phones, commit: bool,
         d.mkdir(parents=True, exist_ok=True)
         (d / name).write_text(text, encoding="utf-8")
         summary["backup"].append(str(d / name))
+    try:
+        summary["evento"] = await booking.borrar_evento_de_prueba(dump["lead"])
+    except Exception as e:
+        summary["evento_error"] = repr(e)        # календарь не ответил — сброс в БД всё равно делаем
     async with conn.transaction():
         summary["deleted"] = await conn.execute("DELETE FROM messages WHERE lead_phone=$1", phone)
         summary["updated"] = await conn.execute(RESET_SQL, phone)
@@ -101,6 +107,10 @@ async def main() -> int:
             return 0
         print("Бэкап:", *s["backup"], sep="\n  ")
         print(f"{s['deleted']}, {s['updated']}: анкета и стадия сброшены, режим auto")
+        if s.get("evento"):
+            print(f"Событие брони удалено из календаря: {s['evento']}")
+        elif s.get("evento_error"):
+            print(f"⚠️ Событие в календаре не удалилось: {s['evento_error']}")
         return 0
     finally:
         await db.close_pool()

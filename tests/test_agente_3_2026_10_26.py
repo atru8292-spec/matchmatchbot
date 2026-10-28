@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+import agenda
 import agente
 import ai_conversation as rag
 import booking
@@ -276,7 +277,8 @@ async def test_first_price_phrase_and_owner_invitation_then_yes_slot(monkeypatch
     res = await d.say("¿y cuánto cuesta el servicio?")
     assert all_text(res) == [servicio.PRECIO, agente.INVITA_PRECIO]
     res2 = await d.say("sí, va")
-    assert any("disponible" in x.lower() for x in all_text(res2)) and agente.INVITA_PRECIO not in all_text(res2)
+    # анкеты ещё нет — время после квалификации (живой тест …8880, 2026-10-28)
+    assert all_text(res2) == [agenda.CLARO, servicio.ANKETA]
 
 
 @pytest.mark.asyncio

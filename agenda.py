@@ -19,6 +19,7 @@ import unicodedata
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import antirepeticion
 import booking
 import db
 import escalation
@@ -507,11 +508,67 @@ def _res(messages: list[str], **extra) -> dict:
     return {"messages": messages, **extra}
 
 
+CLARO = "¡Claro! 😊"
+_PARTES_ANKETA = (("is_single", "eres soltero?"), ("age", "tu edad?"), ("profession", "a que te dedicas?"))
+
+
+def calificacion_pendiente(lead: dict) -> tuple[list[str], bool] | None:
+    """Звонок — только после квалификации (решение владелицы 2026-10-28, живой тест …8880: «Si, hagamos la llamada»
+    после ответа на цену сразу получил время). Единая проверка перед любым предложением времени и записью
+    (_proponer, _reservar). Как человек: что уже известно — по «читателю анкеты» memory.calificacion (профиль, ответ
+    в истории, «ya te dije», данные этого сообщения; agente кладёт его в lead["_calif"]), спрашиваем только
+    недостающее; анкету уже спрашивали дважды без ответа — не спрашиваем снова, решает Аня (повтор).
+    Вернуть (тексты, повтор): анкеты нет — «¡Claro! 😊» и её анкета; анкета есть, фото нет — «¡Claro! 😊» и её текст
+    про фото; повтор=True — этот же вопрос был в последнем ответе бота (не повторяем). Всё есть, уже записан или
+    время уже предлагали — None."""
+    if lead.get("videocall_event_id") or lead.get("_oferta_previa"):
+        return None     # уже записан или время уже предлагали (бот — после квалификации, Аня — сама решила)
+    calif = lead.get("_calif") or {}
+    agotada = bool(calif.get("pasar"))      # две попытки анкеты без ответа — снова не спрашиваем
+    tenemos = calif.get("tenemos") or {}
+    ultimo = calif.get("ultimo") or ""
+    nuevo = bool(calif.get("nuevo"))        # ответил на часть анкеты в этом сообщении — не повтор
+    if calif.get("no_apto"):
+        return [], True                     # не холост или возраст вне рамок — не анкета, а фильтр (тишина, Аня)
+
+    def tiene(k: str) -> bool:
+        if tenemos.get(k):
+            return True
+        return lead.get(k) is True if k == "is_single" else bool(lead.get(k))
+    falta = [(k, p) for k, p in _PARTES_ANKETA if not tiene(k)]
+    if falta:
+        texto = servicio.ANKETA if len(falta) == len(_PARTES_ANKETA) else "Platicame de ti - " + " ".join(p for _, p in falta)
+        repetido = agotada or (not nuevo and bool(antirepeticion.slots_preguntados(ultimo) & {k for k, _ in falta}))
+        return [CLARO, texto], repetido
+    if not (tenemos.get("photo") or lead.get("photo_received")):
+        repetido = "photo" in antirepeticion.slots_preguntados(ultimo) or servicio.FOTOS in ultimo
+        return [CLARO, servicio.FOTOS], repetido
+    return None
+
+
+def _calificacion(lead: dict) -> dict | None:
+    pendiente = calificacion_pendiente(lead)
+    if pendiente is None:
+        return None
+    msgs, repetido = pendiente
+    que = "фильтр" if not msgs else "анкета" if msgs[1] != servicio.FOTOS else "фото"
+    if repetido:
+        # только что спросили, лид снова про звонок — не повторяем: тишина, ответит Аня (agente)
+        logger.info("agenda [%s]: звонок до квалификации, %s уже спрошено — не повторяю", lead.get("phone"), que)
+        return _res([], agenda={"paso": "calificacion_repetida", "falta": que})
+    logger.info("agenda [%s]: звонок до квалификации — %s вместо времени", lead.get("phone"), que)
+    return _res(msgs, agenda={"paso": "calificacion"})
+
+
 async def _proponer(lead: dict, desde: datetime, now: datetime, excluir: datetime | None = None,
                     franja: tuple | None = None, hora_min: int | None = None, tipo: str = "agencia") -> dict:
     """Предложить ближайший свободный час — всегда конкретный, не «avísame» (решение 2026-10-26).
     Google не настроен или упал — слот по окнам без календаря и алерт Ане и Арине; окон нет —
-    окна Ани по умолчанию и алерт; свободного часа в две недели нет — спрашиваем его время."""
+    окна Ани по умолчанию и алерт; свободного часа в две недели нет — спрашиваем его время.
+    Лид ещё не прошёл анкету и фото — вместо времени её шаг квалификации (calificacion_pendiente)."""
+    pendiente = _calificacion(lead)
+    if pendiente is not None:
+        return pendiente
     schedules, sin_ventanas = await horarios(tipo)
     alertas = [(ALERTA_SIN_RITA if tipo == "evento" else ALERTA_SIN_VENTANAS)] if sin_ventanas else []
     dur = timedelta(minutes=booking.EVENTO_MIN) if tipo == "evento" else booking.DURATION
@@ -540,7 +597,11 @@ async def _preguntar_hora(tipo: str = "agencia") -> dict:
 
 
 async def _reservar(lead: dict, dt: datetime, now: datetime, mem: dict | None = None, tipo: str = "agencia") -> dict:
-    """Записать через booking.resolve_and_book и ответить текстом исхода из booking.message_for."""
+    """Записать через booking.resolve_and_book и ответить текстом исхода из booking.message_for.
+    Лид ещё не прошёл анкету и фото — не записываем, её шаг квалификации (calificacion_pendiente)."""
+    pendiente = _calificacion(lead)
+    if pendiente is not None:
+        return pendiente
     res = await booking.resolve_and_book(lead, dt.isoformat(), now, tipo=tipo)
     logger.info("agenda [%s]: %s → %s", lead.get("phone"), dt.isoformat(), res.outcome.value)
     # перенос: «Te paso el link actualizado…» — только когда почта есть и ссылки Meet следом нет

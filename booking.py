@@ -62,6 +62,17 @@ def calendario_de(lead: dict) -> str | None:
     return extra.get("videocall_calendar") or None
 
 
+async def borrar_evento_de_prueba(lead: dict | None) -> str | None:
+    """Сброс тестового лида (мини-CRM, scripts/reset_test_lead): событие его брони — из календаря, по id из брони и
+    в календаре брони (2026-10-28). Только тестовые номера (SILENT_BYPASS_PHONES: …8880, …8289, …1866): реальных
+    лидов не трогаем. Вернуть id удалённого события или None. Сбой Google — исключение (вызывающий решает)."""
+    if not lead or not _es_prueba(lead.get("phone")) or not lead.get("videocall_event_id"):
+        return None
+    await gcal.cancel_event(lead["videocall_event_id"], calendario_de(lead))
+    logger.info("сброс тестового лида %s: событие %s удалено из календаря", lead.get("phone"), lead["videocall_event_id"])
+    return lead["videocall_event_id"]
+
+
 def _es_prueba(phone: str | None) -> bool:
     """Тестовый номер (SILENT_BYPASS_PHONES: …8880, …8289, …1866) — событие с пометкой TEST_MARK."""
     from config import settings

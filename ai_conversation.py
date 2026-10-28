@@ -3931,6 +3931,9 @@ async def guardia_repeticion(result: dict, mem: dict, lead: dict, user_text: str
     if (result.get("agenda") or {}).get("paso") in agenda.RESERVA:
         # запись на звонок уже сделана (Google + БД) — подтверждение лиду не вырезаем
         return result
+    if (result.get("agenda") or {}).get("paso") == "calificacion":
+        # просит звонок до анкеты или фото — «¡Claro! 😊» и её анкета или фото снова, дословно (решение 2026-10-28)
+        return result
     meta_r = result.get("rag_meta") or {}
     modelo = not meta_r.get("literal") and not (set(meta_r.get("fuentes") or []) & _FUENTES_CODIGO)
     original = list(result["messages"])

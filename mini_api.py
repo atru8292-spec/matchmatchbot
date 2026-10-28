@@ -751,9 +751,17 @@ async def reset_test_number(phone: str, user: dict = Depends(require_admin)) -> 
     """С чистого листа: снести лида и ВСЮ его историю (messages/фото/стадии/…) — но
     НЕ убирать сам номер из bypass-списка (чтобы дальше тестировать тем же номером)."""
     p = _norm_phone(phone)
+    evento = None
+    try:
+        # событие брони — из календаря до удаления лида (только тестовые номера, 2026-10-28)
+        evento = await booking.borrar_evento_de_prueba(await db.get_lead_by_phone(p))
+    except Exception as e:
+        logger.exception("reset_test_number: событие в календаре не удалилось [%s]", p)
+        await escalation.notify_error("mini_api.reset_test_number.calendar", repr(e), p)
     try:
         deleted = await db.reset_lead_history(p)
-        await db.log_manager_action(p, "test_number_reset", _actor(user), {"had_history": deleted})
+        await db.log_manager_action(p, "test_number_reset", _actor(user),
+                                    {"had_history": deleted, "calendar_event_deleted": evento})
     except Exception as e:
         await _alert_500("reset_test_number", e)
     return {"ok": True, "phone": p, "hadHistory": deleted}

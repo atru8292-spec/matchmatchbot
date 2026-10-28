@@ -117,7 +117,8 @@ async def test_full_agency_dialog(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_name_without_email_asks_email_then_alert(monkeypatch):
-    d = started(Dialog(monkeypatch, lead=AGENCIA))
+    d = started(Dialog(monkeypatch, lead={**AGENCIA, "is_single": True, "age": 35, "profession": "abogado",
+                                          "photo_received": True}))
     agenda_stub.Calendario(monkeypatch, d.lead)
     d._add("anna", servicio.INVITACION)
     r = await d.say("sí")
@@ -335,7 +336,7 @@ async def test_dogon_reply_no_gives_profiles_and_call(monkeypatch):
     r = await d.say("No, nada")
     assert all_text(r) == servicio.DOGON_NO
     r = await d.say("sí")
-    assert all_text(r) == [agenda.oferta_texto(agenda_stub.NOW.replace(hour=11))]
+    assert all_text(r) == [agenda.CLARO, servicio.FOTOS]          # фото ещё нет — время после фото (2026-10-28)
 
 
 @pytest.mark.asyncio
