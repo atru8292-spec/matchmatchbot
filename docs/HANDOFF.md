@@ -93,6 +93,9 @@ OPENAI_API_KEY="$(ssh -o BatchMode=yes root@2.26.71.254 'grep -E "^OPENAI_API_KE
 - **Откат кода:** `cd /opt/matchmatch-bot && git reset --hard 1068ebf && systemctl restart matchmatch-bot`.
 - **Прод-БД:** добавлен ключ `call_reminder_enabled=1` (его не было). Выключить напоминания:
   `UPDATE app_settings SET value='0' WHERE key='call_reminder_enabled'`. Остальные ключи не менялись.
+- **Календарь (2026-10-28):** `GOOGLE_CALENDAR_ID` в серверном `.env` = `anna.vorobeva.podcast@gmail.com` (был
+  `atru8292@gmail.com`, календарь Арины; старые брони остались там). Бэкап `.env.bak-calendar-20261028`. Откат:
+  `cd /opt/matchmatch-bot && cp -p .env.bak-calendar-20261028 .env && systemctl restart matchmatch-bot`.
 - **Ссылка Google Meet:** не создается. Календарь — личный gmail, сервисный аккаунт без делегирования домена.
   Нужен Google Workspace, календарь пользователя Workspace и domain-wide delegation для сервисного аккаунта (scope
   calendar), затем `GOOGLE_MEET_ENABLED=true` в серверном .env. Тогда же заработает почта лида в участниках.
