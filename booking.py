@@ -29,6 +29,12 @@ DURATION = timedelta(minutes=gcal.DURATION_MIN)
 TEST_MARK = "ТЕСТ, не звонить"
 
 
+def calendario_de(lead: dict) -> str | None:
+    """Календарь, где лежит событие брони (extra_data.videocall_calendar); бронь до 2026-10-28 — None."""
+    extra = lead.get("extra_data") if isinstance(lead.get("extra_data"), dict) else {}
+    return extra.get("videocall_calendar") or None
+
+
 def _es_prueba(phone: str | None) -> bool:
     """Тестовый номер (SILENT_BYPASS_PHONES: …8880, …8289, …1866) — событие с пометкой TEST_MARK."""
     from config import settings
@@ -217,16 +223,16 @@ def fmt_es(dt: datetime) -> str:
     return f"{_ES_DAYS[d.weekday()]} {d.day} de {_ES_MONTHS[d.month - 1]} a las {hour} (hora de CDMX)"
 
 
-def message_for(res: Result) -> str:
-    """Сообщение лиду по исходу (испанский, скупо на эмодзи, без тире)."""
+def message_for(res: Result, con_link: bool = True) -> str:
+    """Сообщение лиду по исходу (испанский, скупо на эмодзи, без тире). Про ссылку в подтверждении записи — ни
+    слова: бот говорит о ней один раз, после почты (решение владелицы 2026-10-28). con_link=False — перенос без
+    «Te paso el link actualizado…» (почты ещё нет или данные звонка со ссылкой уходят следом)."""
     hours = res.hours_text or "7am a 2pm"
-    # Ссылку на звонок лиду НЕ шлём (её отправит la responsable вручную) — только подтверждаем время.
     if res.outcome in (Outcome.BOOKED, Outcome.SAME):
-        return (f"¡Listo! Te confirmo la videollamada: {fmt_es(res.when)}. "
-                f"En un ratito te comparto el link para conectarte 🤍")
+        return f"¡Listo! Te confirmo la videollamada: {fmt_es(res.when)}."
     if res.outcome == Outcome.RESCHEDULED:
-        return (f"¡Listo, lo cambié! Tu videollamada queda para {fmt_es(res.when)}. "
-                f"Te paso el link actualizado en un momento 🤍")
+        base = f"¡Listo, lo cambié! Tu videollamada queda para {fmt_es(res.when)}."
+        return f"{base} Te paso el link actualizado en un momento 🤍" if con_link else base
     if res.outcome == Outcome.VAGUE:
         return (f"¡Claro! ¿Qué día y a qué hora exacta te queda para la videollamada? "
                 f"Atiendo de {hours}, hora de Ciudad de México")
@@ -331,7 +337,7 @@ async def resolve_and_book(lead: dict, proposed_iso, now: datetime, tipo: str = 
                 minutos = int(duration.total_seconds() // 60)
                 if existing_id:  # передумал → переносим существующее (без дубля)
                     ev = await gcal.patch_event(existing_id, dt, summary=summary, color_id=color_id,
-                                                minutes=minutos)
+                                                minutes=minutos, calendar_id=calendario_de(lead))
                     outcome = Outcome.RESCHEDULED
                 else:
                     ev = await gcal.create_event(summary, dt, description=descripcion, color_id=color_id,
@@ -341,7 +347,8 @@ async def resolve_and_book(lead: dict, proposed_iso, now: datetime, tipo: str = 
                 link = ev.get("html_link") or ""  # ссылка на событие в календаре (для Ани)
                 meet = ev.get("meet_link")        # Google Meet (только с google_meet_enabled)
                 await db.set_videocall_booking(lead["phone"], dt, ev["event_id"], link,
-                                               assignee=assignee_name, conn=conn, meet=meet)
+                                               assignee=assignee_name, conn=conn, meet=meet,
+                                               calendar=ev.get("calendar_id"))
                 return Result(outcome, when=dt, link=link, assignee=assignee_name, sin_rita=sin_rita, meet_link=meet,
                               event_id=ev["event_id"])
     except Exception:

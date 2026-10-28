@@ -61,6 +61,8 @@ class Calendario:
         self.attendees: list[tuple[str, str]] = []
         self.deleted: set[str] = set()        # события, удалённые из календаря
         self.patched: list[tuple[str, datetime]] = []
+        self.patched_in: list[str | None] = []    # в каком календаре переносили (calendar_id брони)
+        self.calendar = "anna.vorobeva.podcast@gmail.com"   # текущий календарь броней
         self.saved: list[dict] = []
         monkeypatch.setattr(agenda, "ahora", lambda: now)
         monkeypatch.setattr(gcal, "is_configured", lambda: configured)
@@ -78,28 +80,35 @@ class Calendario:
             self.minutes.append(minutes)
             n = len(self.created)
             return {"event_id": f"ev{n}", "html_link": "https://calendar.google.com/x",
-                    "meet_link": f"https://meet.google.com/abc-defg-{n:03d}" if self.meet else None}
+                    "meet_link": f"https://meet.google.com/abc-defg-{n:03d}" if self.meet else None,
+                    "calendar_id": self.calendar}
 
-        async def patch(event_id, start, summary=None, color_id=None, minutes=gcal.DURATION_MIN):
+        async def patch(event_id, start, summary=None, color_id=None, minutes=gcal.DURATION_MIN, calendar_id=None):
             if self.error:
                 raise RuntimeError("google caído")
             self.patched.append((event_id, start))
-            return {"event_id": event_id, "html_link": "https://calendar.google.com/x"}
+            self.patched_in.append(calendar_id)
+            return {"event_id": event_id, "html_link": "https://calendar.google.com/x",
+                    "meet_link": f"https://meet.google.com/abc-defg-{event_id}" if self.meet else None,
+                    "calendar_id": calendar_id or self.calendar}
 
-        async def save(phone, when, event_id, link, assignee=None, conn=None, meet=None):
-            self.saved.append({"when": when, "event_id": event_id, "assignee": assignee, "meet": meet})
+        async def save(phone, when, event_id, link, assignee=None, conn=None, meet=None, calendar=None):
+            self.saved.append({"when": when, "event_id": event_id, "assignee": assignee, "meet": meet,
+                               "calendar": calendar})
             if self.lead is not None:
                 self.lead.update(videocall_at=when, videocall_event_id=event_id, calendar_link=link)
                 extra = dict(self.lead.get("extra_data") or {})
                 extra["videocall_assignee"] = assignee
                 if meet:
                     extra["videocall_meet"] = meet
+                if calendar:
+                    extra["videocall_calendar"] = calendar
                 self.lead["extra_data"] = extra
 
-        async def attendee(event_id, email):
+        async def attendee(event_id, email, calendar_id=None):
             self.attendees.append((event_id, email))
 
-        async def active(event_id):
+        async def active(event_id, calendar_id=None):
             if self.error:
                 raise RuntimeError("google caído")
             return event_id not in self.deleted

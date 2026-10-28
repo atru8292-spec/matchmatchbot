@@ -85,7 +85,9 @@ class Settings(BaseSettings):
     # ===== Google (Calendar автозапись звонков #53 + Sheets гостевой список) =====
     # Один сервис-аккаунт на оба API; JSON-ключ лежит на сервере (права 600).
     google_service_account_file: str = "/opt/matchmatch-bot/google-service-account.json"
-    google_calendar_id: str = ""   # id общего календаря (пока тестовый личный)
+    google_calendar_id: str = ""   # id общего календаря (с 2026-10-28 — календарь Ани)
+    # Прежние календари (через запятую): брони без сохранённого календаря ищутся в текущем, потом в этих
+    google_calendar_old_ids: str = "atru8292@gmail.com"
     google_sheet_id: str = ""      # id нашей книги (анкеты «Solicitudes» и пр.)
     google_guest_sheet_id: str = ""  # id БОЕВОЙ книги гостевого списка Ани (отдельная книга)
     # Ссылка Google Meet в событии звонка и почта лида в участниках (2026-10-27). Сервисный аккаунт без

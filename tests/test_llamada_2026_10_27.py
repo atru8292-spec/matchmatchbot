@@ -143,6 +143,7 @@ class _Estado:
         self.leads = {ld["phone"]: {**ld, "reminded": False} for ld in leads}
         self.enviados: list[tuple[str, list[str]]] = []
         self.deleted: set[str] = set()
+        self.buscado_en: list[str | None] = []   # calendar_id, с которым искали событие
 
         async def due(start, end, limit=30):
             return [dict(ld) for ld in self.leads.values() if not ld["reminded"] and ld.get("videocall_event_id")
@@ -155,7 +156,8 @@ class _Estado:
             self.enviados.append((phone, msgs))
             return len(msgs)
 
-        async def active(event_id):
+        async def active(event_id, calendar_id=None):
+            self.buscado_en.append(calendar_id)
             return event_id not in self.deleted
         monkeypatch.setattr(db, "get_settings", AsyncMock(return_value=settings or {"bot_paused": "0"}))
         monkeypatch.setattr(db, "due_call_reminders", due)

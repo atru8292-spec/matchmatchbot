@@ -231,8 +231,8 @@ async def test_reschedule_and_cancel_notify_guests(oauth, monkeypatch):
     tmp, _ = oauth
     _with_token(tmp)
     owner, sa = _clients(monkeypatch)
-    await gcal.patch_event("own1", agenda_stub.NOW, summary="s")
-    await gcal.cancel_event("own1")
+    await gcal.patch_event("own1", agenda_stub.NOW, summary="s", calendar_id=CAL)
+    await gcal.cancel_event("own1", CAL)
     assert [(n, kw["sendUpdates"]) for n, kw in owner.calls] == [("patch", "all"), ("delete", "all")]
     assert not sa.calls
 
@@ -440,7 +440,7 @@ async def test_reschedule_returns_meet_link(oauth, monkeypatch):
     _with_token(tmp)
     owner, sa = _clients(monkeypatch)
     owner.patch = lambda **kw: _Req(lambda: {"id": kw["eventId"], "hangoutLink": "https://meet.google.com/x"})
-    ev = await gcal.patch_event("own1", agenda_stub.NOW)
+    ev = await gcal.patch_event("own1", agenda_stub.NOW, calendar_id=CAL)
     assert ev["meet_link"] == "https://meet.google.com/x" and not sa.calls
 
 
@@ -450,6 +450,6 @@ async def test_flag_off_patch_and_cancel_by_service_account(oauth, monkeypatch):
     _with_token(tmp)
     monkeypatch.setattr(settings, "google_meet_enabled", False)
     owner, sa = _clients(monkeypatch)
-    await gcal.patch_event("e1", agenda_stub.NOW)
-    await gcal.cancel_event("e1")
+    await gcal.patch_event("e1", agenda_stub.NOW, calendar_id=CAL)
+    await gcal.cancel_event("e1", CAL)
     assert not owner.calls and [n for n, _ in sa.calls] == ["patch", "delete"]

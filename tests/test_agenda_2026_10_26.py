@@ -253,7 +253,8 @@ async def test_reschedule_after_booking(monkeypatch):
     r = await d.say("mejor otro día")
     assert all_text(r) == [agenda.oferta_texto(at(MAR, 7))]
     r = await d.say("ok")
-    resched = booking.message_for(booking.Result(booking.Outcome.RESCHEDULED, when=at(MAR, 7)))
+    # почты ещё нет — без «Te paso el link actualizado…» (про ссылку — после почты, 2026-10-28)
+    resched = booking.message_for(booking.Result(booking.Outcome.RESCHEDULED, when=at(MAR, 7)), con_link=False)
     assert all_text(r)[0] == resched
     assert len(cal.created) == 1 and cal.patched == [("ev1", at(MAR, 7))], "перенос, не второе событие"
 
@@ -264,7 +265,7 @@ async def test_reschedule_with_explicit_time(monkeypatch):
     await d.say("sí, mañana a las 10am")
     r = await d.say("perdón, mejor el miércoles a las 9am")
     assert all_text(r)[0] == booking.message_for(
-        booking.Result(booking.Outcome.RESCHEDULED, when=at(NOW + timedelta(days=2), 9)))
+        booking.Result(booking.Outcome.RESCHEDULED, when=at(NOW + timedelta(days=2), 9)), con_link=False)
     assert len(cal.created) == 1 and len(cal.patched) == 1
 
 

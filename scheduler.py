@@ -399,7 +399,7 @@ async def run_call_reminders(now: datetime | None = None) -> int:
         if paused and canonical_phone(phone) not in bypass:
             continue          # глобальная пауза: только тестовые номера
         try:
-            if not await gcal.event_active(ld["videocall_event_id"]):
+            if not await gcal.event_active(ld["videocall_event_id"], ld.get("videocall_calendar")):
                 logger.info("call reminder [%s]: событие удалено или отменено — не напоминаю", phone)
                 continue
         except Exception:

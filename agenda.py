@@ -79,12 +79,13 @@ def datos_llamada_texto(dt: datetime, link: str) -> str:
     return DATOS_LLAMADA.format(cuando=booking.fmt_es(dt).replace(" a las ", ", ", 1), link=link)
 
 
-async def invitar_lead(event_id: str | None, email: str | None, phone: str | None = None) -> None:
+async def invitar_lead(event_id: str | None, email: str | None, phone: str | None = None,
+                       calendar_id: str | None = None) -> None:
     """Почта лида — в участники события (только когда календарь умеет Meet и приглашения). Сбой не роняет ответ."""
     if not (event_id and email and gcal.meet_enabled()):
         return
     try:
-        await gcal.add_attendee(event_id, email)
+        await gcal.add_attendee(event_id, email, calendar_id)
     except Exception as e:
         logger.exception("agenda [%s]: не добавила почту в участники", phone)
         await escalation.notify_error("agenda.add_attendee", repr(e), phone)
@@ -542,7 +543,8 @@ async def _reservar(lead: dict, dt: datetime, now: datetime, mem: dict | None = 
     """Записать через booking.resolve_and_book и ответить текстом исхода из booking.message_for."""
     res = await booking.resolve_and_book(lead, dt.isoformat(), now, tipo=tipo)
     logger.info("agenda [%s]: %s → %s", lead.get("phone"), dt.isoformat(), res.outcome.value)
-    msgs = [booking.message_for(res)]
+    # перенос: «Te paso el link actualizado…» — только когда почта есть и ссылки Meet следом нет
+    msgs = [booking.message_for(res, con_link=bool(lead.get("email")) and not res.meet_link)]
     info = {"paso": res.outcome.value, "when": res.when.isoformat() if res.when else None,
             "assignee": res.assignee, "tipo": tipo}
     # «окна Риты не заданы» — один раз: если время предлагали мы, алерт уже ушёл с предложением (ревью 2026-10-27)
@@ -562,6 +564,8 @@ async def _reservar(lead: dict, dt: datetime, now: datetime, mem: dict | None = 
         if res.meet_link and res.when:
             msgs.append(datos_llamada_texto(res.when, res.meet_link))
             await invitar_lead(res.event_id, lead.get("email"), lead.get("phone"))
+        elif res.outcome == booking.Outcome.BOOKED and lead.get("email"):
+            msgs.append(LINK_LUEGO)         # про ссылку — один раз, в этом же ответе (почта пришла раньше записи)
         return _res(msgs, agenda=info, funnel_stage="videocall_set", llamada_lista=True,
                     llamada_datos={"nombre": lead.get("name"), "email": lead.get("email")},
                     llamada_evento=tipo == "evento", meet_link=res.meet_link, **extra_alerta)

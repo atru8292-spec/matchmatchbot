@@ -720,7 +720,8 @@ async def set_videocall_at(phone: str, when) -> None:
 
 
 async def set_videocall_booking(phone: str, when, event_id: str, link: str,
-                                assignee: str | None = None, conn=None, meet: str | None = None) -> None:
+                                assignee: str | None = None, conn=None, meet: str | None = None,
+                                calendar: str | None = None) -> None:
     """Сохранить автозабронированный звонок: время + id события Google + ссылка на событие.
 
     videocall_event_id нужен для переноса/отмены (patch/delete). calendar_link — ссылка
@@ -731,9 +732,15 @@ async def set_videocall_booking(phone: str, when, event_id: str, link: str,
     соединение (когда вызывается внутри транзакции с advisory-lock от гонки).
     """
     executor = conn or _get_pool()
-    # meet — ссылка Google Meet (extra_data.videocall_meet); при переносе без новой ссылки старая остаётся
-    meet_sql = "  || jsonb_build_object('videocall_meet', $6::text) " if meet else ""
-    args = (phone, when, event_id, link, assignee) + ((meet,) if meet else ())
+    # meet — ссылка Google Meet (extra_data.videocall_meet); при переносе без новой ссылки старая остаётся.
+    # calendar — в каком календаре событие (extra_data.videocall_calendar, 2026-10-28: календарь сменили, старые
+    # брони остались в прежнем — напоминание, перенос и отмена ищут событие там, где оно создано)
+    args = [phone, when, event_id, link, assignee]
+    meet_sql = ""
+    for key, val in (("videocall_meet", meet), ("videocall_calendar", calendar)):
+        if val:
+            args.append(val)
+            meet_sql += f"  || jsonb_build_object('{key}', ${len(args)}::text) "
     try:
         await executor.execute(
             "UPDATE leads SET videocall_at = $2, videocall_event_id = $3, "
@@ -779,7 +786,8 @@ async def due_call_reminders(window_start, window_end, limit: int = 30) -> list[
     Идемпотентность — videocall_reminded_at (set_videocall_booking сбрасывает его при переносе)."""
     try:
         rows = await _get_pool().fetch(
-            "SELECT l.phone, l.whatsapp_name, l.name, l.videocall_at, l.videocall_event_id "
+            "SELECT l.phone, l.whatsapp_name, l.name, l.videocall_at, l.videocall_event_id, "
+            "       l.extra_data->>'videocall_calendar' AS videocall_calendar "
             f"FROM leads l LEFT JOIN bot_whitelist w ON {_WL_JOIN} "
             "WHERE l.videocall_at IS NOT NULL AND l.videocall_event_id IS NOT NULL "
             "  AND l.videocall_reminded_at IS NULL "

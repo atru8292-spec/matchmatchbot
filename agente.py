@@ -27,6 +27,7 @@ import agenda
 import ai
 import ai_conversation as rag
 import antirepeticion
+import booking
 import cobertura
 import cuestionario
 import interes
@@ -995,7 +996,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
                 if meet:
                     r["messages"] = [agenda.datos_llamada_texto(lead["videocall_at"], meet)]
                     await agenda.invitar_lead(lead.get("videocall_event_id"), (r.get("llamada_datos") or {}).get("email"),
-                                              lead.get("phone"))
+                                              lead.get("phone"), booking.calendario_de(lead))
                 else:
                     r["messages"] = [agenda.LINK_LUEGO]
                 r["meet_link"] = meet

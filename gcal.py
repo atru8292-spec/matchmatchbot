@@ -253,21 +253,54 @@ def _create_event_sync(summary: str, start: datetime, description: str,
                     meet = (again or {}).get("hangoutLink")
                 except Exception:
                     logger.exception("gcal: не перечитала событие %s за ссылкой Meet", ev["id"])
-            return {"event_id": ev["id"], "html_link": ev.get("htmlLink"), "meet_link": meet}
+            return {"event_id": ev["id"], "html_link": ev.get("htmlLink"), "meet_link": meet,
+                    "calendar_id": settings.google_calendar_id}
     ev = _calendar.events().insert(calendarId=settings.google_calendar_id, body=body).execute()
-    res = {"event_id": ev["id"], "html_link": ev.get("htmlLink"), "meet_link": None}
+    res = {"event_id": ev["id"], "html_link": ev.get("htmlLink"), "meet_link": None,
+           "calendar_id": settings.google_calendar_id}
     if failed:
         res["_auth_failed"] = failed
     return res
 
 
-async def add_attendee(event_id: str, email: str) -> bool:
+def _candidates(calendar_id: str | None) -> list[str]:
+    """Где искать событие брони: сохранённый календарь; бронь без него (до 2026-10-28) — текущий, потом прежние."""
+    if calendar_id:
+        return [calendar_id]
+    old = [c.strip() for c in (settings.google_calendar_old_ids or "").split(",") if c.strip()]
+    return [settings.google_calendar_id] + [c for c in old if c != settings.google_calendar_id]
+
+
+def _not_found(e: Exception) -> bool:
+    return getattr(getattr(e, "resp", None), "status", None) in (404, 410)
+
+
+def _locate_sync(event_id: str, calendar_id: str | None) -> tuple[str | None, dict | None]:
+    """(календарь, событие) — первый из _candidates, где событие есть (сервисным аккаунтом). Нигде — (None, None).
+    Сохранённый календарь не проверяется лишним запросом. Сбой не «нет события» — исключение."""
+    if calendar_id:
+        return calendar_id, None
+    _ensure_clients()
+    for cal in _candidates(None):
+        try:
+            return cal, _calendar.events().get(calendarId=cal, eventId=event_id).execute()
+        except Exception as e:
+            if not _not_found(e):
+                raise
+    return None, None
+
+
+async def add_attendee(event_id: str, email: str, calendar_id: str | None = None) -> bool:
     """Почту лида — в гости события от имени Ани (приглашение на почту шлёт Google, sendUpdates=all).
-    Сервисный аккаунт гостей звать не может: без рабочего токена — False. Прочий сбой — исключение."""
-    return (await _after(await asyncio.to_thread(_add_attendee_sync, event_id, email)))["ok"]
+    Сервисный аккаунт гостей звать не может: без рабочего токена или событие в прежнем календаре — False.
+    Прочий сбой — исключение."""
+    return (await _after(await asyncio.to_thread(_add_attendee_sync, event_id, email, calendar_id)))["ok"]
 
 
-def _add_attendee_sync(event_id: str, email: str) -> dict:
+def _add_attendee_sync(event_id: str, email: str, calendar_id: str | None = None) -> dict:
+    if (calendar_id or settings.google_calendar_id) != settings.google_calendar_id:
+        return {"ok": False}
+
     def add(owner):
         ev = owner.events().get(calendarId=settings.google_calendar_id, eventId=event_id).execute()
         attendees = [a for a in ev.get("attendees") or [] if a.get("email") != email] + [{"email": email}]
@@ -281,31 +314,37 @@ def _add_attendee_sync(event_id: str, email: str) -> dict:
     return res
 
 
-async def event_active(event_id: str) -> bool:
-    """Событие есть в календаре и не отменено (для напоминания в день звонка). Сбой — исключение."""
-    return await asyncio.to_thread(_event_active_sync, event_id)
+async def event_active(event_id: str, calendar_id: str | None = None) -> bool:
+    """Событие есть и не отменено (для напоминания в день звонка) — в календаре брони; бронь без сохранённого
+    календаря — в текущем или прежнем (смена календаря не делает старую бронь «удалённой»). Сбой — исключение."""
+    return await asyncio.to_thread(_event_active_sync, event_id, calendar_id)
 
 
-def _event_active_sync(event_id: str) -> bool:
+def _event_active_sync(event_id: str, calendar_id: str | None = None) -> bool:
     _ensure_clients()
-    try:
-        ev = _calendar.events().get(calendarId=settings.google_calendar_id, eventId=event_id).execute()
-    except Exception as e:
-        if getattr(getattr(e, "resp", None), "status", None) in (404, 410):
-            return False
-        raise
-    return ev.get("status") != "cancelled"
+    for cal in _candidates(calendar_id):
+        try:
+            ev = _calendar.events().get(calendarId=cal, eventId=event_id).execute()
+        except Exception as e:
+            if _not_found(e):
+                continue
+            raise
+        return ev.get("status") != "cancelled"
+    return False
 
 
 async def patch_event(event_id: str, start: datetime, summary: str | None = None,
-                      color_id: str | None = None, minutes: int = DURATION_MIN) -> dict:
-    """Перенести существующее событие на новое время (кейс «передумал»). Опционально
-    обновить title/color (реассайн ответственного при переносе на другой слот). Вернуть ссылки."""
-    return await _after(await asyncio.to_thread(_patch_event_sync, event_id, start, summary, color_id, minutes))
+                      color_id: str | None = None, minutes: int = DURATION_MIN,
+                      calendar_id: str | None = None) -> dict:
+    """Перенести существующее событие на новое время (кейс «передумал») в календаре брони. Опционально
+    обновить title/color (реассайн ответственного при переносе на другой слот). Вернуть ссылки и календарь."""
+    return await _after(await asyncio.to_thread(_patch_event_sync, event_id, start, summary, color_id, minutes,
+                                                calendar_id))
 
 
 def _patch_event_sync(event_id: str, start: datetime, summary: str | None,
-                      color_id: str | None, minutes: int = DURATION_MIN) -> dict:
+                      color_id: str | None, minutes: int = DURATION_MIN,
+                      calendar_id: str | None = None) -> dict:
     _ensure_clients()
     end = start + timedelta(minutes=minutes)
     body = {"start": {"dateTime": start.isoformat(), "timeZone": MEET_TZ},
@@ -314,32 +353,42 @@ def _patch_event_sync(event_id: str, start: datetime, summary: str | None,
         body["summary"] = summary
     if color_id:
         body["colorId"] = color_id
+    cal = _locate_sync(event_id, calendar_id)[0] or settings.google_calendar_id
     failed = None
-    if meet_enabled():      # от имени Ани — гости получат письмо о новом времени
+    if cal == settings.google_calendar_id and meet_enabled():   # от имени Ани — гости получат письмо
         ev, failed = _as_owner(lambda o: o.events().patch(
-            calendarId=settings.google_calendar_id, eventId=event_id, body=body, sendUpdates="all").execute())
+            calendarId=cal, eventId=event_id, body=body, sendUpdates="all").execute())
         if ev is not None:
-            return {"event_id": ev["id"], "html_link": ev.get("htmlLink"), "meet_link": ev.get("hangoutLink")}
-    ev = _calendar.events().patch(
-        calendarId=settings.google_calendar_id, eventId=event_id, body=body).execute()
-    res = {"event_id": ev["id"], "html_link": ev.get("htmlLink"), "meet_link": ev.get("hangoutLink")}
+            return {"event_id": ev["id"], "html_link": ev.get("htmlLink"), "meet_link": ev.get("hangoutLink"),
+                    "calendar_id": cal}
+    ev = _calendar.events().patch(calendarId=cal, eventId=event_id, body=body).execute()
+    res = {"event_id": ev["id"], "html_link": ev.get("htmlLink"), "meet_link": ev.get("hangoutLink"),
+           "calendar_id": cal}
     if failed:
         res["_auth_failed"] = failed
     return res
 
 
-async def cancel_event(event_id: str) -> None:
-    """Удалить событие (при отмене). Тихо игнорирует, если уже нет."""
-    await _after(await asyncio.to_thread(_cancel_event_sync, event_id))
+async def cancel_event(event_id: str, calendar_id: str | None = None) -> None:
+    """Удалить событие (при отмене) в календаре брони. Тихо игнорирует, если уже нет."""
+    await _after(await asyncio.to_thread(_cancel_event_sync, event_id, calendar_id))
 
 
-def _cancel_event_sync(event_id: str) -> dict:
+def _cancel_event_sync(event_id: str, calendar_id: str | None = None) -> dict:
     _ensure_clients()
     res: dict = {}
-    if meet_enabled():      # от имени Ани — гости получат письмо об отмене
+    try:
+        cal = _locate_sync(event_id, calendar_id)[0]
+    except Exception:
+        logger.warning("cancel_event: не нашла календарь события %s", event_id)
+        return res
+    if cal is None:
+        logger.warning("cancel_event: события %s нет (возможно уже удалено)", event_id)
+        return res
+    if cal == settings.google_calendar_id and meet_enabled():   # от имени Ани — гости получат письмо об отмене
         try:
             done, failed = _as_owner(lambda o: o.events().delete(
-                calendarId=settings.google_calendar_id, eventId=event_id, sendUpdates="all").execute() or True)
+                calendarId=cal, eventId=event_id, sendUpdates="all").execute() or True)
             if done:
                 return res
             if failed:
@@ -347,8 +396,7 @@ def _cancel_event_sync(event_id: str) -> dict:
         except Exception:
             logger.warning("cancel_event: от имени Ани не удалилось %s — пробую сервисным аккаунтом", event_id)
     try:
-        _calendar.events().delete(
-            calendarId=settings.google_calendar_id, eventId=event_id).execute()
+        _calendar.events().delete(calendarId=cal, eventId=event_id).execute()
     except Exception:
         logger.warning("cancel_event: не удалось удалить %s (возможно уже нет)", event_id)
     return res
