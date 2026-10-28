@@ -86,13 +86,19 @@ OPENAI_API_KEY="$(ssh -o BatchMode=yes root@2.26.71.254 'grep -E "^OPENAI_API_KE
 
 ## б) Прод и локальное
 
-**На проде:** коммит `1b344fb` (2026-10-28). Перед ним `3313118` (Meet через OAuth Ани) и `ba5b5ff` (2026-10-27).
-- **Проверено:** `git log -1` = `1b344fb`, сервис active, `/health` ok, 0 Traceback. Бандлом и `git reset --hard`,
-  без push. Управляющие ключи app_settings до и после не менялись.
-- **Откат:** `cd /opt/matchmatch-bot && git reset --hard 3313118 && systemctl restart matchmatch-bot` (метка
-  `pre-deploy-2026-10-28c`, копия `/opt/matchmatch-bot.bak-20261028c`). Ещё на шаг: `git reset --hard ba5b5ff`
-  (метка `pre-deploy-2026-10-28b`, копия `.bak-20261028b`) и `cp -p .env.bak-meet-20261028 .env` (снимет
-  `GOOGLE_MEET_ENABLED=true`).
+**На проде:** коммит `dbd3ec2` (2026-10-28). Перед ним `1b344fb`, `3313118` (Meet через OAuth Ани), `ba5b5ff`.
+- **Проверено:** `git log -1` = `dbd3ec2`, сервис active, `/health` ok, 0 Traceback, токен Ани читает её календарь
+  (owner), владельцы файлов не менялись. Бандлом и `git reset --hard`, без push. Управляющие ключи не менялись.
+- **Откат:** `cd /opt/matchmatch-bot && git reset --hard 1b344fb && systemctl restart matchmatch-bot` (метка
+  `pre-deploy-2026-10-28d`, копия `/opt/matchmatch-bot.bak-20261028d`). Раньше: `3313118` (метка `…-28c`, копия
+  `.bak-20261028c`), `ba5b5ff` (метка `…-28b`, копия `.bak-20261028b`, плюс `cp -p .env.bak-meet-20261028 .env`).
+- **Название и описание события — для лида** (он видит их в приглашении): «{Имя} + Slavic Latino Night» (звонок
+  перед ивентом) или «{Имя} + MatchMatch» (агентство); имени нет — «Videollamada + …»; тестовые номера —
+  «ТЕСТ, не звонить — » в начале. При приглашении (после почты) название обновляется на полное имя из ответа.
+  Описание: «Videollamada con Anna, MatchMatch». Внутреннее — в `extendedProperties.private` (гости не видят):
+  `mm_assignee` (кто звонит, по нему занятость слота; события до `dbd3ec2` — по «[Имя]» в названии), `mm_tipo`
+  (evento/agencia), `mm_phone`; и в алерте Ане (Ивент, кто ведёт, номер). Видимая пометка в календаре для Ани и
+  Риты — только цвет события (Аня фиолетовый, Мила жёлтый, Рита зелёный).
 - **Владельцы файлов на сервере:** каталог `/opt/matchmatch-bot` — `root`, только `.env`, `.env.bak-*` и
   `google-service-account.json` — `matchmatch`. НЕ делать `chown -R` (2026-10-28 так сломался git под root,
   исправлено по копии `.bak-20261028b`).
