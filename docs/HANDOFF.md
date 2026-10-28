@@ -86,21 +86,33 @@ OPENAI_API_KEY="$(ssh -o BatchMode=yes root@2.26.71.254 'grep -E "^OPENAI_API_KE
 
 ## б) Прод и локальное
 
-**На проде:** коммит `ba5b5ff` (деплой 2026-10-27 вечером, после `1068ebf`: двойное спасибо, запись только после
-ясного «да», после почты — данные звонка или «Listo, en un ratito te mando el link 🤍», напоминание в день звонка).
-- **Проверено:** `git log -1` = `ba5b5ff`, сервис active, `/health` ok, 0 Traceback. Бандлом и `git reset --hard`,
-  без push. Метка `pre-deploy-2026-10-27b` (= `1068ebf`), копия `/opt/matchmatch-bot.bak-20261027b`.
-- **Откат кода:** `cd /opt/matchmatch-bot && git reset --hard 1068ebf && systemctl restart matchmatch-bot`.
-- **Прод-БД:** добавлен ключ `call_reminder_enabled=1` (его не было). Выключить напоминания:
-  `UPDATE app_settings SET value='0' WHERE key='call_reminder_enabled'`. Остальные ключи не менялись.
-- **Календарь (2026-10-28):** `GOOGLE_CALENDAR_ID` в серверном `.env` = `anna.vorobeva.podcast@gmail.com` (был
-  `atru8292@gmail.com`, календарь Арины; старые брони остались там). Бэкап `.env.bak-calendar-20261028`. Откат:
-  `cd /opt/matchmatch-bot && cp -p .env.bak-calendar-20261028 .env && systemctl restart matchmatch-bot`.
-- **Ссылка Google Meet:** не создается. Календарь — личный gmail, сервисный аккаунт без делегирования домена.
-  Нужен Google Workspace, календарь пользователя Workspace и domain-wide delegation для сервисного аккаунта (scope
-  calendar), затем `GOOGLE_MEET_ENABLED=true` в серверном .env. Тогда же заработает почта лида в участниках.
-- **Напоминание в день звонка:** отдельный цикл раз в 5 минут (`scheduler.run_call_reminders`). Тестовый лид …8880
-  записан на 27.10 9:00, напоминание ему уйдет 27.10 в 08:00 по Мехико.
+**На проде:** коммит `1b344fb` (2026-10-28). Перед ним `3313118` (Meet через OAuth Ани) и `ba5b5ff` (2026-10-27).
+- **Проверено:** `git log -1` = `1b344fb`, сервис active, `/health` ok, 0 Traceback. Бандлом и `git reset --hard`,
+  без push. Управляющие ключи app_settings до и после не менялись.
+- **Откат:** `cd /opt/matchmatch-bot && git reset --hard 3313118 && systemctl restart matchmatch-bot` (метка
+  `pre-deploy-2026-10-28c`, копия `/opt/matchmatch-bot.bak-20261028c`). Ещё на шаг: `git reset --hard ba5b5ff`
+  (метка `pre-deploy-2026-10-28b`, копия `.bak-20261028b`) и `cp -p .env.bak-meet-20261028 .env` (снимет
+  `GOOGLE_MEET_ENABLED=true`).
+- **Владельцы файлов на сервере:** каталог `/opt/matchmatch-bot` — `root`, только `.env`, `.env.bak-*` и
+  `google-service-account.json` — `matchmatch`. НЕ делать `chown -R` (2026-10-28 так сломался git под root,
+  исправлено по копии `.bak-20261028b`).
+- **Календарь:** `GOOGLE_CALENDAR_ID` = `anna.vorobeva.podcast@gmail.com` (с 2026-10-28; был `atru8292@gmail.com`,
+  бэкап `.env.bak-calendar-20261028`). Бронь помнит свой календарь (`extra_data.videocall_calendar`); бронь без него
+  (до 1b344fb) ищется в текущем, потом в `google_calendar_old_ids` (по умолчанию `atru8292@gmail.com`). Так
+  напоминание, перенос и отмена старых броней не путаются. Сейчас будущих броней нет.
+- **Meet через OAuth Ани:** `GOOGLE_MEET_ENABLED=true`. Файлы в `/etc/matchmatch-bot/` (вне git, 600):
+  `google-oauth-web-client.json` (клиент Web application «MatchMatch bot calendar web», redirect
+  `https://2-26-71-254.sslip.io/oauth/google/callback`), `google-oauth-state.json` (одноразовая ссылка входа, 7 дней,
+  переживает рестарт), после входа — `google-oauth-token.json`; `google-oauth-alert.txt` — когда был алерт. Старый
+  Desktop-клиент удалён. **Аня ещё не нажала «Разрешить»** (на 2026-10-28): пока токена нет — сервисный аккаунт без
+  Meet, лиду «Listo, en un ratito te mando el link 🤍». Новая ссылка: `sudo -u matchmatch venv/bin/python -m
+  scripts.google_oauth_link`. Токен слетел — сервисный аккаунт и алерт в личный чат «Доступ Google к календарю Ани
+  слетел, нужно заново нажать Разрешить» раз в сутки.
+- **Про ссылку — один раз, после почты:** в подтверждении записи ссылки нет; после почты — данные звонка со ссылкой
+  Meet (есть токен) или «Listo, en un ratito te mando el link 🤍»; почта пришла раньше записи — всё в одном ответе.
+  Тестовые номера (SILENT_BYPASS_PHONES) — «ТЕСТ, не звонить — » в названии события.
+- **Напоминание в день звонка:** отдельный цикл раз в 5 минут (`scheduler.run_call_reminders`),
+  `call_reminder_enabled=1`; выключить: `UPDATE app_settings SET value='0' WHERE key='call_reminder_enabled'`.
 
 **Деплой `1068ebf`** (2026-10-27, 10 коммитов после `4bc0732`: агент с тремя прогонами, звонок перед ивентом,
 возраст девушек, маскарад, Polanco, цена с зачеркиванием).
