@@ -215,7 +215,8 @@ async def test_event_full_path_to_booking(monkeypatch):
     when = datetime.fromisoformat(r1["agenda"]["when"])
     assert 9 <= when.hour <= 14 and when.weekday() < 5            # окна Риты 07:00–14:00, с 09:00, будни
     r2 = await d.say("sí, perfecto")
-    assert cal.created and "Ивент" in cal.created[0][0] and "Raúl" in cal.created[0][0] and "[Рита]" in cal.created[0][0]
+    assert cal.created and cal.created[0][0].endswith("Raúl + Slavic Latino Night")
+    assert cal.privates[0]["mm_tipo"] == "evento" and cal.privates[0]["mm_assignee"] == "Рита"
     assert cal.minutes == [15] and cal.saved[0]["assignee"] == "Рита"
     assert all_text(r2)[0].startswith("¡Listo! Te confirmo la videollamada") and all_text(r2)[-1] == servicio.NOMBRE_EMAIL
     r3 = await d.say("Raúl Pérez García raul.perez@ejemplo.com")
@@ -355,7 +356,8 @@ async def test_booking_event_15_min_rita_only(monkeypatch):
     assert res.outcome == booking.Outcome.OUT_OF_HOURS
     res = await booking.resolve_and_book(lead, when.replace(hour=10).isoformat(), st.NOW, tipo="evento")
     assert res.outcome == booking.Outcome.BOOKED and res.assignee == "Рита"
-    assert cal.created[0][0].removeprefix("ТЕСТ, не звонить — ").startswith("Ивент") and "Raúl" in cal.created[0][0] and cal.minutes == [15]
+    assert cal.created[0][0].endswith("+ Slavic Latino Night") and "Raúl" in cal.created[0][0] and cal.minutes == [15]
+    assert cal.privates[0]["mm_tipo"] == "evento"
 
 
 # ───────────────────────── по живому прогону 2026-10-27 (раунд 1) ─────────────────────────
@@ -439,7 +441,8 @@ async def test_event_offer_booked_as_event_even_if_route_changes(monkeypatch):
     d._add("anna", agenda.INVITA_EVENTO)
     d._add("anna", agenda.oferta_texto(datetime(2026, 10, 27, 11, 0, tzinfo=agenda.CDMX), "evento"))
     await d.say("sí")
-    assert cal.created and cal.created[0][0].removeprefix("ТЕСТ, не звонить — ").startswith("Ивент") and cal.minutes == [15]
+    assert cal.created and cal.created[0][0].endswith("+ Slavic Latino Night") and cal.minutes == [15]
+    assert cal.privates[0]["mm_tipo"] == "evento"
 
 
 @pytest.mark.asyncio

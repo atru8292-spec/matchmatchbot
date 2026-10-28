@@ -14,6 +14,7 @@ resolve_and_book делает I/O (Google + БД) и ловит сбои → Out
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
@@ -27,6 +28,32 @@ logger = logging.getLogger("matchmatch.booking")
 CDMX = ZoneInfo("America/Mexico_City")
 DURATION = timedelta(minutes=gcal.DURATION_MIN)
 TEST_MARK = "ТЕСТ, не звонить"
+
+
+DESCRIPCION = "Videollamada con Anna, MatchMatch"     # описание события — его видит лид в приглашении
+_SUFIJO = {True: "Slavic Latino Night", False: "MatchMatch"}
+
+
+def _nombre_limpio(nombre: str | None) -> str | None:
+    """Имя, как лид его написал (полное, если дал): без лишних пробелов; всё строчными — с заглавных.
+    Цифры, почта, слишком длинное — не имя (None)."""
+    t = re.sub(r"\s+", " ", (nombre or "")).strip(" .,;:-")
+    if not t or len(t) > 60 or re.search(r"[\d@/<>]", t):
+        return None
+    return t.title() if t == t.lower() else t
+
+
+def titulo_evento(nombre: str | None, evento: bool, phone: str | None) -> str:
+    """Название события как у Ани в приглашениях: «{Имя} + Slavic Latino Night» (звонок перед ивентом),
+    «{Имя} + MatchMatch» (агентство); имени нет — «Videollamada + …». Тестовые номера — «ТЕСТ, не звонить — »."""
+    t = f"{_nombre_limpio(nombre) or 'Videollamada'} + {_SUFIJO[bool(evento)]}"
+    return f"{TEST_MARK} — {t}" if _es_prueba(phone) else t
+
+
+def propiedades_privadas(phone: str | None, evento: bool, assignee: str | None) -> dict:
+    """extendedProperties.private события: видит только календарь Ани, не гости. mm_assignee — кто звонит
+    (по нему занятость слота, gcal.slot_taken_names), mm_tipo — evento/agencia (звонок перед ивентом — Рита)."""
+    return {"mm_assignee": assignee or "", "mm_tipo": "evento" if evento else "agencia", "mm_phone": phone or ""}
 
 
 def calendario_de(lead: dict) -> str | None:
@@ -325,23 +352,18 @@ async def resolve_and_book(lead: dict, proposed_iso, now: datetime, tipo: str = 
                                  hours_text=_hours_text(schedules, now), sin_rita=sin_rita)
                 assignee_name, color_id = assignee
 
-                nombre = lead.get("name") or lead.get("whatsapp_name") or "Cliente"
-                if evento:
-                    summary = f"Ивент — Videollamada MatchMatch — {nombre} [{assignee_name}]"
-                    descripcion = "Ивент: videollamada de 15 min antes del evento."
-                else:
-                    summary = f"Videollamada MatchMatch — {nombre} [{assignee_name}]"
-                    descripcion = "Videollamada de 30 min con MatchMatch."
-                if _es_prueba(lead.get("phone")):   # тестовые номера — чтобы никто не звонил (2026-10-28)
-                    summary = f"{TEST_MARK} — {summary}"
+                # лид видит название и описание в письме-приглашении: как у Ани, без внутреннего (2026-10-28);
+                # кто звонит, ветка и телефон — в приватных свойствах события (гости их не видят) и в алерте
+                summary = titulo_evento(lead.get("name"), evento, lead.get("phone"))
+                privado = propiedades_privadas(lead.get("phone"), evento, assignee_name)
                 minutos = int(duration.total_seconds() // 60)
                 if existing_id:  # передумал → переносим существующее (без дубля)
                     ev = await gcal.patch_event(existing_id, dt, summary=summary, color_id=color_id,
-                                                minutes=minutos, calendar_id=calendario_de(lead))
+                                                minutes=minutos, calendar_id=calendario_de(lead), private=privado)
                     outcome = Outcome.RESCHEDULED
                 else:
-                    ev = await gcal.create_event(summary, dt, description=descripcion, color_id=color_id,
-                                                 minutes=minutos)
+                    ev = await gcal.create_event(summary, dt, description=DESCRIPCION, color_id=color_id,
+                                                 minutes=minutos, private=privado)
                     outcome = Outcome.BOOKED
 
                 link = ev.get("html_link") or ""  # ссылка на событие в календаре (для Ани)

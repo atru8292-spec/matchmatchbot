@@ -97,10 +97,10 @@ def _is_slot_free_sync(start: datetime, end: datetime) -> bool:
 async def slot_taken_names(start: datetime, end: datetime) -> set[str]:
     """Qué nombres de ASSIGNEES ya tienen un evento (no cancelado) en el slot [start, end).
 
-    Identifica por el tag «[Nombre]» en el título (ver booking._pick_assignee) — necesario
-    porque con agendas propias por persona el ORDEN de creación ya no coincide con la
-    prioridad (p.ej. el primer booking del slot puede tocarle a Мила si Аня no cubre esa
-    hora), así que no basta con contar eventos."""
+    Identifica por extendedProperties.private.mm_assignee (2026-10-28: el título lo ve el lead en la invitación,
+    ya no lleva «[Nombre]»); eventos anteriores — por el tag «[Nombre]» en el título. Necesario porque con agendas
+    propias por persona el ORDEN de creación ya no coincide con la prioridad (p.ej. el primer booking del slot
+    puede tocarle a Мила si Аня no cubre esa hora), así que no basta con contar eventos."""
     return await asyncio.to_thread(_slot_taken_names_sync, start, end)
 
 
@@ -115,9 +115,10 @@ def _slot_taken_names_sync(start: datetime, end: datetime) -> set[str]:
     for ev in resp.get("items", []):
         if ev.get("status") == "cancelled":
             continue
+        quien = ((ev.get("extendedProperties") or {}).get("private") or {}).get("mm_assignee")
         summary = ev.get("summary") or ""
         for name, _color in ASSIGNEES:
-            if f"[{name}]" in summary:
+            if quien == name or f"[{name}]" in summary:
                 taken.add(name)
     return taken
 
@@ -209,16 +210,18 @@ def meet_enabled() -> bool:
 
 
 async def create_event(summary: str, start: datetime, description: str = "",
-                       color_id: str | None = None, minutes: int = DURATION_MIN) -> dict:
+                       color_id: str | None = None, minutes: int = DURATION_MIN,
+                       private: dict | None = None) -> dict:
     """Создать событие. color_id — цвет события (см. ASSIGNEES); minutes — длительность (звонок перед ивентом —
     15). С meet_enabled() — от имени Ани со ссылкой Google Meet (conferenceData hangoutsMeet); токен не работает
     или Google отказал — через сервисный аккаунт без ссылки (ссылку шлёт Аня вручную). Вернуть
-    {event_id, html_link, meet_link}."""
-    return await _after(await asyncio.to_thread(_create_event_sync, summary, start, description, color_id, minutes))
+    {event_id, html_link, meet_link, calendar_id}. private — extendedProperties.private (гости не видят)."""
+    return await _after(await asyncio.to_thread(_create_event_sync, summary, start, description, color_id, minutes,
+                                                private))
 
 
 def _create_event_sync(summary: str, start: datetime, description: str,
-                       color_id: str | None, minutes: int = DURATION_MIN) -> dict:
+                       color_id: str | None, minutes: int = DURATION_MIN, private: dict | None = None) -> dict:
     _ensure_clients()
     end = start + timedelta(minutes=minutes)
     body = {
@@ -229,6 +232,8 @@ def _create_event_sync(summary: str, start: datetime, description: str,
     }
     if color_id:
         body["colorId"] = color_id
+    if private:
+        body["extendedProperties"] = {"private": private}
     failed = None
     if meet_enabled():
         import uuid
@@ -290,22 +295,26 @@ def _locate_sync(event_id: str, calendar_id: str | None) -> tuple[str | None, di
     return None, None
 
 
-async def add_attendee(event_id: str, email: str, calendar_id: str | None = None) -> bool:
+async def add_attendee(event_id: str, email: str, calendar_id: str | None = None,
+                       summary: str | None = None) -> bool:
     """Почту лида — в гости события от имени Ани (приглашение на почту шлёт Google, sendUpdates=all).
     Сервисный аккаунт гостей звать не может: без рабочего токена или событие в прежнем календаре — False.
+    summary — новое название тем же запросом (полное имя лида пришло с почтой — оно и будет в приглашении).
     Прочий сбой — исключение."""
-    return (await _after(await asyncio.to_thread(_add_attendee_sync, event_id, email, calendar_id)))["ok"]
+    return (await _after(await asyncio.to_thread(_add_attendee_sync, event_id, email, calendar_id, summary)))["ok"]
 
 
-def _add_attendee_sync(event_id: str, email: str, calendar_id: str | None = None) -> dict:
+def _add_attendee_sync(event_id: str, email: str, calendar_id: str | None = None,
+                       summary: str | None = None) -> dict:
     if (calendar_id or settings.google_calendar_id) != settings.google_calendar_id:
         return {"ok": False}
 
     def add(owner):
         ev = owner.events().get(calendarId=settings.google_calendar_id, eventId=event_id).execute()
         attendees = [a for a in ev.get("attendees") or [] if a.get("email") != email] + [{"email": email}]
+        body = {"attendees": attendees, **({"summary": summary} if summary else {})}
         owner.events().patch(calendarId=settings.google_calendar_id, eventId=event_id,
-                             body={"attendees": attendees}, sendUpdates="all").execute()
+                             body=body, sendUpdates="all").execute()
         return True
     ok, failed = _as_owner(add)
     res = {"ok": bool(ok)}
@@ -335,16 +344,16 @@ def _event_active_sync(event_id: str, calendar_id: str | None = None) -> bool:
 
 async def patch_event(event_id: str, start: datetime, summary: str | None = None,
                       color_id: str | None = None, minutes: int = DURATION_MIN,
-                      calendar_id: str | None = None) -> dict:
+                      calendar_id: str | None = None, private: dict | None = None) -> dict:
     """Перенести существующее событие на новое время (кейс «передумал») в календаре брони. Опционально
     обновить title/color (реассайн ответственного при переносе на другой слот). Вернуть ссылки и календарь."""
     return await _after(await asyncio.to_thread(_patch_event_sync, event_id, start, summary, color_id, minutes,
-                                                calendar_id))
+                                                calendar_id, private))
 
 
 def _patch_event_sync(event_id: str, start: datetime, summary: str | None,
                       color_id: str | None, minutes: int = DURATION_MIN,
-                      calendar_id: str | None = None) -> dict:
+                      calendar_id: str | None = None, private: dict | None = None) -> dict:
     _ensure_clients()
     end = start + timedelta(minutes=minutes)
     body = {"start": {"dateTime": start.isoformat(), "timeZone": MEET_TZ},
@@ -353,6 +362,8 @@ def _patch_event_sync(event_id: str, start: datetime, summary: str | None,
         body["summary"] = summary
     if color_id:
         body["colorId"] = color_id
+    if private:
+        body["extendedProperties"] = {"private": private}
     cal = _locate_sync(event_id, calendar_id)[0] or settings.google_calendar_id
     failed = None
     if cal == settings.google_calendar_id and meet_enabled():   # от имени Ани — гости получат письмо

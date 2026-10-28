@@ -438,7 +438,7 @@ async def notify_call_ready(lead: dict, last_msg: str, nombre: str | None = None
                 + (f" (15 мин, ведёт {asignado or 'Рита'})" if evento else "") + f". Ссылка Meet ушла лиду: {meet}\n")
         tail = f"👉 Открыть чат: {_wa_link(phone)}"
     elif cuando and evento:
-        # звонок перед ивентом (2026-10-27): 15 минут, ведёт Рита, в календаре пометка «Ивент»
+        # звонок перед ивентом (2026-10-27): 15 минут, ведёт Рита; в календаре — mm_tipo=evento в приватных свойствах
         head = f"📞 Ивент: лид записан на звонок {cuando} (15 мин, ведёт {asignado or 'Рита'}). Отправь ему ссылку на звонок\n"
         tail = f"👉 Открыть чат: {_wa_link(phone)}"
     elif cuando:

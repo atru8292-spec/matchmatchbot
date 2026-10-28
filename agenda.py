@@ -80,12 +80,12 @@ def datos_llamada_texto(dt: datetime, link: str) -> str:
 
 
 async def invitar_lead(event_id: str | None, email: str | None, phone: str | None = None,
-                       calendar_id: str | None = None) -> None:
+                       calendar_id: str | None = None, titulo: str | None = None) -> None:
     """Почта лида — в участники события (только когда календарь умеет Meet и приглашения). Сбой не роняет ответ."""
     if not (event_id and email and gcal.meet_enabled()):
         return
     try:
-        await gcal.add_attendee(event_id, email, calendar_id)
+        await gcal.add_attendee(event_id, email, calendar_id, summary=titulo)
     except Exception as e:
         logger.exception("agenda [%s]: не добавила почту в участники", phone)
         await escalation.notify_error("agenda.add_attendee", repr(e), phone)

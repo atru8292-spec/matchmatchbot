@@ -995,8 +995,12 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
                 meet = extra.get("videocall_meet")
                 if meet:
                     r["messages"] = [agenda.datos_llamada_texto(lead["videocall_at"], meet)]
-                    await agenda.invitar_lead(lead.get("videocall_event_id"), (r.get("llamada_datos") or {}).get("email"),
-                                              lead.get("phone"), booking.calendario_de(lead))
+                    datos = r.get("llamada_datos") or {}
+                    # в приглашении — полное имя, которое лид только что написал (название как у Ани, 2026-10-28)
+                    titulo = booking.titulo_evento(datos.get("nombre") or lead.get("name"),
+                                                   bool(r.get("llamada_evento")), lead.get("phone"))
+                    await agenda.invitar_lead(lead.get("videocall_event_id"), datos.get("email"),
+                                              lead.get("phone"), booking.calendario_de(lead), titulo)
                 else:
                     r["messages"] = [agenda.LINK_LUEGO]
                 r["meet_link"] = meet

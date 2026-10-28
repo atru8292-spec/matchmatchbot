@@ -273,7 +273,7 @@ async def test_test_numbers_marked_in_title(monkeypatch):
     _oferta(d)
     await d.say("sí")
     summary = agenda_stub.Calendario.ultimo.created[0][0]
-    assert summary.startswith("ТЕСТ, не звонить — Ивент — Videollamada MatchMatch — ")
+    assert summary.startswith("ТЕСТ, не звонить — ") and summary.endswith(" + Slavic Latino Night")
 
 
 def test_real_lead_not_marked(monkeypatch):

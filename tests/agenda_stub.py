@@ -62,6 +62,9 @@ class Calendario:
         self.deleted: set[str] = set()        # события, удалённые из календаря
         self.patched: list[tuple[str, datetime]] = []
         self.patched_in: list[str | None] = []    # в каком календаре переносили (calendar_id брони)
+        self.descriptions: list[str] = []         # описания созданных событий (их видит лид)
+        self.privates: list[dict | None] = []     # extendedProperties.private созданных событий
+        self.invite_titles: list[str | None] = [] # название, с которым звали лида в гости
         self.calendar = "anna.vorobeva.podcast@gmail.com"   # текущий календарь броней
         self.saved: list[dict] = []
         monkeypatch.setattr(agenda, "ahora", lambda: now)
@@ -73,17 +76,20 @@ class Calendario:
                 raise RuntimeError("google caído")
             return set(self.busy.get(start, set()))
 
-        async def create(summary, start, description="", color_id=None, minutes=gcal.DURATION_MIN):
+        async def create(summary, start, description="", color_id=None, minutes=gcal.DURATION_MIN, private=None):
             if self.error:
                 raise RuntimeError("google caído")
             self.created.append((summary, start))
+            self.descriptions.append(description)
+            self.privates.append(private)
             self.minutes.append(minutes)
             n = len(self.created)
             return {"event_id": f"ev{n}", "html_link": "https://calendar.google.com/x",
                     "meet_link": f"https://meet.google.com/abc-defg-{n:03d}" if self.meet else None,
                     "calendar_id": self.calendar}
 
-        async def patch(event_id, start, summary=None, color_id=None, minutes=gcal.DURATION_MIN, calendar_id=None):
+        async def patch(event_id, start, summary=None, color_id=None, minutes=gcal.DURATION_MIN, calendar_id=None,
+                        private=None):
             if self.error:
                 raise RuntimeError("google caído")
             self.patched.append((event_id, start))
@@ -105,8 +111,9 @@ class Calendario:
                     extra["videocall_calendar"] = calendar
                 self.lead["extra_data"] = extra
 
-        async def attendee(event_id, email, calendar_id=None):
+        async def attendee(event_id, email, calendar_id=None, summary=None):
             self.attendees.append((event_id, email))
+            self.invite_titles.append(summary)
 
         async def active(event_id, calendar_id=None):
             if self.error:
