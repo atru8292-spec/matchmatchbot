@@ -25,6 +25,7 @@ import escalation
 import filters
 import funnel
 import golive
+import google_oauth
 import manager_bot
 import mini_api
 import pago_recibo
@@ -1205,6 +1206,7 @@ app = FastAPI(title="MatchMatch Anna Bot", lifespan=lifespan)
 # Мини-CRM (Telegram Mini App): роуты /api/mini/* поверх готовых db-функций.
 # Авторизация — внутри роутера (mini_auth.require_admin по Telegram initData).
 app.include_router(mini_api.router)
+app.include_router(google_oauth.router)   # вход Ани в Google (OAuth, 2026-10-28)
 
 # Статика мини-аппа (SPA из miniapp/dist) отдаётся по пути /app — тот же origin, что и
 # /api/mini (без CORS). Монтируем ТОЛЬКО если билд существует: иначе StaticFiles уронил

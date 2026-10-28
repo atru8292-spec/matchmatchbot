@@ -4,7 +4,8 @@
 синхронный → публичные функции async и уходят в asyncio.to_thread (не блокируем loop).
 Клиенты инициализируются лениво (первый вызов) — импорт модуля не требует настройки.
 
-Календарь: create_event с conferenceData → НАСТОЯЩАЯ Google Meet ссылка. Таймзона
+Календарь: с токеном Ани (google_oauth, 2026-10-28) create_event идёт от её имени с conferenceData → настоящая
+ссылка Google Meet и лид в гостях; без токена — сервисный аккаунт, без ссылки. Таймзона
 America/Mexico_City. Sheets: append_guest_row + авто-создание листа/заголовков.
 
 Любой сбой пробрасывается — вызывающий (booking/main) ловит и уходит в фолбэк (эскалация Ане).
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from datetime import datetime, timedelta
 
 from config import settings
@@ -39,6 +41,12 @@ ANKETA_HEADERS = ["Полное имя", "Email", "Телефон", "Дата р
 
 _calendar = None
 _sheets = None
+# Календарь от имени Ани (OAuth, 2026-10-28): Meet и гости. None — ещё не строили; _owner_broken — токен не
+# работает (отозван/invalid_grant) до нового входа или рестарта.
+_owner = None
+_owner_broken = False
+_owner_gen = 0                      # поколение токена: сбой старого запроса не ломает только что сохранённый новый
+_owner_lock = threading.Lock()      # клиент googleapiclient/httplib2 не потокобезопасен — запросы Ани по одному
 
 
 def is_configured() -> bool:
@@ -114,17 +122,99 @@ def _slot_taken_names_sync(start: datetime, end: datetime) -> set[str]:
     return taken
 
 
+def reset_owner() -> None:
+    """Сбросить клиента Ани (после нового входа — токен сразу в работу)."""
+    global _owner, _owner_broken, _owner_gen
+    _owner, _owner_broken = None, False
+    _owner_gen += 1
+
+
+def _owner_calendar() -> tuple:
+    """(клиент Calendar от имени Ани, поколение, причина-сбоя). Клиента нет — None: нет токена, токен уже не
+    работает или файлы не читаются (тогда причина — для алерта)."""
+    global _owner, _owner_broken
+    gen = _owner_gen
+    if _owner_broken:
+        return None, gen, None
+    if _owner is None:
+        import google_oauth
+        try:
+            creds = google_oauth.load_credentials()
+            if creds is None:
+                return None, gen, None
+            from googleapiclient.discovery import build
+            _owner = build("calendar", "v3", credentials=creds, cache_discovery=False)
+        except Exception as e:
+            logger.exception("gcal: токен или клиент OAuth Ани не читается")
+            return None, gen, _mark_broken(e, gen)
+    return _owner, gen, None
+
+
+# Ответы Google про сам токен: отозван, клиент удалён — нужен новый вход. Прочее (503, таймаут) — разовый сбой.
+_DEAD_TOKEN = ("invalid_grant", "invalid_client", "unauthorized_client", "deleted_client")
+
+
+def _auth_failed(e: Exception) -> bool:
+    """Ошибка значит «токен Ани не работает» (отозван, invalid_grant, 401) — не разовый сбой Google."""
+    from google.auth.exceptions import RefreshError
+    if isinstance(e, RefreshError):
+        if getattr(e, "retryable", False):
+            return False
+        text = str(e)
+        return any(code in text for code in _DEAD_TOKEN) or "temporarily" not in text
+    return getattr(getattr(e, "resp", None), "status", None) == 401
+
+
+def _mark_broken(e: Exception, gen: int) -> str | None:
+    """Токен Ани не работает: дальше — сервисный аккаунт. Вернуть причину для алерта (без секретов).
+    Пока шёл запрос, Аня вошла заново (поколение сменилось) — свежий токен не трогаем, алерта нет."""
+    global _owner, _owner_broken
+    if gen != _owner_gen:
+        return None
+    _owner, _owner_broken = None, True
+    logger.error("gcal: токен Ани не работает (%s) — сервисный аккаунт без Meet", type(e).__name__)
+    return type(e).__name__
+
+
+def _as_owner(fn):
+    """Выполнить fn(клиент Ани) под замком. Вернуть (результат, причина-сбоя-токена). Клиента нет или токен
+    не работает — (None, причина|None); прочие ошибки пробрасываются."""
+    with _owner_lock:
+        owner, gen, failed = _owner_calendar()
+        if owner is None:
+            return None, failed
+        try:
+            return fn(owner), None
+        except Exception as e:
+            if _auth_failed(e):
+                return None, _mark_broken(e, gen) or "-"
+            raise
+
+
+async def _after(res: dict) -> dict:
+    """Токен слетел во время запроса — алерт владелице (раз в сутки)."""
+    reason = res.pop("_auth_failed", None)
+    if reason and reason != "-":
+        import google_oauth
+        await google_oauth.alert_access_lost(reason)
+    return res
+
+
 def meet_enabled() -> bool:
-    """Создавать ли ссылку Meet и звать лида участником (нужно делегирование домена Workspace)."""
-    return bool(settings.google_meet_enabled)
+    """Создавать ли ссылку Meet и звать лида в гости: флаг google_meet_enabled и рабочий токен Ани (OAuth)."""
+    if not settings.google_meet_enabled or _owner_broken:
+        return False
+    import google_oauth
+    return google_oauth.has_token()
 
 
 async def create_event(summary: str, start: datetime, description: str = "",
                        color_id: str | None = None, minutes: int = DURATION_MIN) -> dict:
     """Создать событие. color_id — цвет события (см. ASSIGNEES); minutes — длительность (звонок перед ивентом —
-    15). С google_meet_enabled — со ссылкой Google Meet (conferenceData hangoutsMeet); Google отказал — событие
-    без ссылки (ссылку шлёт Аня вручную). Вернуть {event_id, html_link, meet_link}."""
-    return await asyncio.to_thread(_create_event_sync, summary, start, description, color_id, minutes)
+    15). С meet_enabled() — от имени Ани со ссылкой Google Meet (conferenceData hangoutsMeet); токен не работает
+    или Google отказал — через сервисный аккаунт без ссылки (ссылку шлёт Аня вручную). Вернуть
+    {event_id, html_link, meet_link}."""
+    return await _after(await asyncio.to_thread(_create_event_sync, summary, start, description, color_id, minutes))
 
 
 def _create_event_sync(summary: str, start: datetime, description: str,
@@ -139,32 +229,56 @@ def _create_event_sync(summary: str, start: datetime, description: str,
     }
     if color_id:
         body["colorId"] = color_id
-    events = _calendar.events()
+    failed = None
     if meet_enabled():
         import uuid
         meet_body = {**body, "conferenceData": {"createRequest": {
             "requestId": uuid.uuid4().hex, "conferenceSolutionKey": {"type": "hangoutsMeet"}}}}
+
+        def insert(owner):
+            return owner.events().insert(calendarId=settings.google_calendar_id, body=meet_body,
+                                         conferenceDataVersion=1, sendUpdates="all").execute()
         try:
-            ev = events.insert(calendarId=settings.google_calendar_id, body=meet_body,
-                               conferenceDataVersion=1).execute()
-            return {"event_id": ev["id"], "html_link": ev.get("htmlLink"), "meet_link": ev.get("hangoutLink")}
+            ev, failed = _as_owner(insert)
         except Exception:
             logger.exception("gcal: Meet не создался — событие без ссылки")
-    ev = events.insert(calendarId=settings.google_calendar_id, body=body).execute()
-    return {"event_id": ev["id"], "html_link": ev.get("htmlLink"), "meet_link": None}
+            ev = None
+        if ev is not None:
+            # событие у Ани уже есть — дальше никаких откатов на сервисный аккаунт (иначе дубль на слот)
+            meet = ev.get("hangoutLink")
+            if not meet:      # Meet ещё создаётся — перечитать один раз
+                try:
+                    again, _ = _as_owner(lambda o: o.events().get(
+                        calendarId=settings.google_calendar_id, eventId=ev["id"]).execute())
+                    meet = (again or {}).get("hangoutLink")
+                except Exception:
+                    logger.exception("gcal: не перечитала событие %s за ссылкой Meet", ev["id"])
+            return {"event_id": ev["id"], "html_link": ev.get("htmlLink"), "meet_link": meet}
+    ev = _calendar.events().insert(calendarId=settings.google_calendar_id, body=body).execute()
+    res = {"event_id": ev["id"], "html_link": ev.get("htmlLink"), "meet_link": None}
+    if failed:
+        res["_auth_failed"] = failed
+    return res
 
 
-async def add_attendee(event_id: str, email: str) -> None:
-    """Почту лида — в участники события (приглашение уходит от Google). Только с google_meet_enabled."""
-    await asyncio.to_thread(_add_attendee_sync, event_id, email)
+async def add_attendee(event_id: str, email: str) -> bool:
+    """Почту лида — в гости события от имени Ани (приглашение на почту шлёт Google, sendUpdates=all).
+    Сервисный аккаунт гостей звать не может: без рабочего токена — False. Прочий сбой — исключение."""
+    return (await _after(await asyncio.to_thread(_add_attendee_sync, event_id, email)))["ok"]
 
 
-def _add_attendee_sync(event_id: str, email: str) -> None:
-    _ensure_clients()
-    ev = _calendar.events().get(calendarId=settings.google_calendar_id, eventId=event_id).execute()
-    attendees = [a for a in ev.get("attendees") or [] if a.get("email") != email] + [{"email": email}]
-    _calendar.events().patch(calendarId=settings.google_calendar_id, eventId=event_id,
+def _add_attendee_sync(event_id: str, email: str) -> dict:
+    def add(owner):
+        ev = owner.events().get(calendarId=settings.google_calendar_id, eventId=event_id).execute()
+        attendees = [a for a in ev.get("attendees") or [] if a.get("email") != email] + [{"email": email}]
+        owner.events().patch(calendarId=settings.google_calendar_id, eventId=event_id,
                              body={"attendees": attendees}, sendUpdates="all").execute()
+        return True
+    ok, failed = _as_owner(add)
+    res = {"ok": bool(ok)}
+    if failed:
+        res["_auth_failed"] = failed
+    return res
 
 
 async def event_active(event_id: str) -> bool:
@@ -187,7 +301,7 @@ async def patch_event(event_id: str, start: datetime, summary: str | None = None
                       color_id: str | None = None, minutes: int = DURATION_MIN) -> dict:
     """Перенести существующее событие на новое время (кейс «передумал»). Опционально
     обновить title/color (реассайн ответственного при переносе на другой слот). Вернуть ссылки."""
-    return await asyncio.to_thread(_patch_event_sync, event_id, start, summary, color_id, minutes)
+    return await _after(await asyncio.to_thread(_patch_event_sync, event_id, start, summary, color_id, minutes))
 
 
 def _patch_event_sync(event_id: str, start: datetime, summary: str | None,
@@ -200,23 +314,44 @@ def _patch_event_sync(event_id: str, start: datetime, summary: str | None,
         body["summary"] = summary
     if color_id:
         body["colorId"] = color_id
+    failed = None
+    if meet_enabled():      # от имени Ани — гости получат письмо о новом времени
+        ev, failed = _as_owner(lambda o: o.events().patch(
+            calendarId=settings.google_calendar_id, eventId=event_id, body=body, sendUpdates="all").execute())
+        if ev is not None:
+            return {"event_id": ev["id"], "html_link": ev.get("htmlLink"), "meet_link": ev.get("hangoutLink")}
     ev = _calendar.events().patch(
         calendarId=settings.google_calendar_id, eventId=event_id, body=body).execute()
-    return {"event_id": ev["id"], "html_link": ev.get("htmlLink")}
+    res = {"event_id": ev["id"], "html_link": ev.get("htmlLink"), "meet_link": ev.get("hangoutLink")}
+    if failed:
+        res["_auth_failed"] = failed
+    return res
 
 
 async def cancel_event(event_id: str) -> None:
     """Удалить событие (при отмене). Тихо игнорирует, если уже нет."""
-    await asyncio.to_thread(_cancel_event_sync, event_id)
+    await _after(await asyncio.to_thread(_cancel_event_sync, event_id))
 
 
-def _cancel_event_sync(event_id: str) -> None:
+def _cancel_event_sync(event_id: str) -> dict:
     _ensure_clients()
+    res: dict = {}
+    if meet_enabled():      # от имени Ани — гости получат письмо об отмене
+        try:
+            done, failed = _as_owner(lambda o: o.events().delete(
+                calendarId=settings.google_calendar_id, eventId=event_id, sendUpdates="all").execute() or True)
+            if done:
+                return res
+            if failed:
+                res["_auth_failed"] = failed
+        except Exception:
+            logger.warning("cancel_event: от имени Ани не удалилось %s — пробую сервисным аккаунтом", event_id)
     try:
         _calendar.events().delete(
             calendarId=settings.google_calendar_id, eventId=event_id).execute()
     except Exception:
         logger.warning("cancel_event: не удалось удалить %s (возможно уже нет)", event_id)
+    return res
 
 
 # ===== Sheets (гостевой список) =====

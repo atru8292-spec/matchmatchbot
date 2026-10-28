@@ -26,6 +26,14 @@ logger = logging.getLogger("matchmatch.booking")
 
 CDMX = ZoneInfo("America/Mexico_City")
 DURATION = timedelta(minutes=gcal.DURATION_MIN)
+TEST_MARK = "ТЕСТ, не звонить"
+
+
+def _es_prueba(phone: str | None) -> bool:
+    """Тестовый номер (SILENT_BYPASS_PHONES: …8880, …8289, …1866) — событие с пометкой TEST_MARK."""
+    from config import settings
+    from phones import canonical_phone
+    return bool(phone) and canonical_phone(phone) in settings.silent_bypass_set
 
 _ES_DAYS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 _ES_MONTHS = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
@@ -318,6 +326,8 @@ async def resolve_and_book(lead: dict, proposed_iso, now: datetime, tipo: str = 
                 else:
                     summary = f"Videollamada MatchMatch — {nombre} [{assignee_name}]"
                     descripcion = "Videollamada de 30 min con MatchMatch."
+                if _es_prueba(lead.get("phone")):   # тестовые номера — чтобы никто не звонил (2026-10-28)
+                    summary = f"{TEST_MARK} — {summary}"
                 minutos = int(duration.total_seconds() // 60)
                 if existing_id:  # передумал → переносим существующее (без дубля)
                     ev = await gcal.patch_event(existing_id, dt, summary=summary, color_id=color_id,

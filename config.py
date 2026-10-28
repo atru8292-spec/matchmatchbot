@@ -91,6 +91,10 @@ class Settings(BaseSettings):
     # Ссылка Google Meet в событии звонка и почта лида в участниках (2026-10-27). Сервисный аккаунт без
     # делегирования домена Google Workspace этого не может (календарь — личный gmail), поэтому по умолчанию выкл.
     google_meet_enabled: bool = False
+    # Вход Ани через OAuth (2026-10-28): события со ссылкой Meet и гостями — от её имени. В каталоге (вне git,
+    # права 600): google-oauth-web-client.json (клиент Web application), google-oauth-token.json (её refresh
+    # token), google-oauth-state.json (ссылка для входа), google-oauth-alert.txt (когда был алерт «слетел»).
+    google_oauth_dir: str = "/etc/matchmatch-bot"
 
     @property
     def manager_admin_ids(self) -> frozenset[int]:

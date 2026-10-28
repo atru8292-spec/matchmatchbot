@@ -355,7 +355,7 @@ async def test_booking_event_15_min_rita_only(monkeypatch):
     assert res.outcome == booking.Outcome.OUT_OF_HOURS
     res = await booking.resolve_and_book(lead, when.replace(hour=10).isoformat(), st.NOW, tipo="evento")
     assert res.outcome == booking.Outcome.BOOKED and res.assignee == "Рита"
-    assert cal.created[0][0].startswith("Ивент") and "Raúl" in cal.created[0][0] and cal.minutes == [15]
+    assert cal.created[0][0].removeprefix("ТЕСТ, не звонить — ").startswith("Ивент") and "Raúl" in cal.created[0][0] and cal.minutes == [15]
 
 
 # ───────────────────────── по живому прогону 2026-10-27 (раунд 1) ─────────────────────────
@@ -439,7 +439,7 @@ async def test_event_offer_booked_as_event_even_if_route_changes(monkeypatch):
     d._add("anna", agenda.INVITA_EVENTO)
     d._add("anna", agenda.oferta_texto(datetime(2026, 10, 27, 11, 0, tzinfo=agenda.CDMX), "evento"))
     await d.say("sí")
-    assert cal.created and cal.created[0][0].startswith("Ивент") and cal.minutes == [15]
+    assert cal.created and cal.created[0][0].removeprefix("ТЕСТ, не звонить — ").startswith("Ивент") and cal.minutes == [15]
 
 
 @pytest.mark.asyncio
