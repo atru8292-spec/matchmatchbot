@@ -977,16 +977,20 @@ def _promesas(burbujas: list[str]) -> list[str]:
     return [x for b in burbujas for x in (rag._sentences(b) or [b]) if promete_llamada(x)]
 
 
-def turno_bot(mem: dict) -> str:
-    """Последний ответ бота целиком (подряд идущие сообщения бота или Ани после последнего сообщения лида)."""
-    out: list[str] = []
+def turno_bot(mem: dict, n: int = 1) -> str:
+    """Последние n ответов бота целиком (подряд идущие сообщения бота или Ани между сообщениями лида)."""
+    turnos: list[list[str]] = []
     for m in reversed(mem.get("prior") or []):
         a = memory.autor(m)
         if a in ("anna_bot", "anya_manual"):
-            out.insert(0, m.get("text") or "")
-        elif a == "lead" and out:
-            break
-    return "\n".join(out)
+            if not turnos or turnos[-1] is None:
+                turnos = [t for t in turnos if t is not None] + [[]]
+            turnos[-1].insert(0, m.get("text") or "")
+        elif a == "lead" and turnos and turnos[-1] is not None:
+            if len(turnos) >= n:
+                break
+            turnos.append(None)
+    return "\n".join(x for t in turnos if t for x in t)
 
 
 def anketa_pedida(mem: dict) -> bool:
@@ -1140,7 +1144,9 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     edad = lead_turno.get("age")
     edad = int(edad) if isinstance(edad, str) and edad.strip().isdigit() else edad
     lead_turno["_calif"] = {"tenemos": {k: bool(v) for k, v in (cal_turno.get("tenemos") or {}).items()},
-                            "pasar": bool(cal_turno.get("pasar_a_llamada")),
+                            # «две попытки анкеты — молчим» не применяем (2026-10-29): модель возвращается к недостающему
+                            # сама и не в каждом ответе; повтор — только если всё недостающее спросили в прошлом ответе
+                            "pasar": False,
                             "ultimo": mem.get("ultimo_mensaje_anna") or "",
                             # в этом сообщении он ответил на часть анкеты — спросить остальное, не молчать
                             "nuevo": any(k in (mem.get("datos_turno") or {}) for k in ("is_single", "age", "profession")),
@@ -1573,6 +1579,10 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     # данные не спрашивали) и не после записи
     sin_datos = set(faltan_datos(lead_fin))
     en_ultimo = antirepeticion.slots_preguntados(turno_bot(mem))
+    # не в каждом ответе: данные не спрашивали в двух последних ответах (живой прогон 2026-10-29: через раз — назойливо)
+    en_dos = antirepeticion.slots_preguntados(turno_bot(mem, 2))
+    propias = [x for t in rag._salientes(mem, 8) for x in (rag._sentences(t) or [t])
+               if "?" in x and not any(x in t_ for t_ in servicio.TEXTOS) and not x.startswith("Platicame de ti")]
     anketa_ahora = any(x == servicio.ANKETA or x.startswith("Platicame de ti") or x in (
         servicio.P_SOLTERO, servicio.P_EDAD, servicio.P_PROFESION, servicio.P_EDAD_PROFESION) for x in suyos + codigo)
 
@@ -1580,8 +1590,12 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         s_ = antirepeticion.slots_preguntados(x) & set(_DATOS)
         if "?" not in x or not s_:
             return False
-        return (not anketa_pedida(mem) or anketa_ahora or bool(s_ & en_ultimo) or bool(s_ - sin_datos)
-                or bool(lead.get("videocall_event_id")))
+        # сам просит звонок или только что ответил на часть анкеты — достаточно, что не спрашивали в прошлом ответе
+        # иначе — в двух последних ответах данных не спрашивали вовсе
+        cerca = bool(s_ & en_ultimo) if quiere_llamada or datos_ahora else bool(en_dos & set(_DATOS))
+        return (not anketa_pedida(mem) or anketa_ahora or cerca
+                or bool(s_ - sin_datos)
+                or bool(lead.get("videocall_event_id")) or antirepeticion.es_repeticion(x, propias))
     burbujas = [b for b in (rag._drop_sentences(b, _pide_datos) for b in burbujas)
                 if b.strip() and not re.fullmatch(r"[\W_]*", b)]
     # фото уже просили в последних ответах и фото нет — модель снова не просит

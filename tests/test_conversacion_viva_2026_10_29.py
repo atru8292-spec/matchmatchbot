@@ -61,11 +61,11 @@ async def test_live_dialog_whole(monkeypatch):
     d, g, turnos = await _vivo(monkeypatch)
     saludo, origen, donde, edades, argentina, llamada = turnos
     assert saludo[-1] == ANKETA
-    # сразу после её анкеты — только ответ, без нового вопроса о данных; дальше — через раз и только недостающее
+    # после её анкеты два ответа без нового вопроса о данных; потом — недостающее своими словами, не в каждом ответе
     assert origen == ["Son de Rusia, Ucrania y Bielorrusia 😊"]
-    assert donde[-1] == "¿Y tú a qué te dedicas?"
-    assert not _pide_datos(edades) and "6,000" in edades[0]
-    assert argentina == ["Claro, también ayudamos a hombres de otros países 😊", "Cuéntame, ¿cuántos años tienes?"]
+    assert not _pide_datos(donde) and donde[0].startswith("Muchas ya viven")
+    assert edades[-1] == "¿Y a qué te dedicas tú?" and "6,000" in edades[0]
+    assert argentina == ["Claro, también ayudamos a hombres de otros países 😊"]
     # «Si, hagamos la llamada» до анкеты: модель пообещала время — повтор с поправкой, обещание не ушло
     assert llamada == ["¡Claro! Con gusto 😊", "Antes platícame un poco, ¿eres soltero y a qué te dedicas?"]
     assert d.model_calls.count("Si, hagamos la llamada") == 2 and not _cal().created
@@ -78,7 +78,7 @@ async def test_live_dialog_whole(monkeypatch):
     # модель знала, чего не хватает и можно ли звонок
     est = g.contextos[-1]["estado_lead"]
     assert est["llamada"].startswith("todavía no") and "su edad" in est["falta"] and "sus fotos" in est["falta"]
-    assert est["preguntaste_en_tu_ultimo_mensaje"] == ["su edad"]
+    assert est["preguntaste_en_tu_ultimo_mensaje"] == []
 
 
 @pytest.mark.asyncio
@@ -246,3 +246,22 @@ def test_reader_profession_with_marca_word():
     assert memory.responde_slot("profession", "Abogado, trabajo en una marca de ropa", True)
     assert not memory.responde_slot("profession", "Si, hagamos la llamada", True)
     assert not memory.responde_slot("is_single", "Si, hagamos la llamada", True)
+
+
+@pytest.mark.asyncio
+async def test_live_run_anketa_asked_three_times_call_not_silent(monkeypatch):
+    """Живой прогон 2026-10-29: анкету спросили трижды (её текст и два раза своими словами), лид просит звонок —
+    не тишина: модель отвечает и спрашивает недостающее, без обещания времени."""
+    d, g = dialogo(monkeypatch, {"interest": "agency"},
+                   guion={"hagamos": [r(["¡Claro! 😊", "Antes cuéntame, ¿cuántos años tienes?"])]})
+    en_agencia(d)
+    for lead_t, anna_t in (("De qué países son las chicas?", "Son de Rusia, Ucrania y Bielorrusia."),
+                           ("Y dónde viven?", "Por cierto, ¿eres soltero y a qué te dedicas?"),
+                           ("Qué edades tienen?", "Buscamos según la edad que prefieres."),
+                           ("Soy de Argentina, igual se puede?", "Claro, también ayudamos a hombres de otros países 😊 "
+                                                                 "¿Y tú eres soltero y a qué te dedicas?")):
+        d._add("lead", lead_t)
+        d._add("anna", anna_t)
+    res = await d.say("Si, hagamos la llamada")
+    assert res["action"] == "respond" and all_text(res) == ["¡Claro! 😊", "Antes cuéntame, ¿cuántos años tienes?"]
+    assert not _cal().created
