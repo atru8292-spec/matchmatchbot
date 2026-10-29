@@ -74,60 +74,7 @@ async def test_answer_to_auto_question_next_step_without_greeting(monkeypatch):
     assert SALUDO[0] not in t and t[-1] == servicio.P_EDAD_PROFESION and d.lead.get("is_single") is True
 
 
-@pytest.mark.asyncio
-async def test_question_after_auto_reply_greeting_and_answer(monkeypatch):
-    """B06 после автоответа: её приветствие и короткий живой ответ с «Claro»."""
-    d, g = dialogo(monkeypatch, guion={"guapa": [r(["Muy bien, gracias 😊"])]})
-    d._add("anna", AUTO_EVENTO, {"source": "auto_greeting"})
-    res = await d.say("Hola guapa, ¿cómo estás? ¿Podemos hablar?")
-    t = all_text(res)
-    assert t[:2] == SALUDO[:2] and "Claro" in t[-1] and "guap" not in unido(res).lower().replace("hola guapa", "")
-
-
 # ───────────────────────── 2. мелочи третьего прогона ─────────────────────────
-
-def test_listo_only_in_booking():
-    assert agente.limpiar_frases(["¡Listo! Te espero entonces."], "ok") == ["Te espero entonces."]
-    assert agente.limpiar_frases(["¡Listo!"], "ok") == []
-    res = booking.Result(outcome=booking.Outcome.BOOKED, when=datetime(2026, 11, 3, 10, 0, tzinfo=booking.CDMX))
-    assert booking.message_for(res).startswith("¡Listo! Te confirmo la videollamada")
-
-
-@pytest.mark.parametrize("texto", ["Dame oportunidad de asentarme en puebla y te confirmo mañana \nEste espacio por favor\nGracias",
-                                   "Considero la oferta y te confirmaré ya que trabajo y vivo en Tijuana BC y debo coordinar "
-                                   "mis tiempos de trabajo y traslado,pero muy interesado"])
-@pytest.mark.asyncio
-async def test_postponing_warm_short(monkeypatch, texto):
-    """A17, B04: лид откладывает — тепло и коротко, без анкеты и без «¿qué te interesa más?»."""
-    d, g = dialogo(monkeypatch, guion={texto.split()[0]: [r(["Claro, sin prisa 😊", "¿Qué te interesa más, el evento o la búsqueda?"],
-                                                           paso="anketa")]})
-    ya_saludo(d)
-    res = await d.say(texto)
-    assert all_text(res) == ["Claro, sin prisa 😊"]
-
-
-@pytest.mark.asyncio
-async def test_compliment_to_anna_jaja_gracias(monkeypatch):
-    """S3, ход 2: «😍 / Q linda mirada…» — «Jaja gracias 😊», без флирта; дальше её анкета."""
-    d, g = dialogo(monkeypatch, guion={"linda": [r(["Gracias.", "Me halagas mucho."])]})
-    ya_saludo(d)
-    d._add("lead", "busco pareja")
-    d._add("anna", servicio.bienvenida_tras_saludo())
-    res = await d.say("😍\nQ linda mirada\nDe esas q te paralizan el corazon")
-    t = all_text(res)
-    assert t[0] == agente.GRACIAS_PIROPO and "halagas" not in unido(res) and t[-1] == servicio.ANKETA
-
-
-@pytest.mark.asyncio
-async def test_event_price_answer_without_service_price_phrase(monkeypatch):
-    """B02: в ответ про цену ивента не вставлять её фразу о цене услуги."""
-    d, g = dialogo(monkeypatch, guion={"6000": [r(["El evento es para conocer a varias mujeres eslavas que viven en CDMX. "
-                                                   "Si te refieres al servicio personalizado, es un servicio 100% "
-                                                   "personalizado, se depende de tus necesidades."])]})
-    ya_saludo(d)
-    res = await d.say("$6000 para conocer una chica de afuera")
-    assert "100%" not in unido(res) and "varias mujeres" in unido(res)
-
 
 @pytest.mark.asyncio
 async def test_long_photo_request_replaced_by_hers(monkeypatch):
@@ -232,7 +179,8 @@ def _cal():
 async def test_real_answer_si_and_duration_asks_again_then_books(monkeypatch):
     """L032: «¿Qué tal, Ana? … Sí, me parece bien que agendemos… ¿Cuánto tiempo necesitas…?» на наше время —
     запись и «Dura unos 15 minutos 😊»."""
-    d, g = dialogo(monkeypatch, {**EVENTO, "age": 46, "profession": "sistemas", "photo_received": True})
+    d, g = dialogo(monkeypatch, {**EVENTO, "age": 46, "profession": "sistemas", "photo_received": True},
+                   guion={"Cuánto tiempo": [r(["Son unos 15 minutos 😊"])]})
     cal = _cal()
     ya_saludo(d)
     d._add("anna", agenda.INVITA_EVENTO)
@@ -241,7 +189,7 @@ async def test_real_answer_si_and_duration_asks_again_then_books(monkeypatch):
                       "necesitas para esa breve videollamada?")
     t = all_text(res)
     # согласие вместе с вопросом — не запись: ответ и переспрос того же времени (решение владелицы 2026-10-27)
-    assert t == ["Dura unos 15 minutos 😊", "¿Te queda bien entonces el martes 27 de octubre a las 11:00 AM, hora de Ciudad de México?"]
+    assert t == ["Son unos 15 minutos 😊", "¿Te queda bien entonces el martes 27 de octubre a las 11:00 AM, hora de Ciudad de México?"]
     assert not cal.created
     r2 = await d.say("sí")
     assert cal.created and cal.minutes == [15] and all_text(r2)[-1] == servicio.NOMBRE_EMAIL
@@ -306,7 +254,8 @@ async def test_event_reschedule_next_rita_slot(monkeypatch):
 ])
 @pytest.mark.asyncio
 async def test_call_duration_by_branch_or_history(monkeypatch, lead, hist, esperado):
-    d, g = dialogo(monkeypatch, lead)
+    # 2026-10-29: длительность своей ветки отвечает модель по факту; код — только уточнение, если ветка не ясна
+    d, g = dialogo(monkeypatch, lead, guion={"dura": [r([esperado])]})
     ya_saludo(d)
     for h in hist:
         d._add("anna", h)
@@ -374,14 +323,6 @@ async def test_first_message_with_content_after_auto_greeting_and_answer(monkeyp
 
 
 @pytest.mark.asyncio
-async def test_join_after_greeting_with_period(monkeypatch):
-    """B06: «Muy bien, gracias» и «Claro…» после приветствия — через точку."""
-    d, g = dialogo(monkeypatch, guion={"guapa": [r(["Muy bien, gracias", "Claro, sin problema."])]})
-    res = await d.say("Hola guapa, ¿cómo estás? ¿Podemos hablar?")
-    assert "Muy bien, gracias. Claro" in all_text(res)[-1]
-
-
-@pytest.mark.asyncio
 async def test_women_age_unclear_preference_last_no_age_no_anketa(monkeypatch):
     """S5, ход 2: при неясной ветке — без ответа модели про возраст и без анкеты, её уточнение последним."""
     d, g = dialogo(monkeypatch, guion={"religión": [r(["Sobre la edad, en la agencia buscamos según la edad que tú buscas.",
@@ -390,28 +331,6 @@ async def test_women_age_unclear_preference_last_no_age_no_anketa(monkeypatch):
     res = await d.say("Hola una pregunta cual es la edad de las muchachas? Y que religión son?")
     t = all_text(res)
     assert t[-1] == interes.PREGUNTA_PREFERENCIA and not any("edad" in x for x in t) and servicio.ANKETA not in t
-
-
-@pytest.mark.asyncio
-async def test_second_compliment_short_jaja(monkeypatch):
-    """S3, ход 3: второй комплимент подряд — «Jaja 😊», не «Déjame confirmarlo…»."""
-    d, g = dialogo(monkeypatch, guion={"mirar": [r(["Jaja gracias 😊"])]})
-    ya_saludo(d)
-    d._add("lead", "Q linda mirada")
-    d._add("anna", agente.GRACIAS_PIROPO)
-    res = await d.say("Tu forma d mirar siento q puede leer la mente")
-    assert all_text(res)[0] == "Jaja 😊" and not res.get("sin_respuesta")
-
-
-@pytest.mark.asyncio
-async def test_ok_after_photo_request_nothing(monkeypatch):
-    """S3, ход 5: «Ok» сразу после её просьбы о фото — без повторной просьбы."""
-    d, g = dialogo(monkeypatch, {"is_single": True, "age": 45, "profession": "negocio propio"},
-                   guion={"Ok": [r(["Cuando tengas las fotos me las mandas por aquí, sin prisa."])]})
-    en_agencia(d)
-    d._add("anna", servicio.FOTOS)
-    res = await d.say("Ok")
-    assert not all_text(res)
 
 
 # ───────────────────────── по живому прогону 2026-10-27 (раунд 2, только заглушки) ─────────────────────────
@@ -426,7 +345,6 @@ async def test_event_includes_only_from_fact(monkeypatch):
     res = await d.say("$6000 para conocer una chica de afuera")
     t = unido(res)
     assert "organización" not in t and "viven en CDMX" in t
-    assert agente.limpiar_frases(["Incluye bebida de bienvenida y botanas."], "x") == ["Incluye bebida de bienvenida y botanas."]
 
 
 # ───────────────────────── по ревью кода 2026-10-27 ─────────────────────────

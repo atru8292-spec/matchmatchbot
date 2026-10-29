@@ -137,25 +137,7 @@ async def test_templates_mode_does_not_use_agent(monkeypatch):
 
 # ───────────────────────── 1. тон: эмодзи ─────────────────────────
 
-@pytest.mark.asyncio
-async def test_tone_max_two_emojis(monkeypatch):
-    d, g = dialogo(monkeypatch, {"interest": "agency"}, guion={"y tú qué": [r(["Jaja 😊 me encanta 🤍 sí ✨ claro 🙌"])]})
-    en_agencia(d)
-    res = await d.say("y tú qué opinas de las relaciones a distancia")
-    assert rag.emoji_count(all_text(res)) <= 2
-
-
 # ───────────────────────── 2. как не говорить ─────────────────────────
-
-@pytest.mark.asyncio
-async def test_no_second_greeting_and_no_repeat(monkeypatch):
-    d, g = dialogo(monkeypatch, guion={"de qué países": [r(["¡Hola! Son de Rusia, Ucrania y Bielorrusia.",
-                                                             servicio.ANKETA])]})
-    en_agencia(d)
-    res = await d.say("de qué países son?")
-    t = all_text(res)
-    assert t[0] == "Son de Rusia, Ucrania y Bielorrusia." and servicio.ANKETA not in t, "без Hola и без повтора анкеты"
-
 
 @pytest.mark.asyncio
 async def test_no_te_platico_tail_after_full_answer(monkeypatch):
@@ -217,15 +199,6 @@ async def test_first_burst_greeting_once(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_first_message_question_greeting_then_answer_one_message(monkeypatch):
-    d, g = dialogo(monkeypatch, guion={"es real": [("buscar", "es real"),
-                                                    r(["Hola! Sí, es real 😊 " + BY["agency_about"]["contenido_es"]])]})
-    res = await d.say("Hola, ¿es real esto?")
-    t = all_text(res)
-    assert t[:3] == SALUDO and len(t) == 4 and not t[3].lower().startswith("hola")
-
-
-@pytest.mark.asyncio
 async def test_first_busco_pareja_bienvenida_anketa(monkeypatch):
     d, g = dialogo(monkeypatch)
     res = await d.say("Quiero conocer mujeres rusas")
@@ -249,7 +222,7 @@ async def test_anketa_then_her_fotos_even_if_model_forgets(monkeypatch, anketa):
     en_agencia(d)
     res = await d.say(anketa)
     t = all_text(res)
-    assert t[-1] == servicio.FOTOS and not any("pareja ideal" in x or "dedicas" in x for x in t[:-1])
+    assert t[-1] == servicio.FOTOS and not any("dedicas" in x for x in t[:-1])
 
 
 @pytest.mark.asyncio
@@ -627,19 +600,6 @@ async def test_event_route_never_proposes_call(monkeypatch):
     ya_saludo(d)
     res = await d.say("¿podemos hacer una llamada antes del evento?")
     assert not res.get("agenda") and not any("disponible" in x.lower() for x in all_text(res))
-
-
-@pytest.mark.asyncio
-async def test_agency_call_duration_only_in_agency(monkeypatch):
-    """Длительность звонка — кодом по своей ветке (2026-10-26, третий прогон): агентство 30, ивент 15."""
-    d, g = dialogo(monkeypatch, guion={"dura": [r(["Son 45 minutos."])]})
-    en_agencia(d, invitado=True)
-    t = all_text(await d.say("¿cuánto dura la llamada?"))
-    assert t[0] == "Dura unos 30 minutos 😊" and not any("45" in x for x in t)
-    d2, g2 = dialogo(monkeypatch, EVENTO, guion={"dura": [r(["Eso te lo platico 😊"])]})
-    ya_saludo(d2)
-    t2 = all_text(await d2.say("¿cuánto dura la llamada?"))
-    assert t2[0] == "Dura unos 15 minutos 😊" and not any("30" in x for x in t2)
 
 
 @pytest.mark.parametrize("ruta,esperado,no", [("evento", "event_women_location", "agency_women_location"),

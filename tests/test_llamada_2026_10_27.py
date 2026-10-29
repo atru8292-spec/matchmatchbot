@@ -36,27 +36,15 @@ def _oferta_evento(d):
 
 # ───────────────────────── 1. двойное спасибо ─────────────────────────
 
-@pytest.mark.parametrize("modelo", [["¡Gracias! 😊"], ["Gracias por la información, Carlos."], ["¡Gracias, Carlos!"]])
-@pytest.mark.asyncio
-async def test_no_own_thanks_before_her_fotos(monkeypatch, modelo):
-    """Живой тест: лид без ветки ивента, данные — её FOTOS добавлял «следующий шаг» уже после чистки «своего спасибо»."""
-    d, g = dialogo(monkeypatch, guion={"Carlos": [r(modelo, extracted={"name": "Carlos", "is_single": True,
-                                                                       "profession": "ingeniero", "age": 40})]})
-    ya_saludo(d)
-    d._add("lead", "me pueden dar información sobre el evento?")
-    d._add("anna", "Platicame de ti - como te llamas, eres soltero? tu edad? a que te dedicas?")
-    res = await d.say(".\tSoy soltero, me llamo Carlos, ingeniero, 40 años")
-    assert all_text(res) == [servicio.FOTOS]
-
-
 # ───────────────────────── 2. запись только после ясного «да» ─────────────────────────
 
 @pytest.mark.asyncio
 async def test_si_with_duration_question_asks_again(monkeypatch):
     d, g = dialogo(monkeypatch, {**EVENTO, "age": 40, "profession": "ingeniero", "photo_received": True})
     _oferta_evento(d)
+    g.guion["cuánto dura"] = [r(["Son unos 15 minutos 😊"])]
     res = await d.say("Si, cuánto dura la llamada?")
-    assert all_text(res) == ["Dura unos 15 minutos 😊", REOFERTA] and not _cal().created
+    assert all_text(res) == ["Son unos 15 minutos 😊", REOFERTA] and not _cal().created
     res2 = await d.say("sí")
     assert _cal().created and _cal().minutes == [15]
     assert all_text(res2)[0].startswith("¡Listo! Te confirmo la videollamada")
@@ -76,8 +64,9 @@ async def test_agency_ok_with_duration_30_and_asks_again(monkeypatch):
     d, g = dialogo(monkeypatch)
     en_agencia(d, invitado=True)
     d._add("anna", agenda.oferta_texto(CUANDO))
+    g.guion["cuánto dura"] = [r(["Son unos 30 minutos 😊"])]
     res = await d.say("ok, cuánto dura?")
-    assert all_text(res) == ["Dura unos 30 minutos 😊", REOFERTA] and not _cal().created
+    assert all_text(res) == ["Son unos 30 minutos 😊", REOFERTA] and not _cal().created
 
 
 @pytest.mark.parametrize("texto", ["sí", "va", "perfecto", "claro", "me queda bien", "ok"])

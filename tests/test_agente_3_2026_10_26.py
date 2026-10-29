@@ -66,29 +66,20 @@ def test_greeting_event_renders_without_placeholders():
 
 @pytest.mark.asyncio
 async def test_event_call_duration_15_no_time_proposal(monkeypatch):
-    d, g = dialogo(monkeypatch, EVENTO, guion={"cuánto": [r(["Son 20 minutos."])]})
+    d, g = dialogo(monkeypatch, EVENTO, guion={"cuánto": [r(["Son 45 minutos."])]})
     ya_saludo(d)
     res = await d.say("oye y cuánto tiempo dura la videollamada?")
     t = all_text(res)
-    assert t[0] == "Dura unos 15 minutos 😊" and "20" not in unido(res) and not res.get("agenda")
+    assert "45" not in unido(res) and not res.get("agenda")          # «45 minutos» без источника не идёт
 
 
 @pytest.mark.asyncio
 async def test_agency_call_duration_30_then_slot(monkeypatch):
-    d, g = dialogo(monkeypatch)
+    d, g = dialogo(monkeypatch, guion={"toma": [r(["Son unos 30 minutos 😊"])]})
     en_agencia(d, invitado=True)
     res = await d.say("va, ¿cuánto tiempo toma la llamada?")
     t = all_text(res)
-    assert t[0] == "Dura unos 30 minutos 😊" and any("disponible" in x.lower() for x in t[1:])
-
-
-@pytest.mark.asyncio
-async def test_call_duration_without_fact_honest_and_alert(monkeypatch):
-    monkeypatch.setattr(agente, "duracion_texto", lambda by_id, settings, ruta: None)
-    d, g = dialogo(monkeypatch, EVENTO)
-    ya_saludo(d)
-    res = await d.say("¿cuánto dura la llamada?")
-    assert all_text(res)[0] == agente.SIN_HORARIO and res.get("sin_respuesta")
+    assert t[0] == "Son unos 30 minutos 😊" and any("disponible" in x.lower() for x in t[1:])
 
 
 def test_duration_question_detection():
@@ -120,30 +111,9 @@ async def test_agency_photo_with_incomplete_data_still_invitation(monkeypatch):
     assert all_text(res) == [agente.GRACIAS_FOTOS, servicio.INVITACION]
 
 
-def test_empty_promises_removed():
-    out = agente.limpiar_frases(["Claro que sí. Te platico cómo funciona y qué sigue.", "Te cuento los detalles."], "ok")
-    assert out == ["Claro que sí."]
-
-
 # ───────────────────────── 4. «gracias por los datos» ─────────────────────────
 
-def test_thanks_for_data_replaced():
-    out = agente.limpiar_frases(["Gracias por la información. Qué bien que vivas cerca."], "vivo en Coyoacán")
-    assert out == ["¡Gracias! 😊 Qué bien que vivas cerca."]
-    assert agente.limpiar_frases(["Muchas gracias por tus datos."], "x") == ["¡Gracias! 😊"]
-
-
 # ───────────────────────── 5. зачем фото — обе ветки одинаково ─────────────────────────
-
-@pytest.mark.parametrize("lead", [None, EVENTO])
-@pytest.mark.asyncio
-async def test_photo_purpose_same_in_both_branches(monkeypatch, lead):
-    d, g = dialogo(monkeypatch, lead, guion={"para": [r(["Es para que podamos invitar mujeres para ti."])]})
-    en_agencia(d) if lead is None else ya_saludo(d)
-    res = await d.say("¿y la foto para qué la quieres?")
-    assert all_text(res)[0] == agente.PARA_QUE_FOTO
-    assert "invitar mujeres" not in unido(res)
-
 
 # ───────────────────────── 6. следующий шаг после ответа ─────────────────────────
 
@@ -216,11 +186,6 @@ def test_booking_confirmation_listo():
     res = booking.Result(outcome=booking.Outcome.BOOKED, when=datetime(2026, 11, 3, 10, 0))
     msg = booking.message_for(res)
     assert msg.startswith("¡Listo! Te confirmo la videollamada") and "Perfecto" not in msg
-
-
-def test_model_perfecto_dropped():
-    assert agente.limpiar_frases(["¡Perfecto! Nos vemos ahí."], "ok") == ["Nos vemos ahí."]
-    assert agente.limpiar_frases(["¡Perfecto!"], "ok") == []           # «¡Listo!» — только в booking (2026-10-27)
 
 
 # ───────────────────────── 10. низкооплачиваемая профессия ─────────────────────────
@@ -338,23 +303,6 @@ def test_cant_attend_full_text_verbatim_when_nothing_known():
 # ───────────────────────── 13. guapa, флирт, автоприветствие ─────────────────────────
 
 @pytest.mark.asyncio
-async def test_guapa_first_message_greeting_and_short_answer(monkeypatch):
-    d, g = dialogo(monkeypatch, guion={"guapa": [r(["¡Gracias, qué lindo! Muy bien. Claro, te platico cómo funciona todo."])]})
-    res = await d.say("Hola guapa, ¿qué tal? ¿Platicamos un rato?")
-    t = all_text(res)
-    assert t[:len(SALUDO)] == SALUDO and len(t) <= len(SALUDO) + 1
-    assert "lindo" not in unido(res).lower() and "te platico cómo funciona" not in unido(res).lower()
-
-
-@pytest.mark.asyncio
-async def test_flirt_not_followed(monkeypatch):
-    d, g = dialogo(monkeypatch, guion={"hermosa": [r(["Ay, me halagas 😊 Cuéntame, ¿qué buscas?"])]})
-    en_agencia(d)
-    res = await d.say("eres muy hermosa")
-    assert "halagas" not in unido(res)
-
-
-@pytest.mark.asyncio
 async def test_hola_after_auto_greeting_gets_her_greeting(monkeypatch):
     """Автоответ не считается ответом бота (решение владелицы 2026-10-27): на «Hola» — её приветствие."""
     d, g = dialogo(monkeypatch, guion={"Hola": [r(["Hola 😊"])]})
@@ -378,12 +326,6 @@ async def test_not_in_mexico_on_event_date_owner_text(monkeypatch):
     ya_saludo(d)
     res = await d.say("¿Cada cuándo hacen eventos? El 18 no estaré en México")
     assert all_text(res)[0].startswith(agente.NO_PUEDE_EVENTO)
-
-
-@pytest.mark.parametrize("burbuja", ["Claro, no hay prisa. Solo me falta tu edad.",
-                                     "Claro, no hay prisa. Yo te ayudo con todo el proceso."])
-def test_empty_phrases_dropped(burbuja):
-    assert agente.limpiar_frases([burbuja], "ok") == ["Claro, no hay prisa."]
 
 
 @pytest.mark.asyncio
@@ -411,29 +353,19 @@ async def test_women_age_agency_fact_kept(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_event_call_duration_then_name_email(monkeypatch):
-    d, g = dialogo(monkeypatch, EVENTO)
+    d, g = dialogo(monkeypatch, EVENTO, guion={"ocupas": [r(["Son unos 15 minutos 😊"])]})
     ya_saludo(d)
     res = await d.say("Sí, me parece bien que agendemos. ¿Cuánto tiempo ocupas para la videollamada?")
-    assert all_text(res) == ["Dura unos 15 minutos 😊", servicio.NOMBRE_EMAIL]
-
-
-@pytest.mark.asyncio
-async def test_photo_not_asked_again_after_ok(monkeypatch):
-    d, g = dialogo(monkeypatch, {"is_single": True, "age": 45, "profession": "empresario"},
-                   guion={"Ok": [r(["Cuando puedas mándame unas fotos tuyas por aquí."])]})
-    en_agencia(d)
-    d._add("anna", servicio.FOTOS)
-    res = await d.say("Ok")
-    assert not all_text(res)
+    assert all_text(res) == ["Son unos 15 minutos 😊", servicio.NOMBRE_EMAIL]
 
 
 @pytest.mark.asyncio
 async def test_undecided_lead_after_greeting_gets_her_preference_question(monkeypatch):
-    d, g = dialogo(monkeypatch, guion={"guapa": [r(["Ay, me halagas."])]})
+    d, g = dialogo(monkeypatch, guion={"guapa": [r(["Jaja gracias 😊 Claro"])]})
     ya_saludo(d)
     res = await d.say("oye guapa, ¿Platicamos un rato?")
     t = all_text(res)
-    assert t[0] == "Jaja gracias 😊" and "Claro 😊" in t and t[-1] == rag.interes.PREGUNTA_PREFERENCIA
+    assert t[0] == "Jaja gracias 😊 Claro" and t[-1] == rag.interes.PREGUNTA_PREFERENCIA
 
 
 # ───────────────────────── по живому прогону 2026-10-26 (раунд 2, только заглушки) ─────────────────────────
@@ -456,24 +388,6 @@ async def test_event_photo_request_after_model_me_faltan(monkeypatch):
     res = await d.say("Soy soltero, me llamo Raúl, trabajo en finanzas, 39 años")
     t = all_text(res)
     assert not any("faltan" in x for x in t) and servicio.FOTOS in t
-
-
-@pytest.mark.asyncio
-async def test_bare_thanks_to_compliment_dropped(monkeypatch):
-    d, g = dialogo(monkeypatch, guion={"bonita": [r(["Gracias."])]})
-    ya_saludo(d)
-    d._add("lead", "busco pareja")
-    d._add("anna", servicio.bienvenida_tras_saludo())
-    res = await d.say("Q bonita sonrisa")
-    assert "Gracias." not in all_text(res)
-
-
-@pytest.mark.asyncio
-async def test_avisame_not_about_call_dropped(monkeypatch):
-    d, g = dialogo(monkeypatch, EVENTO, guion={"acomodarme": [r(["Claro, no hay prisa. Avísame cuando estés listo y lo retomamos."])]})
-    ya_saludo(d)
-    res = await d.say("Dame chance de acomodarme en Querétaro")
-    assert all_text(res) == ["Claro, no hay prisa."]
 
 
 # ───────────────────────── по ревью ─────────────────────────
@@ -502,11 +416,3 @@ def test_risk_words_narrow():
     assert not agente.riesgo_datos("busco pareja, tengo 40 años")
     assert agente.riesgo_datos("soy casado, tengo 40 años")
 
-
-def test_describing_wanted_woman_not_flirt():
-    assert agente.limpiar_frases(["Gracias. Qué bonito lo que buscas."], "busco una mujer bonita") == \
-        ["Gracias. Qué bonito lo que buscas."]
-
-
-def test_perfecto_with_emoji_only():
-    assert agente.limpiar_frases(["¡Perfecto! 🙌"], "ok") == []

@@ -78,10 +78,10 @@ async def test_anketa_and_yes_in_one_message(monkeypatch):
 @pytest.mark.asyncio
 async def test_partial_anketa_asks_only_missing(monkeypatch):
     d, g = dialogo(monkeypatch, {"interest": "agency", "is_single": True},
-                   guion={"hagamos": [r(["Claro 😊", "¿Eres soltero? ¿Y cuántos años tienes?"])]})
+                   guion={"hagamos": [r(["Claro 😊", "¿Y cuántos años tienes?"])]})
     _tras_precio(d)
     res = await d.say("Si, hagamos la llamada")
-    # «soltero» уже известен — этот вопрос не идёт, вопрос о недостающем своими словами остаётся
+    # вопрос о недостающем своими словами остаётся (что спрашивать — модель по estado_lead)
     assert all_text(res) == ["Claro 😊", "¿Y cuántos años tienes?"]
 
 

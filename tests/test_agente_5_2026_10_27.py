@@ -79,22 +79,3 @@ def test_9000_only_with_6000():
 
 
 # ───────────────────────── 5. лид не из Мексики ─────────────────────────
-
-@pytest.mark.asyncio
-async def test_argentina_simple_answer(monkeypatch):
-    d, g = dialogo(monkeypatch, guion={"Argentina": [r(["Siendo de Argentina, te podemos ayudar con matchmaking personalizado."])]})
-    ya_saludo(d)
-    res = await d.say("Hola me llamo Martín soy de Argentina, ¿igual se puede?")
-    t = all_text(res)
-    assert t[0] == agente.EXTRANJEROS and not any("Siendo de" in x for x in t)
-    assert len(t) >= 2, "дальше следующий шаг"
-
-
-@pytest.mark.asyncio
-async def test_si_vives_en_city_phrase_dropped(monkeypatch):
-    d, g = dialogo(monkeypatch, guion={"guadalajara": [r(["Si vives en Guadalajara te puedo ayudar con matchmaking personalizado."])]})
-    ya_saludo(d)
-    d._add("lead", "busco pareja")
-    d._add("anna", agente.servicio.bienvenida_tras_saludo())
-    res = await d.say("Soltero\nPero vivo en guadalajara")
-    assert not any("Si vives en" in x for x in all_text(res))

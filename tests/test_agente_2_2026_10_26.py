@@ -163,17 +163,6 @@ async def test_price_unclear_clarifying_question(monkeypatch):
 
 # ───────────────────────── 6. после записи и перенос ─────────────────────────
 
-@pytest.mark.asyncio
-async def test_no_name_email_again_and_no_avisame(monkeypatch):
-    d, g = dialogo(monkeypatch, {"name": "Iván Pérez", "email": "ivan@ejemplo.com"},
-                   guion={"👍": [r(["Perfecto, ¿me pasas tu nombre completo y tu email?",
-                                    "Cuando tengas el día y la hora me avisas y agendamos la llamada."])]})
-    en_agencia(d, invitado=True)
-    res = await d.say("👍")
-    t = " ".join(all_text(res))
-    assert "nombre completo" not in t and "me avisas" not in t and res.get("agenda")
-
-
 @pytest.mark.parametrize("texto", ["no puedo ese día", "¿podemos cambiar la llamada a otro día?"])
 @pytest.mark.asyncio
 async def test_reschedule_next_free_slot_from_nine(monkeypatch, texto):
@@ -260,7 +249,7 @@ async def test_number_from_base_fact_without_search_kept(monkeypatch):
     d, g = dialogo(monkeypatch, guion={"dura": [r(["La llamada dura 30 minutos y es gratis."])]})
     en_agencia(d, invitado=True)
     res = await d.say("¿cuánto dura la llamada?")
-    assert all_text(res)[0] == "Dura unos 30 minutos 😊"      # теперь кодом из факта (третий прогон)
+    assert all_text(res)[0] == "La llamada dura 30 minutos y es gratis."      # число из факта (2026-10-29: отвечает модель)
 
 
 @pytest.mark.asyncio

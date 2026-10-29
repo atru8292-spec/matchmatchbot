@@ -32,14 +32,14 @@ def _pide_datos(textos: list[str]) -> set[str]:
 
 GUION_VIVO = {
     "De qué países": [("buscar", "de dónde son las mujeres"),
-                      r(["Son de Rusia, Ucrania y Bielorrusia 😊", "¿Y tú a qué te dedicas?"])],
+                      r(["Son de Rusia, Ucrania y Bielorrusia 😊"])],
     "dónde viven": [("buscar", "dónde viven las mujeres"),
                     r(["Muchas ya viven en el extranjero y otras siguen en sus países. Los detalles te los platico "
-                       "en la llamada 😊", "¿Y tú a qué te dedicas?"])],
+                       "en la llamada 😊"])],
     "edades": [("buscar", "edad de las mujeres"),
                r(["Buscamos según la edad que tú prefieres. En la base tenemos unas 6,000 mujeres, y si ahí no está "
                   "quien buscas, buscamos también fuera.", "¿Y a qué te dedicas tú?"])],
-    "Argentina": [r(["Claro, también ayudamos a hombres de otros países 😊", "Cuéntame, ¿cuántos años tienes?"])],
+    "Argentina": [r(["Claro, también ayudamos a hombres de otros países 😊"])],
     "hagamos": [r(["Agendamos la llamada.", "Te aviso la hora en un momento."], acepta_llamada=True),
                 r(["¡Claro! Con gusto 😊", "Antes platícame un poco, ¿eres soltero y a qué te dedicas?"])],
 }

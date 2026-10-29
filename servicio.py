@@ -353,7 +353,8 @@ CODIGO_RE = re.compile(r"#?\bn[o0][vb]i[ae]?a?[\s\-_.]*r[uúo][sz]+i?a\b", re.IG
 # Ивент — только слова про событие (не «eslava/Slavic» сами по себе).
 EVENTO_RE = re.compile(
     r"\bevento|\bevent\b|\bevents\b|\bparty\b|\bfiesta|\btickets?\b|\bboletos?\b|halloween|mascarada|"
-    r"18\s+de\s+noviembre|november\s+18|slavic[\s\-]*latino|connect\s+night", re.IGNORECASE)
+    r"18\s+de\s+noviembre|november\s+18|slavic[\s\-]*latino|connect\s+night|"
+    r"noche\s+de\s+(?:conexi[oó]n|solteros|m[aá]scaras)", re.IGNORECASE)
 # Услуга: серьёзные отношения, жена, девушка, агентство (по-испански и по-английски).
 SERVICIO_RE = re.compile(
     r"looking\s+for\s+(?:a\s+)?(?:serious\s+relationship|wife|girlfriend|partner|a\s+woman)|"
