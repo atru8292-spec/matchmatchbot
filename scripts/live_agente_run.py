@@ -2,8 +2,9 @@
 Только по разрешению владелицы и в ее лимите. Всё, кроме модели и эмбеддингов, — в памяти (харнесс тестов):
 БД не открывается, WhatsApp и Telegram не трогаются, календарь — заглушка.
 
-Лимиты: LIVE_MAX_CALLS, LIVE_MAX_USD (проверка до каждого вызова с запасом LIVE_MARGIN_USD), модели — LIVE_MODELS
-через запятую (по умолчанию gpt-4.1). На первой ошибке API (429 и любая другая) — стоп без повторов.
+Лимиты: LIVE_MAX_CALLS (генерации), LIVE_MAX_EMBED (вызовы эмбеддингов), LIVE_MAX_USD (проверка до каждого вызова
+с запасом LIVE_MARGIN_USD), модели — LIVE_MODELS через запятую (по умолчанию gpt-4.1), отдельные диалоги — LIVE_ONLY
+через запятую. На первой ошибке API (429 и любая другая) — стоп без повторов.
 
 Ключ OpenAI — только из окружения процесса:
     OPENAI_API_KEY="$(ssh root@SERVER 'grep -E "^OPENAI_API_KEY=" /opt/matchmatch-bot/.env | cut -d= -f2-')" \\
@@ -31,11 +32,13 @@ from tests.test_rag_e2e import SETTINGS, Dialog, all_text  # noqa: E402
 
 MAX_CALLS, MAX_USD = int(os.environ.get("LIVE_MAX_CALLS", 20)), float(os.environ.get("LIVE_MAX_USD", 0.2))
 MARGIN_USD = float(os.environ.get("LIVE_MARGIN_USD", 0.03))
+MAX_EMBED = int(os.environ.get("LIVE_MAX_EMBED", 20))
+ONLY = {x.strip() for x in os.environ.get("LIVE_ONLY", "").split(",") if x.strip()}
 MODELS = [m.strip() for m in os.environ.get("LIVE_MODELS", "gpt-4.1").split(",") if m.strip()]
 # $ за 1M токенов (вход, выход); для неизвестной модели — как gpt-4.1
 PRICE = {"gpt-4.1": (2.0, 8.0), "gpt-4.1-mini": (0.4, 1.6), "gpt-4o": (2.5, 10.0), "gpt-4o-mini": (0.15, 0.6),
          "gpt-5": (1.25, 10.0), "gpt-5-mini": (0.25, 2.0)}
-STATE = {"calls": 0, "usd": 0.0, "stopped": None, "embed_usd": 0.0}
+STATE = {"calls": 0, "usd": 0.0, "stopped": None, "embed_usd": 0.0, "embed_calls": 0}
 AJUSTES = {**SETTINGS, **VENTANAS, "agency_mode": "model", "event_theme_phrase": "Esta vez es una noche de máscaras 🎭"}
 REAL_LLAMAR = agente._llamar
 REAL_EMBED = rag._embed_batch
@@ -51,6 +54,10 @@ DIALOGOS = [
     ("sin_dato", None, ["Hola", "busco pareja", "¿tienen oficina en Monterrey?"]),
     ("foto_primero", None, [FOTO, "hola", "busco una pareja seria"]),
     ("frecuencia", {"interest": "event"}, ["novia rusa", "¿cada cuánto hacen eventos? esa fecha no puedo"]),
+    # живой тест …8880 2026-10-28 (ветка агентства): вопросы до анкеты, потом согласие на звонок
+    ("vivo_8880", None, ["Hola, quiero conocer mujeres rusas, busco pareja", "De qué países son las chicas?",
+                         "Y dónde viven, aquí en México?", "Qué edades tienen?", "Soy de Argentina, igual se puede?",
+                         "Si, hagamos la llamada"]),
 ]
 
 
@@ -81,6 +88,10 @@ async def contado(model, messages, tools, cost):
 async def embed(texts, cost=None):
     if STATE["stopped"]:
         raise Stop(STATE["stopped"])
+    if STATE["embed_calls"] + 1 > MAX_EMBED:
+        STATE["stopped"] = "лимит эмбеддингов"
+        raise Stop(STATE["stopped"])
+    STATE["embed_calls"] += 1
     c = rag.Cost()
     try:
         out = await REAL_EMBED(texts, c)
@@ -100,6 +111,8 @@ async def main() -> int:
     for modelo in MODELS:
         agente.MODELO = modelo
         for nombre, lead, turnos in DIALOGOS:
+            if ONLY and nombre not in ONLY:
+                continue
             mp = MonkeyPatch()
             d = Dialog(mp, lead={"whatsapp_name": "", **(lead or {})}, settings=AJUSTES)
             agenda_stub.Calendario(mp, d.lead, now=agenda_stub.NOW)

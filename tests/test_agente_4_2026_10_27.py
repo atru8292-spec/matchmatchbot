@@ -186,7 +186,7 @@ async def test_women_age_unclear_branch_asks_preference(monkeypatch):
 def test_new_age_facts_in_seed_and_script():
     from scripts import add_facts_2026_10_26 as sc
     assert BY["event_women_ages"]["confirmado"] and "29 y 50" in BY["event_women_ages"]["contenido_es"]
-    assert "6,000" in BY["agency_women_ages"]["contenido_es"] and "fuera de la base" in BY["agency_women_ages"]["contenido_es"]
+    assert "6,000" in BY["agency_women_ages"]["contenido_es"] and "fuera de ella" in BY["agency_women_ages"]["contenido_es"]
     assert {"event_women_ages", "agency_women_ages"} <= set(sc.NUEVOS)
     assert "service_women_ages" in agente.EXCLUIDOS
     assert "event_women_ages" in agente.SOLO_EVENTO and "agency_women_ages" in agente.SOLO_AGENCIA

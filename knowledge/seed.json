@@ -382,9 +382,9 @@
       "id": "agency_women_ages",
       "tipo": "service",
       "titulo": "Edad de las mujeres en la búsqueda personalizada",
-      "contenido_es": "La búsqueda es individual: buscamos mujeres de la edad que tú buscas. En la base hay alrededor de 6,000 mujeres y, si hace falta, buscamos también fuera de la base.",
+      "contenido_es": "Buscamos según la edad que tú prefieres: la búsqueda es solo para ti. En la base tenemos alrededor de 6,000 mujeres, y si ahí no está quien buscas, buscamos también fuera de ella.",
       "cuando_usar": "¿qué edad tienen las mujeres?, ¿de qué edades son?, ¿tienen mujeres de mi edad?, busco una mujer de 30 a 40, ¿son jóvenes las chicas?, ¿cuántos años tienen?",
-      "como_responder": "Solo si pregunta por la edad de las mujeres en la agencia. Con tus palabras, corto: la selección es a su medida, según la edad que busca; en la base hay unas 6,000 y, si hace falta, se busca fuera. Sin prometer resultado.",
+      "como_responder": "Solo si pregunta por la edad de las mujeres en la agencia. Con tus palabras, corto, sin empezar con «La búsqueda es…»: buscamos según la edad que él prefiere; en la base hay unas 6,000 y, si ahí no está quien busca, buscamos también fuera. Sin prometer resultado.",
       "notas_tono": null,
       "frases_ejemplo": [],
       "malo": null,
@@ -400,8 +400,8 @@
       "valid_from": "2026-10-26",
       "valid_to": null,
       "activo": true,
-      "fuente": "подтверждено владелицей 2026-10-27 (около 6000 — как в agency_about)",
-      "ru": "Подбор индивидуальный, под возраст, который ищет мужчина; в базе около 6000 девушек; при необходимости ищем и за пределами базы."
+      "fuente": "подтверждено владелицей 2026-10-27 (около 6000 — как в agency_about); текст переписан без канцелярита 2026-10-29 (смысл тот же)",
+      "ru": "Ищем под возраст, который ему нравится: подбор только для него. В базе около 6000 девушек, а если там нет подходящей, ищем и за её пределами."
     },
     {
       "id": "event_location",
@@ -932,9 +932,9 @@
       "id": "agency_women_origin",
       "tipo": "service",
       "titulo": "De dónde son las mujeres de la agencia",
-      "contenido_es": "Las mujeres de la agencia son rusas, bielorrusas y ucranianas.",
+      "contenido_es": "Son de Rusia, Ucrania y Bielorrusia.",
       "cuando_usar": "¿de dónde son las mujeres?, ¿de qué países son?, ¿son rusas?, ¿qué nacionalidad tienen?",
-      "como_responder": "Directo, en una frase. Solo sobre la búsqueda personalizada.",
+      "como_responder": "Directo, en una frase, con tus palabras; sin empezar con «Las mujeres de la agencia son…». Solo sobre la búsqueda personalizada.",
       "notas_tono": null,
       "frases_ejemplo": [],
       "malo": null,
@@ -950,8 +950,8 @@
       "valid_from": "2026-10-26",
       "valid_to": null,
       "activo": true,
-      "fuente": "подтверждено владелицей 2026-10-26",
-      "ru": "Женщины агентства: русские, белоруски и украинки."
+      "fuente": "подтверждено владелицей 2026-10-26; текст переписан без канцелярита 2026-10-29 (смысл тот же)",
+      "ru": "Из России, Украины и Беларуси."
     },
     {
       "id": "tariff_service",
@@ -1207,7 +1207,7 @@
       "id": "agency_about",
       "tipo": "service",
       "titulo": "Sobre la agencia",
-      "contenido_es": "Somos una agencia boutique de matchmaking. Con nuestra ayuda ya se han formado alrededor de 180 parejas, y en nuestra base hay alrededor de 6,000 mujeres eslavas. Con gusto te ayudamos a buscar una relación seria con una mujer eslava.",
+      "contenido_es": "Somos una agencia boutique de matchmaking. Con nuestra ayuda ya se han formado alrededor de 180 parejas, y en la base tenemos alrededor de 6,000 mujeres eslavas.",
       "cuando_usar": "¿qué es una agencia boutique?, ¿cuántas parejas han formado?, ¿tienen casos de éxito?, ¿cuántas mujeres tienen?, ¿es real?, resultados",
       "como_responder": "Para preguntas sobre la agencia, confianza, resultados y tamaño de la base. Casos de éxito: responde con las 180 parejas; no prometas ejemplos, perfiles ni testimonios.",
       "notas_tono": null,
@@ -1225,8 +1225,8 @@
       "valid_from": "2026-10-21",
       "valid_to": null,
       "activo": true,
-      "fuente": "Аня, 23 октября: в базе около 6000 славянок. Около 180 пар: со слов Арины, 24 октября, цифру уточнить у Ани",
-      "ru": "Бутик-агентство; около 180 пар; в базе около 6000 славянок."
+      "fuente": "Аня, 23 октября: в базе около 6000 славянок. Около 180 пар: со слов Арины, 24 октября, цифру уточнить у Ани; текст переписан без канцелярита 2026-10-29 (смысл тот же)",
+      "ru": "Мы бутик-агентство знакомств. С нашей помощью сложилось около 180 пар, в базе около 6000 славянок."
     },
     {
       "id": "agency_years",
@@ -1257,9 +1257,9 @@
       "id": "agency_call_duration",
       "tipo": "service",
       "titulo": "Duración de la llamada",
-      "contenido_es": "Participa en una llamada gratuita de 30 minutos para compartir tus objetivos y preferencias en una relación.",
+      "contenido_es": "La llamada es gratis y dura 30 minutos: platicamos de lo que buscas en una relación.",
       "cuando_usar": "¿cuánto dura la llamada?, ¿la llamada cuesta?, ¿de qué es la llamada?",
-      "como_responder": "Tal cual. En inglés (sitio): «Join a free 30-minute call to discuss your relationship goals and preferences.» No agregues otros detalles de la llamada.",
+      "como_responder": "Con tus palabras, corto. No agregues otros detalles de la llamada.",
       "notas_tono": null,
       "frases_ejemplo": [],
       "malo": null,
@@ -1275,8 +1275,8 @@
       "valid_from": "2026-10-21",
       "valid_to": null,
       "activo": true,
-      "fuente": "сайт агентства matchmatchagency.com/es, 2026-10-24",
-      "ru": "Бесплатный звонок 30 минут: цели и предпочтения в отношениях."
+      "fuente": "сайт агентства matchmatchagency.com/es, 2026-10-24; текст переписан без канцелярита 2026-10-29 (смысл тот же)",
+      "ru": "Звонок бесплатный, 30 минут: говорим о том, каких отношений он ищет."
     },
     {
       "id": "agency_languages",
@@ -1382,9 +1382,9 @@
       "id": "agency_women_location",
       "tipo": "service",
       "titulo": "Dónde viven las mujeres de la agencia",
-      "contenido_es": "Muchas ya viven en el extranjero, pero también hay quienes viven en sus países. Te platico más en la llamada.",
+      "contenido_es": "Muchas ya viven en el extranjero y otras siguen en sus países.",
       "cuando_usar": "¿dónde viven las mujeres?, ¿viven en México?, ¿están en Rusia?, ¿se mudarían?, ¿viven aquí?",
-      "como_responder": "Directo, en una o dos frases. Solo sobre la búsqueda personalizada. No digas ciudades ni países concretos.",
+      "como_responder": "Directo, en una o dos frases, con tus palabras. Solo sobre la búsqueda personalizada. No digas ciudades ni países concretos. Si pregunta por un lugar («¿aquí en México?»), contesta con esto y di que los detalles se los platicas en la llamada.",
       "notas_tono": null,
       "frases_ejemplo": [],
       "malo": null,
@@ -1400,8 +1400,8 @@
       "valid_from": "2026-10-26",
       "valid_to": null,
       "activo": true,
-      "fuente": "подтверждено владелицей 2026-10-26",
-      "ru": "Многие уже живут за границей, но есть и те, кто живет в своих странах; подробнее Аня рассказывает на звонке."
+      "fuente": "подтверждено владелицей 2026-10-26; текст переписан без канцелярита 2026-10-29 (смысл тот же)",
+      "ru": "Многие уже живут за границей, другие пока в своих странах."
     },
     {
       "id": "service_duration",

@@ -128,12 +128,18 @@ YA_TE_DIJE_RE = re.compile(r"\bya\s+te\s+(?:lo\s+)?(?:dije|coment[eé]|respond[i
                            re.IGNORECASE)
 
 
+# «Si, hagamos la llamada» сразу после анкеты — «sí» про звонок, а не «холост» и не профессия (2026-10-29)
+_SOBRE_LLAMADA_RE = re.compile(r"llamad|videollamad|\bagend|\bcita\b", re.IGNORECASE)
+
+
 def responde_slot(slot: str, text: str, tras_pregunta: bool) -> bool:
     """В сообщении лида ответ по слоту. tras_pregunta — сообщение пришло после вопроса по этому
     слоту (тогда «35» или «Luis» — ответ; без вопроса — только явные формы «35 años», «me llamo»)."""
     text = (text or "").strip()
     if not text or _SYSTEM_TEXT_RE.match(text):
         return False
+    if tras_pregunta and _SOBRE_LLAMADA_RE.search(text):
+        tras_pregunta = False            # ответ не на анкету: считаем только явные формы («soy soltero», «35 años»)
     if slot == "age":
         return bool(_AGE_EXPLICIT_RE.search(text) or (tras_pregunta and _AGE_ANSWER_RE.search(text)))
     if slot == "is_single":

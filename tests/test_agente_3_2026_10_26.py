@@ -276,9 +276,11 @@ async def test_first_price_phrase_and_owner_invitation_then_yes_slot(monkeypatch
     en_agencia(d)
     res = await d.say("¿y cuánto cuesta el servicio?")
     assert all_text(res) == [servicio.PRECIO, agente.INVITA_PRECIO]
+    g.guion["sí, va"] = [r(["Claro, con gusto 😊", "Antes cuéntame, ¿cuántos años tienes y a qué te dedicas?"])]
     res2 = await d.say("sí, va")
-    # анкеты ещё нет — время после квалификации (живой тест …8880, 2026-10-28)
-    assert all_text(res2) == [agenda.CLARO, servicio.ANKETA]
+    # анкеты ещё нет — время после квалификации (2026-10-28); анкету уже задавали — модель своими словами (2026-10-29)
+    assert all_text(res2) == ["Claro, con gusto 😊", "Antes cuéntame, ¿cuántos años tienes y a qué te dedicas?"]
+    assert g.contextos[-1]["aviso"].startswith("Quiere la llamada, pero todavía falta")
 
 
 @pytest.mark.asyncio

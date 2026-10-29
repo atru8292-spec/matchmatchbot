@@ -1,7 +1,7 @@
 """Звонок — только после квалификации (живой тест …8880, решение владелицы 2026-10-28): «Si, hagamos la llamada»
-после ответа на цену сразу получил время, анкета и фото пропущены. Теперь до анкеты — «¡Claro! 😊» и её анкета,
-анкета есть, фото нет — «¡Claro! 😊» и её текст про фото; время — после анкеты и фото. Модель и календарь —
-заглушки."""
+после ответа на цену сразу получил время, анкета и фото пропущены. Время — только после анкеты и фото. С 2026-10-29
+отвечает модель, зная, чего не хватает: анкету уже задавали — своими словами и только недостающее, шаг впервые — её
+текст (FOTOS); «¡Claro! 😊» и анкета — только запасной ответ. Модель и календарь — заглушки."""
 from __future__ import annotations
 
 import pytest
@@ -38,19 +38,22 @@ def test_texts_are_annas():
 
 @pytest.mark.asyncio
 async def test_live_bug_yes_to_call_before_anketa(monkeypatch):
-    d, g = dialogo(monkeypatch, {"interest": "agency"})
+    d, g = dialogo(monkeypatch, {"interest": "agency"},
+                   guion={"hagamos": [r(["Claro, con gusto 😊", "Antes cuéntame, ¿eres soltero y a qué te dedicas?"])]})
     _tras_precio(d)
     res = await d.say("Si, hagamos la llamada")
-    assert all_text(res) == [CLARO, ANKETA] and not _cal().created
-    assert not any("disponible" in t.lower() for t in all_text(res))
+    assert all_text(res) == ["Claro, con gusto 😊", "Antes cuéntame, ¿eres soltero y a qué te dedicas?"]
+    assert not _cal().created and not any("disponible" in t.lower() for t in all_text(res))
+    assert g.contextos[-1]["estado_lead"]["llamada"].startswith("todavía no")
 
 
 @pytest.mark.asyncio
 async def test_after_anketa_without_photo_asks_photo(monkeypatch):
-    d, g = dialogo(monkeypatch, {"interest": "agency", "is_single": True, "age": 40, "profession": "ingeniero"})
+    d, g = dialogo(monkeypatch, {"interest": "agency", "is_single": True, "age": 40, "profession": "ingeniero"},
+                   guion={"hagamos": [r(["Claro 😊"])]})
     _tras_precio(d)
     res = await d.say("Si, hagamos la llamada")
-    assert all_text(res) == [CLARO, FOTOS] and not _cal().created
+    assert all_text(res)[-1] == FOTOS and not _cal().created          # фото впервые — её текст
 
 
 @pytest.mark.asyncio
@@ -67,16 +70,19 @@ async def test_after_anketa_and_photo_time_offered(monkeypatch):
 async def test_anketa_and_yes_in_one_message(monkeypatch):
     d, g = dialogo(monkeypatch, {"interest": "agency"})
     _tras_precio(d)
+    g.guion["Soy soltero"] = [r(["Claro 😊"])]
     res = await d.say("Si, hagamos la llamada. Soy soltero, tengo 40 años y soy ingeniero")
-    assert all_text(res) == [CLARO, FOTOS] and not _cal().created
+    assert all_text(res)[-1] == FOTOS and ANKETA not in all_text(res) and not _cal().created
 
 
 @pytest.mark.asyncio
 async def test_partial_anketa_asks_only_missing(monkeypatch):
-    d, g = dialogo(monkeypatch, {"interest": "agency", "is_single": True})
+    d, g = dialogo(monkeypatch, {"interest": "agency", "is_single": True},
+                   guion={"hagamos": [r(["Claro 😊", "¿Eres soltero? ¿Y cuántos años tienes?"])]})
     _tras_precio(d)
     res = await d.say("Si, hagamos la llamada")
-    assert all_text(res) == [CLARO, "Platicame de ti - tu edad? a que te dedicas?"]
+    # «soltero» уже известен — этот вопрос не идёт, вопрос о недостающем своими словами остаётся
+    assert all_text(res) == ["Claro 😊", "¿Y cuántos años tienes?"]
 
 
 @pytest.mark.asyncio
@@ -89,10 +95,14 @@ async def test_low_income_profession_still_silent(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_yes_with_exact_time_before_anketa_not_booked(monkeypatch):
-    d, g = dialogo(monkeypatch, {"interest": "agency"})
+    d, g = dialogo(monkeypatch, {"interest": "agency"},
+                   guion={"mañana": [r(["Claro, mañana a las 10 te marco."]),
+                                     r(["Claro 😊", "Antes platícame, ¿a qué te dedicas?"])]})
     _tras_precio(d)
     res = await d.say("sí, mañana a las 10am")
-    assert all_text(res) == [CLARO, ANKETA] and not _cal().created
+    # обещание времени до анкеты — повтор генерации с поправкой
+    assert all_text(res) == ["Claro 😊", "Antes platícame, ¿a qué te dedicas?"] and not _cal().created
+    assert d.model_calls.count("sí, mañana a las 10am") == 2
 
 
 @pytest.mark.asyncio
@@ -102,8 +112,8 @@ async def test_model_accepts_call_before_anketa(monkeypatch):
                    guion={"platiquemos": [r([], acepta_llamada=True)]})
     _tras_precio(d)
     res = await d.say("me late, platiquemos por teléfono entonces")
-    assert CLARO in all_text(res) and ANKETA in all_text(res) and not _cal().created
-    assert not any("disponible" in t.lower() for t in all_text(res))
+    # модель ничего не спросила — запасной: «¡Claro! 😊» и недостающее (анкету уже задавали — её короткие вопросы)
+    assert all_text(res) == [CLARO, servicio.P_SOLTERO + " " + servicio.P_EDAD_PROFESION] and not _cal().created
 
 
 # ───────────────────────── ветка ивента ─────────────────────────
@@ -148,7 +158,8 @@ async def test_insists_right_after_anketa_no_repeat(monkeypatch):
                    guion={"la llamada": [r(["Va 😊"], acepta_llamada=True)]})
     _tras_precio(d)
     res = await d.say("Si, hagamos la llamada")
-    assert all_text(res) == [CLARO, ANKETA]
+    assert all_text(res)[-1] == servicio.P_SOLTERO + " " + servicio.P_EDAD_PROFESION
+    assert not any("disponible" in t.lower() for t in all_text(res))
     res2 = await d.say("sí, la llamada")
     assert ANKETA not in all_text(res2) and not any("disponible" in t.lower() for t in all_text(res2))
     assert not _cal().created
@@ -169,9 +180,10 @@ async def test_insists_on_bot_path_silent_for_anna(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_insists_after_photo_ask_no_repeat(monkeypatch):
-    d, g = dialogo(monkeypatch, {"interest": "agency", "is_single": True, "age": 40, "profession": "ingeniero"})
+    d, g = dialogo(monkeypatch, {"interest": "agency", "is_single": True, "age": 40, "profession": "ingeniero"},
+                   guion={"hagamos": [r(["Claro 😊"])]})
     _tras_precio(d)
-    assert all_text(await d.say("Si, hagamos la llamada")) == [CLARO, FOTOS]
+    assert all_text(await d.say("Si, hagamos la llamada"))[-1] == FOTOS
     res = await d.say("ok, pero mejor la llamada")
     assert res["action"] == "silent" and FOTOS not in all_text(res)
 
@@ -179,7 +191,7 @@ async def test_insists_after_photo_ask_no_repeat(monkeypatch):
 @pytest.mark.asyncio
 async def test_insists_with_question_answer_without_repeat(monkeypatch):
     d, g = dialogo(monkeypatch, {"interest": "agency"},
-                   guion={"dura": [r(["Son unos 30 minutos."])]})
+                   guion={"dura": [r(["Son unos 30 minutos."])], "hagamos": [r(["Claro 😊"], acepta_llamada=True)]})
     _tras_precio(d)
     await d.say("Si, hagamos la llamada")
     res = await d.say("va, y cuánto dura la llamada?")
@@ -189,14 +201,14 @@ async def test_insists_with_question_answer_without_repeat(monkeypatch):
 @pytest.mark.asyncio
 async def test_answer_from_history_counts(monkeypatch):
     """Ответ на анкету был раньше в истории (модель могла не сохранить в профиль) — анкету не переспрашиваем."""
-    d, g = dialogo(monkeypatch, {"interest": "agency"})
+    d, g = dialogo(monkeypatch, {"interest": "agency"}, guion={"hagamos": [r(["Claro 😊"])]})
     en_agencia(d)
     d._add("lead", "soltero, 40 años, soy ingeniero en sistemas")
     d._add("anna", servicio.PRECIO)
     d._add("anna", agente.INVITA_PRECIO)
     res = await d.say("Si, hagamos la llamada")
     assert ANKETA not in all_text(res) and not _cal().created
-    assert all_text(res) == [CLARO, FOTOS]
+    assert all_text(res)[-1] == FOTOS
 
 
 def test_reader_counts_answered_slots():

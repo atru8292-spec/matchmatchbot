@@ -208,8 +208,10 @@ def _pool(recs: list[dict], ruta: str = "", texto: str = "") -> list[dict]:
     return out
 
 
-async def conversar(context: dict, pool: list[dict], settings: dict, cost) -> tuple[dict, list[dict], list[str]]:
-    """Разговор модели с инструментом поиска: (её JSON, найденные факты, запросы)."""
+async def conversar(context: dict, pool: list[dict], settings: dict, cost,
+                    registro: list[dict] | None = None) -> tuple[dict, list[dict], list[str]]:
+    """Разговор модели с инструментом поиска: (её JSON, найденные факты, запросы). registro — сюда кладутся
+    сообщения разговора (для одного повтора с поправкой, rehacer)."""
     messages = [{"role": "system", "content": PROMPT_PATH.read_text(encoding="utf-8")},
                 {"role": "user", "content": json.dumps(context, ensure_ascii=False, default=str)}]
     vistas: dict[str, dict] = {}
@@ -244,6 +246,8 @@ async def conversar(context: dict, pool: list[dict], settings: dict, cost) -> tu
         out = _json(await _llamar_robusto(messages, None, cost))
     if out is None:
         raise rag.TechFailure("модель вернула битый ответ (не JSON)")
+    if registro is not None:
+        registro.extend(messages)
     return out, list(vistas.values()), consultas
 
 
@@ -543,6 +547,7 @@ def _contexto(lead, mem, user_text, ruta, sig, ya_incluido, settings) -> dict:
             "llamada_agendada": bool(lead.get("videocall_event_id")),
         },
         "siguiente_paso": sig,
+        "estado_lead": estado_lead(lead, mem, user_text, ruta),
         "ya_incluido": ya_incluido,
         "enlaces_y_cuentas_ya_enviados": enviados,
         "ahora_cdmx": agenda.ahora().strftime("%A %Y-%m-%d %H:%M"),
@@ -917,6 +922,17 @@ def boleto_textos(settings: dict) -> list[str]:
     return [rag.BUY_LINK, rag.BUY_PAGE] if (settings.get("event_link") or "").strip() else []
 
 
+def _bloqueo(cita: dict | None) -> bool:
+    """Шаг записи вернул «нет квалификации» вместо времени (agenda._calificacion)."""
+    return ((cita or {}).get("agenda") or {}).get("paso") == "calificacion"
+
+
+def _crudas(out: dict) -> list[str]:
+    b = out.get("bubbles")
+    b = [b] if isinstance(b, str) else (b if isinstance(b, list) else [])
+    return [str(x).strip() for x in b if str(x).strip()]
+
+
 def _calificacion_repetida(cita: dict | None) -> bool:
     return ((cita or {}).get("agenda") or {}).get("paso") == "calificacion_repetida"
 
@@ -928,6 +944,168 @@ def _silencio_calificacion(cita: dict, meta: dict, mem: dict) -> dict:
     return rag._silent(f"лид снова просит звонок, {falta} не заполнена и уже спрошена — ответь сама",
                        kind=rag.FUERA_DE_BASE, extracted=rag.con_datos({}, mem),
                        rag_meta={**meta, "fuentes": ["calificacion_repetida"]})
+
+
+# ───────────────────────── состояние лида и звонок до квалификации (решение владелицы 2026-10-29) ─────────────────────────
+
+# обещание записи, времени или звонка: «Agendamos la llamada», «Te aviso la hora en un momento», «te marco mañana»,
+# «¿a qué hora te queda?», «a las 11» — до анкеты и фото к лиду не уходит (живой тест …8880 2026-10-28)
+_PROMETE_RE = re.compile(
+    r"\bagend(?:o|amos|emos|ar[eé]|aremos|ada|ado)\b|\bte\s+agendo\b|\bcoordinamos\b|\bquedamos\s+(?:el|para|a\s+las|ma[nñ]ana)\b|"
+    r"\bte\s+(?:aviso|digo|confirmo|paso|mando|propongo|doy)\s+(?:la\s+|una\s+|el\s+)?(?:hora|horario|fecha|d[ií]a)\b|"
+    r"\bte\s+(?:confirmo|contacto)\s+(?:ma[nñ]ana|luego|m[aá]s\s+tarde|en\s+un\s+(?:momento|rato|ratito))\b|"
+    r"\b(?:te|le)\s+(?:llamo|marco)\b|\bte\s+reservo\b|"
+    r"\b(?:hacemos|hagamos|haremos|tenemos|tendremos)\s+(?:la|una)\s+(?:llamada|videollamada|video\s*llamada)\b|"
+    r"\b(?:qu[eé]\s+d[ií]a|a\s+qu[eé]\s+hora|qu[eé]\s+horario|cu[aá]ndo)\s+(?:te\s+)?(?:queda|acomoda|viene)\b|"
+    r"\bcu[aá]ndo\s+puedes\s*\?|\best[aá]s\s+disponible(?!\s+para\s+(?:mandar|enviar|compartir))", re.IGNORECASE)
+# час или день рядом со звонком («hablamos mañana a las 11 por videollamada») — тоже обещание; час ивента — нет
+_HORA_RE = re.compile(r"\ba\s+las\s+\d|\b\d{1,2}(?::\d\d)?\s*(?:am|pm|a\.\s*m\.?|p\.\s*m\.?|hrs?)\b|\bma[nñ]ana\b|"
+                      r"\b(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)\b", re.IGNORECASE)
+_CHARLA_RE = re.compile(r"llamada|videollamada|\bte\s+marco\b", re.IGNORECASE)
+_DATOS = ("is_single", "age", "profession")
+NOMBRE_FALTA = {"is_single": "si es soltero", "age": "su edad", "profession": "a qué se dedica", "photo": "sus fotos"}
+FOTOS_CORTA = "Me mandas fotos tuyas por aquí por favor"        # её фраза (образцы Ани), когда FOTOS уже звучал
+
+
+def promete_llamada(x: str) -> bool:
+    x = x or ""
+    return bool(_PROMETE_RE.search(x) or rag._aplaza_llamada(x) or (_HORA_RE.search(x) and _CHARLA_RE.search(x))
+                or agenda.ofrecido(x, agenda.ahora()) is not None)
+
+
+def _promesas(burbujas: list[str]) -> list[str]:
+    return [x for b in burbujas for x in (rag._sentences(b) or [b]) if promete_llamada(x)]
+
+
+def turno_bot(mem: dict) -> str:
+    """Последний ответ бота целиком (подряд идущие сообщения бота или Ани после последнего сообщения лида)."""
+    out: list[str] = []
+    for m in reversed(mem.get("prior") or []):
+        a = memory.autor(m)
+        if a in ("anna_bot", "anya_manual"):
+            out.insert(0, m.get("text") or "")
+        elif a == "lead" and out:
+            break
+    return "\n".join(out)
+
+
+def anketa_pedida(mem: dict) -> bool:
+    """Её анкету (целиком или часть) уже задавали — бот или Аня."""
+    return _dijo(mem, servicio.ANKETA) or any(_dijo(mem, q) for q in (
+        servicio.P_SOLTERO, servicio.P_EDAD, servicio.P_PROFESION, servicio.P_EDAD_PROFESION)) or any(
+        re.search(r"plat[ií]came\s+de\s+ti", t, re.IGNORECASE) for t in rag._salientes(mem))
+
+
+def faltan_datos(lead: dict) -> list[str]:
+    """Чего из анкеты нет (по читателю анкеты lead['_calif'] и профилю), без оговорок про запись."""
+    sin_oferta = {k: v for k, v in lead.items() if k not in ("videocall_event_id", "_oferta_previa")}
+    sin_oferta["_calif"] = {**(lead.get("_calif") or {}), "no_apto": False}
+    return [k for k in (agenda.falta_calificacion(sin_oferta) or []) if k != "photo"]
+
+
+def suyo_primera_vez(falta: list[str], mem: dict) -> list[str]:
+    """Её текст, когда шаг наступает впервые: анкеты не было — её анкета (только недостающее); фото не просили — FOTOS."""
+    datos = [k for k in falta if k != "photo"]
+    if datos:
+        return [] if anketa_pedida(mem) else [agenda.texto_anketa(datos)]
+    if "photo" in falta and not _dijo(mem, servicio.FOTOS) and not any(rag.pide_foto(t) for t in rag._salientes(mem)):
+        return [servicio.FOTOS]
+    return []
+
+
+def respaldo_calificacion(falta: list[str], mem: dict) -> list[str]:
+    """Запасной ответ, когда модель дважды пообещала звонок до квалификации: «¡Claro! 😊» и только недостающее."""
+    datos = [k for k in falta if k != "photo"]
+    if datos:
+        # её анкета дословно — только если её ещё не задавали; иначе её короткие вопросы о недостающем
+        texto = " ".join(servicio.preguntas_faltantes(datos)) if anketa_pedida(mem) else agenda.texto_anketa(datos)
+        return [agenda.CLARO, texto]
+    if "photo" in falta:
+        return [agenda.CLARO, FOTOS_CORTA if _dijo(mem, servicio.FOTOS) else servicio.FOTOS]
+    return []
+
+
+def estado_lead(lead: dict, mem: dict, texto: str, ruta: str) -> dict:
+    """Коротко для модели (решение владелицы 2026-10-29): что о лиде известно, чего нет, что спрашивали в последнем
+    ответе и какой следующий шаг, чтобы модель не гадала по истории."""
+    calif = lead.get("_calif") or {}
+    tenemos = calif.get("tenemos") or {}
+    foto = bool(lead.get("photo_received")) or "[фото одобрено" in (texto or "")
+    sabemos: dict = {}
+    if lead.get("name"):
+        sabemos["nombre"] = lead["name"]
+    if lead.get("is_single") is True or tenemos.get("is_single"):
+        sabemos["soltero"] = "sí"
+    for k, nombre in (("age", "edad"), ("profession", "a_que_se_dedica")):
+        if lead.get(k):
+            sabemos[nombre] = lead[k]
+        elif tenemos.get(k):
+            sabemos[nombre] = "ya lo dijo (ver historial)"
+    sabemos["fotos"] = "sí" if foto else "no"
+    if lead.get("email"):
+        sabemos["email"] = "sí"
+    falta = [k for k in faltan_datos({**lead, "photo_received": foto})] + ([] if foto else ["photo"])
+    ultimo = antirepeticion.slots_preguntados(turno_bot(mem))
+    pregunto = [NOMBRE_FALTA[k] for k in (*_DATOS, "photo") if k in ultimo]
+    agendada = agenda.reservado(lead, agenda.ahora())
+    pend = agenda.falta_calificacion({**lead, "photo_received": foto})
+    if agendada:
+        llamada = f"ya agendada: {agendada.strftime('%Y-%m-%d %H:%M')} (hora CDMX)"
+    elif pend is None and lead.get("_oferta_previa"):
+        llamada = "ya se le propuso una hora en el historial"
+    elif pend is None:
+        llamada = "se puede: si la quiere, pon acepta_llamada: true y el sistema le propone la hora; tú no la propongas"
+    elif not pend:
+        llamada = "no: no cumple los requisitos (el sistema se encarga)"
+    else:
+        llamada = ("todavía no: primero falta " + ", ".join(NOMBRE_FALTA[k] for k in pend) +
+                   ". No propongas hora, no digas que la agendas ni que le avisas la hora.")
+    if ruta == "evento":
+        siguiente = _siguiente(lead, mem, texto, ruta)
+    elif agendada:
+        siguiente = "nombre completo y email" if not lead.get("email") else "nada: ya está agendado; contesta lo que pregunte"
+    elif any(k in falta for k in _DATOS):
+        faltan = ", ".join(NOMBRE_FALTA[k] for k in falta if k in _DATOS)
+        if not anketa_pedida(mem):
+            siguiente = "datos: el sistema pone la pregunta de Anna (paso: anketa); tú no la escribas"
+        elif set(_DATOS) & ultimo:
+            siguiente = "ya le preguntaste sus datos en tu último mensaje: esta vez solo contesta, no vuelvas a preguntar"
+        else:
+            siguiente = f"con tus palabras, corto y si viene al caso: pregúntale una o dos cosas de lo que falta ({faltan})"
+    elif not foto:
+        if not _dijo(mem, servicio.FOTOS):
+            siguiente = "fotos: el sistema pone el texto de Anna (paso: fotos); tú no las pidas"
+        elif "photo" in ultimo:
+            siguiente = "ya le pediste fotos en tu último mensaje: esta vez solo contesta"
+        else:
+            siguiente = "con tus palabras, corto y si viene al caso: pídele unas fotos suyas"
+    elif not (_dijo(mem, servicio.INVITACION) or _dijo(mem, servicio.INVITACION_CORTA)):
+        siguiente = "invitación a la llamada: el sistema pone el texto de Anna (paso: invitacion)"
+    else:
+        siguiente = "llamada: si acepta, acepta_llamada: true (el sistema propone la hora)"
+    return {"rama": {"evento": "evento", "servicio": "agencia"}.get(ruta, "sin_definir"), "sabemos": sabemos,
+            "falta": [NOMBRE_FALTA[k] for k in falta], "preguntaste_en_tu_ultimo_mensaje": pregunto,
+            "llamada": llamada, "siguiente": siguiente}
+
+
+async def rehacer(mensajes: list[dict], out: dict, nota: str, cost) -> dict | None:
+    """Один повтор генерации с поправкой (без поиска): модель переписывает ответ, зная, что звонок пока нельзя."""
+    msgs = mensajes + [{"role": "assistant", "content": json.dumps(out, ensure_ascii=False)},
+                       {"role": "user", "content": nota}]
+    try:
+        return _json(await _llamar_robusto(msgs, None, cost))
+    except rag.TechFailure:
+        return None
+
+
+def nota_calificacion(falta: list[str], mem: dict) -> str:
+    primera = suyo_primera_vez(falta, mem)
+    que = ", ".join(NOMBRE_FALTA[k] for k in falta)
+    pide = ("El sistema añade el texto de Anna con lo que falta: tú no lo preguntes." if primera else
+            "En vez de la llamada pide con tus palabras, corto, lo que falta (una o dos cosas).")
+    return (f"Corrección: todavía no puedes proponer hora, decir que agendas la llamada ni que le avisas la hora: "
+            f"falta {que}. Reescribe tu respuesta: contesta lo que preguntó, puedes decir que sí con gusto, y "
+            f"{pide} Mismo formato JSON.")
 
 
 async def _agenda(coro) -> dict | None:
@@ -1147,10 +1325,19 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         # спросил ещё что-то — отвечаем на это, анкету не повторяем; не холост или возраст вне рамок — без времени,
         # дальше обычные фильтры (её «Suerte!», сценарий возраста)
         cita = None
+    # согласие на звонок до анкеты и фото (2026-10-29): время не предлагаем и её шаг не приклеиваем — отвечает модель,
+    # зная, чего не хватает (estado_lead, aviso)
+    bloqueo = _bloqueo(cita)
+    if bloqueo:
+        cita = None
+    elif cita is None and not saludo and ruta != "evento" and agenda.falta_calificacion(lead_turno) \
+            and rag._CALL_RE.search(texto) and any(servicio.acepta_llamada(x.strip(), ofrecida=True)
+                                                    for x in re.split(r"[.!?¿\n]", texto) if x.strip()):
+        bloqueo = True       # сам просит звонок («Sí, hagamos la llamada. ¿Cuánto cuesta?») до анкеты — тоже модель
     cita_msgs = list((cita or {}).get("messages") or [])
     # (11) первый вопрос о цене услуги: её фраза и приглашение владелицы; согласие уже есть — слот; приглашали,
     # но лид не ответил, записан или отказался — только её фраза
-    if precio == [servicio.PRECIO] and not cita_msgs and not lead.get("videocall_event_id") \
+    if precio == [servicio.PRECIO] and not cita_msgs and not bloqueo and not lead.get("videocall_event_id") \
             and not invitacion_reciente(mem) and not _dijo(mem, INVITA_PRECIO) and not rag.lead_rechazo_llamada(mem):
         precio.append(INVITA_PRECIO)
     # (2) длительность звонка агентства, приглашение было и записи нет — сразу время (следующий шаг)
@@ -1158,6 +1345,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
             and not reoferta \
             and not lead.get("videocall_event_id") and invitacion_reciente(mem) and not rag.lead_rechazo_llamada(mem):
         cita = await _agenda(agenda.slot_para_modelo(lead_turno, texto, agenda.HORA_MIN_LEAD))
+        if _bloqueo(cita) or _calificacion_repetida(cita):
+            cita = None              # лид время не просил: без времени, дальше её следующий шаг
         cita_msgs = list((cita or {}).get("messages") or [])
     codigo = list(dict.fromkeys(list(saludo or []) + extra_codigo + precio + cita_msgs + reoferta))   # её текст — один раз
 
@@ -1183,7 +1372,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     foto_sin_pregunta = "[фото" in texto and bool(cita_msgs) and not has_q(re.sub(r"\[фото[^\]]*\]", " ", texto))
     # цена ивента кодом, а «cómo pago / el link» — отвечает модель (страница билета)
     pago_evento = PRECIO_EVENTO in precio and bool(_PAGO_RE.search(texto) or _PIDE_LINK_RE.search(texto))
-    if codigo and not pendientes and not por_existir and not pago_evento and (not mem["datos_turno"] or solo_datos or cita_msgs) \
+    if codigo and not bloqueo and not pendientes and not por_existir and not pago_evento \
+            and (not mem["datos_turno"] or solo_datos or cita_msgs) \
             and ("[фото" not in texto or foto_sin_pregunta):
         if not saludo and not tiene_paso(codigo):
             codigo += siguiente_suyo(lead_turno, mem, texto, ruta, bool(mem["datos_turno"]))      # (6)
@@ -1199,11 +1389,42 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     # 5. Модель с поиском по базе.
     sig = _siguiente(lead_turno, mem, texto, ruta)
     context = _contexto(lead_turno, mem, texto, ruta, sig, codigo, settings)
+    falta_antes = agenda.falta_calificacion(lead_turno)
+    if bloqueo and falta_antes:
+        context["aviso"] = ("Quiere la llamada, pero todavía falta " + ", ".join(NOMBRE_FALTA[k] for k in falta_antes) +
+                            ". No le propongas hora ni le digas que la agendas o que le avisas la hora: dile que sí con "
+                            "gusto, corto, y pide lo que falta.")
+    registro: list[dict] = []
     try:
-        out, fichas, consultas = await conversar(context, _pool(recs, ruta, texto), settings, cost)
+        out, fichas, consultas = await conversar(context, _pool(recs, ruta, texto), settings, cost, registro)
     except rag.TechFailure as e:
         return rag._silent(f"техническая ошибка: {e.motivo}", kind=rag.TECNICO, rag_meta=meta)
     meta.update(fuentes=[f["id"] for f in fichas] or ["agente"], busquedas=consultas, notas=[])
+    # (2026-10-29) звонок, запись или время до анкеты и фото: проверка блокирует, модель переписывает ответ с этим
+    # знанием (один повтор); снова нарушила — запасной: «¡Claro! 😊» и только недостающее
+    ex0 = out.get("extracted") if isinstance(out.get("extracted"), dict) else {}
+    lead_q = {**lead_turno, **{k: v for k, v in rag.con_datos(ex0, mem).items() if v not in (None, "")}}
+    falta_q = agenda.falta_calificacion(lead_q)
+    respaldo: list[str] = []
+    quiere_llamada = bloqueo or bool(out.get("acepta_llamada"))
+    if falta_q and not str(out.get("accion") or "").lower().startswith("silen") and _promesas(_crudas(out)):
+        meta["notas"].append(f"звонок до квалификации: {_promesas(_crudas(out))} — повтор с поправкой")
+        quiere_llamada = True
+        out2 = await rehacer(registro, out, nota_calificacion(falta_q, mem), cost)
+        if out2 is not None and (str(out2.get("accion") or "").lower().startswith("silen") or not _promesas(_crudas(out2))):
+            out = out2
+        else:
+            # обещания из ответа вырежет проверка ниже; агентство — запасной вместо него (если это не повтор вопроса)
+            meta["notas"].append("повтор снова обещает звонок — запасной ответ")
+            out = out2 or out
+            if ruta != "evento":
+                respaldo = respaldo_calificacion(falta_q, mem)
+        ex0 = out.get("extracted") if isinstance(out.get("extracted"), dict) else {}
+        lead_q = {**lead_turno, **{k: v for k, v in rag.con_datos(ex0, mem).items() if v not in (None, "")}}
+        falta_q = agenda.falta_calificacion(lead_q)       # данные из переписанного ответа
+        respaldo = respaldo_calificacion(falta_q, mem) if respaldo and falta_q else []
+    if falta_q is not None:
+        out = {**out, "acepta_llamada": False}       # время предлагает только код и только после квалификации
     if str(out.get("accion") or "").lower().startswith("silen"):
         return rag._silent(f"модель: {(out.get('motivo') or 'тема для Ани')[:120]} — ответь сама",
                            kind=rag.FUERA_DE_BASE, rag_meta=meta)
@@ -1270,9 +1491,14 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     # (1) пузырь модели, повторяющий её текст (анкету, FOTOS, приглашение), — не идёт: её текст кладёт код
     # только её тексты этого хода и уже сказанные (не все её фразы: «2 o 3», «te podemos ayudar…» — нормальный ответ)
     suyos_n = [antirepeticion.normalizar(x) for x in suyos + codigo + [x for x in servicio.TEXTOS if _dijo(mem, x)]]
-    burbujas = [b for b in burbujas
-                if not any(n and (n in antirepeticion.normalizar(b) or antirepeticion.normalizar(b) in n)
-                           and len(antirepeticion.normalizar(b)) > 15 for n in suyos_n)]
+    # короткий её кусок («eres soltero») внутри своего вопроса модели — не повтор (2026-10-29): пузырь не идёт, только
+    # если её текст — почти весь пузырь
+    def _repite_suyo(b: str) -> bool:
+        nb = antirepeticion.normalizar(b)
+        if "?" in b and antirepeticion.slots_preguntados(b) & set(_DATOS):
+            return nb in suyos_n         # вопрос о данных своими словами — по своему правилу ниже (_pide_datos)
+        return len(nb) > 15 and any(n and (nb in n or (n in nb and len(n) >= 0.6 * len(nb))) for n in suyos_n)
+    burbujas = [b for b in burbujas if not _repite_suyo(b)]
     vistos: set[str] = set()                 # одинаковые пузыри в одном ответе — один раз
     burbujas = [b for b in burbujas if not (antirepeticion.normalizar(b) in vistos or vistos.add(antirepeticion.normalizar(b)))]
     # (2) возраст девушек (подтверждено владелицей 2026-10-27): факты своей ветки, числа проверяет sin_inventar;
@@ -1288,11 +1514,13 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
                     if b.strip() and not re.fullmatch(r"[\W_]*", b)]
     if any(rag._aplaza_llamada(b) for b in burbujas):
         burbujas = [b for b in (rag._drop_sentences(b, rag._aplaza_llamada) for b in burbujas) if b.strip()]
-        if not cita and ruta != "evento" and not lead.get("videocall_event_id"):
+        if not cita and ruta != "evento" and not lead.get("videocall_event_id") and falta_q is None:
             cita = await _agenda(agenda.slot_para_modelo(lead_fin, texto, agenda.HORA_MIN_LEAD))
             cita_msgs = list((cita or {}).get("messages") or [])
     if _calificacion_repetida(cita):
         cita, cita_msgs = None, []  # анкету или фото только что спросили — ответ модели без повтора
+    if _bloqueo(cita):
+        cita, cita_msgs, quiere_llamada = None, [], True   # страховка: её шаг к ответу модели не приклеиваем
     # «avísame / me avisas» не про звонок — тоже не идёт (прогон 2026-10-26)
     burbujas = [b for b in (rag._drop_sentences(b, lambda x: bool(_AVISAME_RE.search(x))) for b in burbujas)
                 if b.strip() and not re.fullmatch(r"[\W_]*", b)]
@@ -1301,7 +1529,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         return bool(rag._CALL_RE.search(x)) and ("?" in x or bool(rag._OFERTA_LLAMADA_RE.search(x)))
     if any(_invita(b) for b in burbujas) and not cita:
         burbujas = [b for b in (rag._drop_sentences(b, _invita) for b in burbujas) if b.strip()]
-        if ruta != "evento" and not invitacion_reciente(mem) and not rag.lead_rechazo_llamada(mem) \
+        # её приглашение — только после анкеты и фото (2026-10-29)
+        if ruta != "evento" and falta_q is None and not invitacion_reciente(mem) and not rag.lead_rechazo_llamada(mem) \
                 and not any(x in suyos for x in (servicio.INVITACION, servicio.INVITACION_CORTA)):
             suyos.append(servicio.INVITACION if not _dijo(mem, servicio.INVITACION) else servicio.INVITACION_CORTA)
     # (8) ссылка на билет — когда лид прямо просит ссылку / как купить или отказался от звонка (2026-10-27)
@@ -1339,9 +1568,20 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         burbujas = [b for b in (rag._drop_sentences(b, lambda x: bool(tema.search(x))) for b in burbujas)
                     if b.strip() and not re.fullmatch(r"[\W_]*", b)]
     burbujas = limpiar_frases(burbujas, texto, mem)
-    # вопросы анкеты своими словами — вон: анкету задаёт её текст (код ниже), уже заданную — не переспрашиваем
+    # вопросы анкеты своими словами (решение владелицы 2026-10-29): впервые анкету задаёт её текст; потом модель
+    # может вернуться к недостающему своими словами — только к недостающему, не в каждом ответе (в прошлом ответе
+    # данные не спрашивали) и не после записи
+    sin_datos = set(faltan_datos(lead_fin))
+    en_ultimo = antirepeticion.slots_preguntados(turno_bot(mem))
+    anketa_ahora = any(x == servicio.ANKETA or x.startswith("Platicame de ti") or x in (
+        servicio.P_SOLTERO, servicio.P_EDAD, servicio.P_PROFESION, servicio.P_EDAD_PROFESION) for x in suyos + codigo)
+
     def _pide_datos(x: str) -> bool:
-        return "?" in x and bool(antirepeticion.slots_preguntados(x) & {"age", "is_single", "profession"})
+        s_ = antirepeticion.slots_preguntados(x) & set(_DATOS)
+        if "?" not in x or not s_:
+            return False
+        return (not anketa_pedida(mem) or anketa_ahora or bool(s_ & en_ultimo) or bool(s_ - sin_datos)
+                or bool(lead.get("videocall_event_id")))
     burbujas = [b for b in (rag._drop_sentences(b, _pide_datos) for b in burbujas)
                 if b.strip() and not re.fullmatch(r"[\W_]*", b)]
     # фото уже просили в последних ответах и фото нет — модель снова не просит
@@ -1458,6 +1698,36 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         burbujas = [b for b in (rag._drop_sentences(b, lambda x: bool(re.search(r"disponible|te\s+queda|horario|\ba\s+las\s+\d", x,
                                                                                   re.IGNORECASE))) for b in burbujas)
                     if b.strip() and not re.fullmatch(r"[\W_]*", b)]
+    # (2026-10-29) обещание звонка, записи или времени от модели — до квалификации и рядом со временем кода не идёт
+    if falta_q is not None or cita_msgs or reoferta:
+        burbujas = [b for b in (rag._drop_sentences(b, promete_llamada) for b in burbujas)
+                    if b.strip() and not re.fullmatch(r"[\W_]*", b)]
+    # одна и та же формулировка подряд — нет (сходство с последними сообщениями бота)
+    previas = [x for t in rag._salientes(mem, 4) for x in (rag._sentences(t) or [t])]
+    # (вопрос о недостающих данных — по своему правилу выше: не в прошлом ответе и только недостающее)
+    burbujas = [b for b in (rag._drop_sentences(b, lambda x: antirepeticion.es_repeticion(x, previas) and not (
+        "?" in x and antirepeticion.slots_preguntados(x) & set(_DATOS))) for b in burbujas)
+                if b.strip() and not re.fullmatch(r"[\W_]*", b)]
+    # хочет звонок, а анкеты или фото нет: следующий шаг — её текст, если шаг впервые; модель не спросила сама —
+    # запасной (только недостающее); в прошлом ответе это уже спрашивали — без повтора
+    if falta_q and quiere_llamada:
+        suyos = [x for x in suyos if x != INVITA_PRECIO]     # он уже просит звонок — её приглашение не к месту
+    if falta_q and not saludo and not (set(falta_q) & en_ultimo):
+        # в прошлом ответе это уже спросили — без запасного и без повтора (ответ модели без обещаний)
+        if respaldo:
+            burbujas, suyos = respaldo, [x for x in suyos if x not in respaldo]
+        elif quiere_llamada and ruta != "evento":
+            primera = [x for x in suyo_primera_vez(falta_q, mem) if x not in suyos]
+            if primera:
+                burbujas = [b for b in (rag._drop_sentences(b, lambda x: "?" in x) for b in burbujas)
+                            if b.strip() and not re.fullmatch(r"[\W_]*", b)]
+                suyos += primera
+            elif not tiene_paso(burbujas + suyos + extra_codigo):
+                r_ = respaldo_calificacion(falta_q, mem)
+                if burbujas:
+                    suyos += r_[1:]
+                else:
+                    burbujas = r_
     mensajes = list(dict.fromkeys(list(saludo or []) + extra_codigo + burbujas + suyos + cita_msgs + pregunta_al_final
                                   + reoferta))
     if not mensajes:

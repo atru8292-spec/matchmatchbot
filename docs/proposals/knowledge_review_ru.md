@@ -507,14 +507,14 @@
 
 **Текст (es):**
 
-> La búsqueda es individual: buscamos mujeres de la edad que tú buscas. En la base hay alrededor de 6,000 mujeres y, si hace falta, buscamos también fuera de la base.
+> Buscamos según la edad que tú prefieres: la búsqueda es solo para ti. En la base tenemos alrededor de 6,000 mujeres, y si ahí no está quien buscas, buscamos también fuera de ella.
 
-**Перевод:** Подбор индивидуальный, под возраст, который ищет мужчина; в базе около 6000 девушек; при необходимости ищем и за пределами базы.
+**Перевод:** Ищем под возраст, который ему нравится: подбор только для него. В базе около 6000 девушек, а если там нет подходящей, ищем и за её пределами.
 
 - **Когда:** ¿qué edad tienen las mujeres?, ¿de qué edades son?, ¿tienen mujeres de mi edad?, busco una mujer de 30 a 40, ¿son jóvenes las chicas?, ¿cuántos años tienen?
-- **Как отвечать (для модели):** Solo si pregunta por la edad de las mujeres en la agencia. Con tus palabras, corto: la selección es a su medida, según la edad que busca; en la base hay unas 6,000 y, si hace falta, se busca fuera. Sin prometer resultado.
+- **Как отвечать (для модели):** Solo si pregunta por la edad de las mujeres en la agencia. Con tus palabras, corto, sin empezar con «La búsqueda es…»: buscamos según la edad que él prefiere; en la base hay unas 6,000 y, si ahí no está quien busca, buscamos también fuera. Sin prometer resultado.
 - **Флаги:** действие: ответить
-- **Источник:** подтверждено владелицей 2026-10-27 (около 6000 — как в agency_about)
+- **Источник:** подтверждено владелицей 2026-10-27 (около 6000 — как в agency_about); текст переписан без канцелярита 2026-10-29 (смысл тот же)
 
 ### `service_what` · Qué es el servicio personalizado · ✅ подтверждено
 
@@ -545,14 +545,14 @@
 
 **Текст (es):**
 
-> Las mujeres de la agencia son rusas, bielorrusas y ucranianas.
+> Son de Rusia, Ucrania y Bielorrusia.
 
-**Перевод:** Женщины агентства: русские, белоруски и украинки.
+**Перевод:** Из России, Украины и Беларуси.
 
 - **Когда:** ¿de dónde son las mujeres?, ¿de qué países son?, ¿son rusas?, ¿qué nacionalidad tienen?
-- **Как отвечать (для модели):** Directo, en una frase. Solo sobre la búsqueda personalizada.
+- **Как отвечать (для модели):** Directo, en una frase, con tus palabras; sin empezar con «Las mujeres de la agencia son…». Solo sobre la búsqueda personalizada.
 - **Флаги:** действие: ответить
-- **Источник:** подтверждено владелицей 2026-10-26
+- **Источник:** подтверждено владелицей 2026-10-26; текст переписан без канцелярита 2026-10-29 (смысл тот же)
 
 ### `service_couples` · Parejas formadas · ✅ подтверждено
 
@@ -660,14 +660,14 @@
 
 **Текст (es):**
 
-> Somos una agencia boutique de matchmaking. Con nuestra ayuda ya se han formado alrededor de 180 parejas, y en nuestra base hay alrededor de 6,000 mujeres eslavas. Con gusto te ayudamos a buscar una relación seria con una mujer eslava.
+> Somos una agencia boutique de matchmaking. Con nuestra ayuda ya se han formado alrededor de 180 parejas, y en la base tenemos alrededor de 6,000 mujeres eslavas.
 
-**Перевод:** Бутик-агентство; около 180 пар; в базе около 6000 славянок.
+**Перевод:** Мы бутик-агентство знакомств. С нашей помощью сложилось около 180 пар, в базе около 6000 славянок.
 
 - **Когда:** ¿qué es una agencia boutique?, ¿cuántas parejas han formado?, ¿tienen casos de éxito?, ¿cuántas mujeres tienen?, ¿es real?, resultados
 - **Как отвечать (для модели):** Para preguntas sobre la agencia, confianza, resultados y tamaño de la base. Casos de éxito: responde con las 180 parejas; no prometas ejemplos, perfiles ni testimonios.
 - **Флаги:** действие: ответить
-- **Источник:** Аня, 23 октября: в базе около 6000 славянок. Около 180 пар: со слов Арины, 24 октября, цифру уточнить у Ани
+- **Источник:** Аня, 23 октября: в базе около 6000 славянок. Около 180 пар: со слов Арины, 24 октября, цифру уточнить у Ани; текст переписан без канцелярита 2026-10-29 (смысл тот же)
 
 ### `agency_years` · Años de la agencia · ✅ подтверждено
 
@@ -686,14 +686,14 @@
 
 **Текст (es):**
 
-> Participa en una llamada gratuita de 30 minutos para compartir tus objetivos y preferencias en una relación.
+> La llamada es gratis y dura 30 minutos: platicamos de lo que buscas en una relación.
 
-**Перевод:** Бесплатный звонок 30 минут: цели и предпочтения в отношениях.
+**Перевод:** Звонок бесплатный, 30 минут: говорим о том, каких отношений он ищет.
 
 - **Когда:** ¿cuánto dura la llamada?, ¿la llamada cuesta?, ¿de qué es la llamada?
-- **Как отвечать (для модели):** Tal cual. En inglés (sitio): «Join a free 30-minute call to discuss your relationship goals and preferences.» No agregues otros detalles de la llamada.
+- **Как отвечать (для модели):** Con tus palabras, corto. No agregues otros detalles de la llamada.
 - **Флаги:** действие: ответить
-- **Источник:** сайт агентства matchmatchagency.com/es, 2026-10-24
+- **Источник:** сайт агентства matchmatchagency.com/es, 2026-10-24; текст переписан без канцелярита 2026-10-29 (смысл тот же)
 
 ### `agency_languages` · Idiomas de las mujeres · ✅ подтверждено
 
@@ -748,14 +748,14 @@
 
 **Текст (es):**
 
-> Muchas ya viven en el extranjero, pero también hay quienes viven en sus países. Te platico más en la llamada.
+> Muchas ya viven en el extranjero y otras siguen en sus países.
 
-**Перевод:** Многие уже живут за границей, но есть и те, кто живет в своих странах; подробнее Аня рассказывает на звонке.
+**Перевод:** Многие уже живут за границей, другие пока в своих странах.
 
 - **Когда:** ¿dónde viven las mujeres?, ¿viven en México?, ¿están en Rusia?, ¿se mudarían?, ¿viven aquí?
-- **Как отвечать (для модели):** Directo, en una o dos frases. Solo sobre la búsqueda personalizada. No digas ciudades ni países concretos.
+- **Как отвечать (для модели):** Directo, en una o dos frases, con tus palabras. Solo sobre la búsqueda personalizada. No digas ciudades ni países concretos. Si pregunta por un lugar («¿aquí en México?»), contesta con esto y di que los detalles se los platicas en la llamada.
 - **Флаги:** действие: ответить
-- **Источник:** подтверждено владелицей 2026-10-26
+- **Источник:** подтверждено владелицей 2026-10-26; текст переписан без канцелярита 2026-10-29 (смысл тот же)
 
 ### `service_duration` · Duración del servicio · ⏳ ждёт Аню
 

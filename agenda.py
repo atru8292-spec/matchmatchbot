@@ -521,29 +521,51 @@ def calificacion_pendiente(lead: dict) -> tuple[list[str], bool] | None:
     Вернуть (тексты, повтор): анкеты нет — «¡Claro! 😊» и её анкета; анкета есть, фото нет — «¡Claro! 😊» и её текст
     про фото; повтор=True — этот же вопрос был в последнем ответе бота (не повторяем). Всё есть, уже записан или
     время уже предлагали — None."""
-    if lead.get("videocall_event_id") or lead.get("_oferta_previa"):
-        return None     # уже записан или время уже предлагали (бот — после квалификации, Аня — сама решила)
     calif = lead.get("_calif") or {}
     agotada = bool(calif.get("pasar"))      # две попытки анкеты без ответа — снова не спрашиваем
-    tenemos = calif.get("tenemos") or {}
     ultimo = calif.get("ultimo") or ""
     nuevo = bool(calif.get("nuevo"))        # ответил на часть анкеты в этом сообщении — не повтор
-    if calif.get("no_apto"):
+    falta = falta_calificacion(lead)
+    if falta is None:
+        return None
+    if not falta:
         return [], True                     # не холост или возраст вне рамок — не анкета, а фильтр (тишина, Аня)
+    datos = [k for k in falta if k != "photo"]
+    if datos:
+        texto = texto_anketa(datos)
+        # повтор — когда всё недостающее уже спросили в прошлом ответе (2026-10-29: спросили только возраст — остальное
+        # можно спросить, не повторяясь)
+        repetido = agotada or (not nuevo and set(datos) <= antirepeticion.slots_preguntados(ultimo))
+        return [CLARO, texto], repetido
+    repetido = "photo" in antirepeticion.slots_preguntados(ultimo) or servicio.FOTOS in ultimo
+    return [CLARO, servicio.FOTOS], repetido
+
+
+def falta_calificacion(lead: dict) -> list[str] | None:
+    """Чего не хватает до звонка (2026-10-29: модели — как знание, а не готовый текст): ключи is_single, age,
+    profession (по порядку анкеты), photo; [] — не холост или возраст вне рамок (фильтр); None — звонок можно
+    (всё есть, уже записан или время уже предлагали)."""
+    if lead.get("videocall_event_id") or lead.get("_oferta_previa"):
+        return None
+    calif = lead.get("_calif") or {}
+    if calif.get("no_apto"):
+        return []
+    tenemos = calif.get("tenemos") or {}
 
     def tiene(k: str) -> bool:
         if tenemos.get(k):
             return True
+        if k == "photo":
+            return bool(lead.get("photo_received"))
         return lead.get(k) is True if k == "is_single" else bool(lead.get(k))
-    falta = [(k, p) for k, p in _PARTES_ANKETA if not tiene(k)]
-    if falta:
-        texto = servicio.ANKETA if len(falta) == len(_PARTES_ANKETA) else "Platicame de ti - " + " ".join(p for _, p in falta)
-        repetido = agotada or (not nuevo and bool(antirepeticion.slots_preguntados(ultimo) & {k for k, _ in falta}))
-        return [CLARO, texto], repetido
-    if not (tenemos.get("photo") or lead.get("photo_received")):
-        repetido = "photo" in antirepeticion.slots_preguntados(ultimo) or servicio.FOTOS in ultimo
-        return [CLARO, servicio.FOTOS], repetido
-    return None
+    falta = [k for k, _ in _PARTES_ANKETA if not tiene(k)] + ([] if tiene("photo") else ["photo"])
+    return falta or None
+
+
+def texto_anketa(datos: list[str]) -> str:
+    """Её анкета: всё нет — ANKETA дословно; часть — «Platicame de ti - » и её вопросы о недостающем."""
+    partes = [p for k, p in _PARTES_ANKETA if k in datos]
+    return servicio.ANKETA if len(partes) == len(_PARTES_ANKETA) else "Platicame de ti - " + " ".join(partes)
 
 
 def _calificacion(lead: dict) -> dict | None:

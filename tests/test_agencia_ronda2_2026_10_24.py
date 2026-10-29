@@ -72,8 +72,9 @@ def test_numbers_only_with_agency_about_in_facts():
 
 # ── 3. Длительность звонка ──
 def test_call_duration_record():
-    assert BY["agency_call_duration"]["contenido_es"] == ("Participa en una llamada gratuita de 30 minutos para "
-                                                          "compartir tus objetivos y preferencias en una relación.")
+    # 2026-10-29: без перевода с сайта, 30 минут — те же
+    assert BY["agency_call_duration"]["contenido_es"] == ("La llamada es gratis y dura 30 minutos: platicamos de lo que "
+                                                          "buscas en una relación.")
 
 
 @pytest.mark.asyncio

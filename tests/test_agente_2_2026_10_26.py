@@ -265,9 +265,26 @@ async def test_number_from_base_fact_without_search_kept(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_own_words_invitation_replaced_by_hers(monkeypatch):
+    d, g = dialogo(monkeypatch, {"interest": "agency", "is_single": True, "age": 40, "profession": "contador",
+                                 "photo_received": True},
+                   guion={"ok": [r(["Gracias 😊", "Te platico en la llamada cómo funciona todo, ¿te parece bien?"])]})
+    en_agencia(d)
+    d._add("lead", "Soltero, 40, contador")
+    d._add("anna", servicio.FOTOS)
+    d._add("lead", "[photo received]", {"content_type": "photo"})
+    d._add("anna", "¡Gracias por las fotos! 😊")
+    res = await d.say("ok, gracias por la info")
+    t = all_text(res)
+    assert servicio.INVITACION in t and not any("te parece bien" in x for x in t)
+
+
+@pytest.mark.asyncio
+async def test_own_words_invitation_before_anketa_not_sent(monkeypatch):
+    """Приглашение на звонок — только после анкеты и фото (2026-10-29): до них своё приглашение модели не идёт и её
+    INVITACION вместо него тоже."""
     d, g = dialogo(monkeypatch, {"interest": "agency"},
                    guion={"ok": [r(["Gracias 😊", "Te platico en la llamada cómo funciona todo, ¿te parece bien?"])]})
     en_agencia(d)
     res = await d.say("ok, gracias por la info")
     t = all_text(res)
-    assert servicio.INVITACION in t and not any("te parece bien" in x for x in t)
+    assert servicio.INVITACION not in t and not any("llamada" in x for x in t)

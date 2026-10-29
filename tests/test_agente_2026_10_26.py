@@ -656,7 +656,7 @@ async def test_where_women_live_fact_by_branch(monkeypatch, ruta, esperado, no):
 
 
 def test_owner_facts_in_seed():
-    for rid, txt in (("event_women_location", "Ciudad de México o cerca"), ("agency_women_origin", "rusas, bielorrusas"),
+    for rid, txt in (("event_women_location", "Ciudad de México o cerca"), ("agency_women_origin", "Rusia, Ucrania y Bielorrusia"),
                      ("agency_women_location", "en el extranjero"), ("agency_clients_main", "Europa"),
                      ("event_frequency", "una vez al mes")):
         assert BY[rid]["activo"] and BY[rid]["confirmado"] and txt in BY[rid]["contenido_es"], rid
