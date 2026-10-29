@@ -764,8 +764,11 @@ async def paso(lead: dict, mem: dict, user_text: str, agencia: bool, llamada: st
     if ofrecida and not servicio.rechaza_llamada(text) and tipo == "exacta" and "?" not in text:
         return await _reservar(lead, dt, now, mem, llamada)
     if acepta(text, ofrecida, en_ultimo):
-        return await _proponer(lead, now, now, franja=franja_de(text, now) if tipo == "vaga" else None,
-                               hora_min=hm, tipo=llamada)
+        # пожелание по времени — из этого сообщения или из прошлых (agente кладёт mem["texto_hora"], 2026-10-29)
+        previo = mem.get("texto_hora") or ""
+        franja = franja_de(text, now) if tipo == "vaga" else (
+            franja_de(previo, now) if previo and interpretar(previo, now)[0] == "vaga" else None)
+        return await _proponer(lead, now, now, franja=franja, hora_min=hm, tipo=llamada)
     return None
 
 

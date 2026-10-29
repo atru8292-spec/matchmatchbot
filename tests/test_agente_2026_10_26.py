@@ -170,7 +170,8 @@ async def test_three_questions_all_answered_or_alerted(monkeypatch):
     en_agencia(d, invitado=True)
     res = await d.say(q)
     t = " ".join(all_text(res))
-    assert "inglés" in t and "30 minutos" in t and res.get("sin_respuesta") == ["¿son religiosas?"]
+    # язык девушек ждёт Аню (факт агенту не дается): утверждение без опоры не уходит (2026-10-29)
+    assert "inglés" not in t and "30 minutos" in t and "¿son religiosas?" in res.get("sin_respuesta")
 
 
 # ───────────────────────── 4. первый контакт ─────────────────────────
