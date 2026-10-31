@@ -94,6 +94,12 @@ Instagram вместо фото и алерт `notify_red_social`, «¿Qué?» �
 католичек и запись на 16:00 вместо 15:00) — по условию владелицы **деплой не делался**. Что осталось — в конце отчёта.
 Живой прогон: `scripts/live_eval_real.py` (`EVAL_EXTRA=private/live_eval/owner_lead.json` — её переписка 11-м диалогом).
 
+**Режим agency_mode=agent (2026-10-31, локально, не выкачено):** агент с инструментами как в n8n — `agente_tools.py`,
+`anna_prompt_agente_tools.md`, отчёт `docs/agent_mode_2026-10-31.md`. Включается только ключом
+(`UPDATE app_settings SET value='agent' WHERE key='agency_mode'`), откат — `value='model'`. Живой прогон: её переписка
+8/1/2 (тишина из-за строгой проверки повтора), круг на 4 из 11 диалогов — ошибки есть, деплой не делался.
+Прогон: `scripts/live_eval_real.py` с `EVAL_MODE=agent`, `EVAL_FIJO=private/live_eval/owner_fijo.json` (её переписка дословно).
+
 **На проде:** коммит `d105cb5` (2026-10-29; коммиты `38fa6b2`, `263559c`, `d105cb5`). Перед ним `95c55b7`, `dbd3ec2`,
 `1b344fb`, `3313118` (Meet через OAuth Ани).
 - **Проверено 2026-10-29:** `git log -1` = `d105cb5`, сервис active, `/health` ok, 0 Traceback, токен Ани читает её
