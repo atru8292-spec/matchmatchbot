@@ -477,6 +477,20 @@ _OFICINA_DATOS_RE = re.compile(r"\bnecesito\s+saber\b|\bme\s+falta\s+saber\b|\bp
 _DATOS = ("is_single", "age", "profession")
 
 
+_EDAD_SUELTA_RE = re.compile(r"(?<![\d:$.,/])\b([2-7]\d)\b(?![:.,/]?\d)(?!\s*(?:%|mil\b|pesos|usd|d[oó]lares|hrs?\b|"
+                             r"horas|am\b|pm\b|min|de\s+(?:la|enero|febrero|marzo|abril|mayo|junio|julio|agosto|"
+                             r"septiembre|octubre|noviembre|diciembre)))", re.IGNORECASE)
+
+
+def edad_suelta(texto: str, mem: dict) -> int | None:
+    """«si, soy soltero 36» на её вопрос о возрасте: голое число 28–76 — возраст (её переписка 2026-11-01: код не
+    читал, модель не сохранила, и часы не давались)."""
+    if not any("age" in antirepeticion.slots_preguntados(x) for x in (_turnos_bot(mem) or [[]])[0]):
+        return None
+    nums = _EDAD_SUELTA_RE.findall(re.sub(r"\[[^\]]*\]", " ", texto or ""))
+    return int(nums[0]) if len(nums) == 1 and rag.MIN_AGE <= int(nums[0]) <= rag.MAX_AGE else None
+
+
 def separado(texto: str) -> str | None:
     """«separado» / «divorciado» / «viudo» о себе в сообщении лида."""
     t = texto or ""
@@ -921,6 +935,9 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     meta = {"modo": "agent", "fuentes": []}
     mem["modelo_agencia"] = True
     mem["datos_turno"] = rag.datos_de_texto(texto, mem)
+    edad = edad_suelta(texto, mem) if not lead.get("age") and not (mem["datos_turno"] or {}).get("age") else None
+    if edad:
+        mem["datos_turno"] = {**(mem["datos_turno"] or {}), "age": edad}
     sep = separado(texto) if lead.get("is_single") is not True else None
     if sep:
         mem["datos_turno"] = {**(mem["datos_turno"] or {}), "is_single": True}      # не в браке — как холост

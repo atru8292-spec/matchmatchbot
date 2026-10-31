@@ -287,3 +287,21 @@ async def test_reservar_gives_nombre_email_text(monkeypatch):
                                                      "Ciudad de México?"}, "si", "servicio", {}, [], None)
     r = await t.reservar("2026-10-26T11:00:00-06:00")
     assert r["ok"] and r["siguiente_texto_de_anna"] == servicio.NOMBRE_EMAIL
+
+
+def test_bare_age_after_age_question():
+    mem = {"prior": [{"sender": "anna", "text": "¡Claro! Para eso platícame un poco de ti: ¿eres soltero, cuántos años "
+                                               "tienes y a qué te dedicas?"}]}
+    assert at.edad_suelta("si, soy soltero 36", mem) == 36
+    assert at.edad_suelta("si, a las 11:30", mem) is None and at.edad_suelta("gano 50 mil", mem) is None
+    assert at.edad_suelta("si 36", {"prior": [{"sender": "anna", "text": "¿A qué te dedicas?"}]}) is None
+
+
+@pytest.mark.asyncio
+async def test_bare_age_saved_then_hours(monkeypatch):
+    d, g = dialogo(monkeypatch, {"interest": "agency"}, {"36": [fin(["¿A qué te dedicas?"])]})
+    agencia(d)
+    d._add("lead", "Si, hagamos la llamada")
+    d._add("anna", "¡Claro! Para eso platícame un poco de ti: ¿eres soltero, cuántos años tienes y a qué te dedicas?")
+    res = await d.say("si, soy soltero 36")
+    assert res["extracted"]["age"] == 36 and res["extracted"]["is_single"] is True

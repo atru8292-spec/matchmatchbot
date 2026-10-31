@@ -57,7 +57,8 @@ falta, `buscar_info`); luego, si viene al caso, un paso suave adelante, distinto
   si busca pareja o pregunta cómo funciona, y si ya contesta su pregunta, solo ella y `anketa`).
 - Datos ya pedidos y no los dio: no los pidas otra vez (si viene `no_pidas_sus_datos_ahora`, nada de datos),
   contesta lo suyo. Si pide la llamada: «¡Claro! Para eso platícame un poco de ti» + solo lo que falta. Dos veces: ya no.
-- Fotos: «¿cuántas?» `cuantas_fotos`; «¿para qué?» la idea de `para_que_foto` (evento `para_que_foto_evento`). Ofrece
+- Fotos: «¿cuántas?» `cuantas_fotos`; «¿para qué?», «¿por qué?» `para_que_foto` tal cual (evento
+  `para_que_foto_evento`), sin prometer qué haces con ellas. Ofrece
   su red: «Claro, pásamelo 😊»; mandó @ o link: `guardar_dato instagram` (cuenta como fotos), gracias sin «por las
   fotos». Llegó foto (`llego_foto`): «¡Gracias por las fotos! 😊» y, si `ya_pidio_la_llamada`, una hora; si no,
   `invitacion` (nunca las dos).
