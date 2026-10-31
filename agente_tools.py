@@ -318,8 +318,11 @@ class Turno:
         self.reserva_extra = {"meet_link": res.meet_link, "event_id": res.event_id}
         conf = booking.message_for(res, con_link=False)
         self.suyos.append(conf)
-        return {"ok": True, "texto_confirmacion": conf,
-                "siguiente": "nombre_email" if not lead_q.get("email") else "enviar_link"}
+        if lead_q.get("email"):
+            return {"ok": True, "texto_confirmacion": conf, "siguiente": "enviar_link"}
+        self.suyos.append(servicio.NOMBRE_EMAIL)
+        return {"ok": True, "texto_confirmacion": conf, "siguiente_texto_de_anna": servicio.NOMBRE_EMAIL,
+                "nota": "Manda texto_confirmacion y siguiente_texto_de_anna tal cual, cada uno aparte."}
 
     def _consintio(self, dt: datetime) -> bool:
         """Ясное «да»: он сам назвал это время, или бот предложил его в прошлом ответе и он согласился."""
@@ -504,9 +507,9 @@ def _pide_datos(b: str, falta: set[str]) -> bool:
 
 
 def anketa_bloqueada(t: "Turno") -> str | None:
-    """Анкету не спрашивать снова (решение владелицы 2026-11-01): ушла в приветствии или в прошлом ответе — сейчас не
-    спрашивать (кроме случая, когда он сам просит звонок); спросили уже дважды — больше не просить, ответить и ждать.
-    Он в этом сообщении дал часть данных — спросить недостающее можно."""
+    """Анкету не спрашивать снова (решение владелицы 2026-11-01): уже ушла (в приветствии или в ответе) — снова только
+    когда он сам просит звонок или прошло три ответа без неё; спросили уже дважды — больше не просить, ответить и
+    ждать. Он в этом сообщении дал часть данных — спросить недостающее можно."""
     falta = set(agente.faltan_datos(t._lead_q())) & set(_DATOS)
     if not falta:
         return None
@@ -517,8 +520,8 @@ def anketa_bloqueada(t: "Turno") -> str | None:
     if len(pidio) >= 2:
         return ("Ya le pediste sus datos dos veces: no se los vuelvas a pedir. Contesta lo suyo con calma y espera a "
                 "que te los dé.")
-    if pidio and pidio[0] == 0 and not rag._CALL_RE.search(t.texto or ""):
-        return "Se los pediste en tu mensaje anterior: ahora no se los vuelvas a pedir, solo contesta lo suyo."
+    if pidio and pidio[0] < 3 and not rag._CALL_RE.search(t.texto or ""):
+        return "Ya se los pediste hace poco: ahora no se los vuelvas a pedir, solo contesta lo suyo."
     return None
 
 
@@ -616,7 +619,8 @@ Revisa solo esto:
    = no te entendió: hay que explicarlo de otra forma, no repetir).
 2. ¿Repite algo que ya dijo antes en la conversación (por el sentido, no por las palabras), o le pregunta algo que él
    ya contestó?
-3. ¿Afirma algo de la agencia, el evento, las mujeres, precios, religión, registro, pagos, resultados o fechas que NO
+3. ¿Afirma algo de la agencia, el evento, las mujeres, precios, religión, registro, pagos, resultados, fechas o qué
+   se hace con sus fotos y datos (privacidad) que NO
    esté en las herramientas, en los textos fijos de Anna ni en la conversación?
 4. ¿El paso hacia adelante es oportuno y suave? Las fotos se piden solo cuando ya dijo si es soltero, su edad y a qué
    se dedica; una hora solo después de sus datos y fotos (o su Instagram); sin presión; si él quiere saber más, basta
@@ -666,7 +670,7 @@ async def autoexamen(t: Turno, ctx: dict, burbujas: list[str]) -> list[str]:
              "herramientas": t.registro[-8:],
              "textos_fijos": [x for x in dict.fromkeys(t.suyos + [y for ts in t.listos.values() for y in ts])
                               if x in burbujas],
-             "evento_actual": ctx.get("evento_actual"), "borrador": burbujas}
+             "evento_actual": ctx.get("evento_actual"), "ahora_cdmx": ctx.get("ahora_cdmx"), "borrador": burbujas}
     t.revisiones += 1
     try:
         res = await rag._chat(MODELO_REVISION, REVISION_PROMPT, datos, t.cost, max_tokens=400, temperature=0, retries=1)
@@ -699,7 +703,8 @@ def _promete(x: str, t: "Turno | None" = None) -> bool:
     queda mejor?») — не обещание. Квалифицированному лиду, которому уже предлагали время, «y te aparto la llamada» —
     можно; нельзя только сказать, что записан."""
     calificado = t is not None and agenda.falta_calificacion(t._lead_q()) is None and bool(
-        t.slots or agenda.ofrecido(t.mem.get("ultimo_mensaje_anna") or "", agenda.ahora()))
+        t.slots or t._lead_q().get("videocall_event_id")
+        or agenda.ofrecido(t.mem.get("ultimo_mensaje_anna") or "", agenda.ahora()))
     if calificado:
         return bool(_HECHO_RE.search(x))
     if _COMPROMISO_RE.search(x):
@@ -869,6 +874,7 @@ async def preparar(t: Turno) -> dict:
     if texto and (agente.has_q(texto) or interes.pregunta_evento(texto) or len(texto) > 80):
         try:
             r = await t.buscar_info(texto[:500])
+            t.registro.append({"herramienta": "buscar_info", "argumentos": {"pregunta": texto[:500]}, "resultado": r})
             if r.get("fichas"):
                 extra["fichas_para_su_mensaje"] = r["fichas"]
         except Exception:
@@ -881,6 +887,7 @@ async def preparar(t: Turno) -> dict:
             and agenda.interpretar(t.texto or "", agenda.ahora())[0] == "nada":
         try:
             extra["horas_libres"] = await t.horarios_libres()
+            t.registro.append({"herramienta": "horarios_libres", "argumentos": {}, "resultado": extra["horas_libres"]})
         except Exception:
             logger.exception("agent: часы заранее не получились — модель спросит сама")
     evento = t.tipo() == "evento"
@@ -890,6 +897,11 @@ async def preparar(t: Turno) -> dict:
         if t._paso_no_toca(n, ts) is None:
             t.listos[n] = ts
     extra["textos_de_anna_para_este_paso"] = t.listos
+    # то, что защита кодом всё равно не пропустит, — заранее (меньше переписываний)
+    no = anketa_bloqueada(t)
+    if no:
+        extra["no_pidas_sus_datos_ahora"] = no
+    extra["llego_foto"] = foto_llego(t)
     return extra
 
 

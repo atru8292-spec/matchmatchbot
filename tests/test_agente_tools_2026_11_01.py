@@ -160,18 +160,20 @@ async def test_anketa_not_repeated_right_after_greeting(monkeypatch):
     agencia(d)
     res = await d.say("¿Y dónde viven?")
     assert all_text(res) == ["Algunas viven en sus países y otras ya en el extranjero 😊"]
-    assert "mensaje anterior" in g.correcciones[0]
+    assert "hace poco" in g.correcciones[0]
 
 
 @pytest.mark.asyncio
-async def test_anketa_second_time_allowed_after_a_turn_third_not(monkeypatch):
+async def test_anketa_second_time_allowed_after_three_turns_third_not(monkeypatch):
     d, g = dialogo(monkeypatch, {"interest": "agency"}, {"x": [fin(["Claro 😊 ¿Eres soltero?"]), fin(["Claro 😊 ¿Eres soltero?"]),
                                                                    fin(["Claro 😊"])]})
     agencia(d)
-    d._add("lead", "¿y de dónde son?")
-    d._add("anna", "De Rusia, Ucrania y Bielorrusia 😊")
+    for q, a in (("¿y de dónde son?", "De Rusia, Ucrania y Bielorrusia 😊"), ("¿y viven aquí?", "Muchas sí 😊"),
+                 ("¿y hablan español?", "Algunas sí 😊")):
+        d._add("lead", q)
+        d._add("anna", a)
     res = await d.say("x ¿y cómo eligen?")
-    assert all_text(res) == ["Claro 😊 ¿Eres soltero?"]                 # второй раз — через ход, можно
+    assert all_text(res) == ["Claro 😊 ¿Eres soltero?"]                 # второй раз — через три ответа, можно
     res = await d.say("x ok, interesante")
     assert all_text(res)[-1] == "Claro 😊" and "dos veces" in g.correcciones[-1]
 
@@ -265,3 +267,23 @@ def test_prompt_shorter_keeps_examples():
               "llamar_a_anya", "horarios_libres", "reservar", "enviar_link", "perfil", "separado"):
         assert x in prompt
 
+
+
+@pytest.mark.asyncio
+async def test_context_tells_not_to_ask_data_and_photo_flag(monkeypatch):
+    d, g = dialogo(monkeypatch, {"interest": "agency"}, {"dónde": [fin(["En sus países 😊"])]})
+    agencia(d)
+    await d.say("¿Y dónde viven?")
+    assert g.contextos[0]["no_pidas_sus_datos_ahora"] and g.contextos[0]["llego_foto"] is False
+
+
+@pytest.mark.asyncio
+async def test_reservar_gives_nombre_email_text(monkeypatch):
+    d, g = dialogo(monkeypatch, CALIF)
+    agencia(d)
+    d._add("anna", "Estás disponible lunes 26 de octubre a las 11:00 AM, hora de Ciudad de México?")
+    t = at.Turno({**d.lead}, {"prior": d.prior if hasattr(d, "prior") else [],
+                              "ultimo_mensaje_anna": "Estás disponible lunes 26 de octubre a las 11:00 AM, hora de "
+                                                     "Ciudad de México?"}, "si", "servicio", {}, [], None)
+    r = await t.reservar("2026-10-26T11:00:00-06:00")
+    assert r["ok"] and r["siguiente_texto_de_anna"] == servicio.NOMBRE_EMAIL
