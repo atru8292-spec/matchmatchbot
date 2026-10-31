@@ -38,7 +38,10 @@ STOP_USD = float(os.environ.get("EVAL_STOP_USD", 2.5))
 SPENT_BEFORE = float(os.environ.get("EVAL_SPENT", 0))
 OUT = Path(os.environ.get("EVAL_OUT", "private/live_eval/run.jsonl"))
 SIM_MODEL = "gpt-4.1-mini"
-AJUSTES = {**SETTINGS, **VENTANAS, "agency_mode": "model", "event_theme_phrase": "Esta vez es una noche de máscaras 🎭"}
+AJUSTES = {**SETTINGS, **VENTANAS, "agency_mode": os.environ.get("EVAL_MODE", "model"),
+           "event_theme_phrase": "Esta vez es una noche de máscaras 🎭"}
+# EVAL_FIJO — диалог дословно, без симулятора: {"prefijo": [[кто, текст], …], "mensajes": [текст или "[FOTO]", …]}
+FIJO = os.environ.get("EVAL_FIJO")
 STATE = {"usd": 0.0, "stopped": None, "calls": 0}
 REAL_POST = ai._openai_post
 REAL_EMBED = rag._embed_batch
@@ -101,9 +104,11 @@ async def sim_lead(lead: dict, conv: list[dict]) -> dict:
     return json.loads(r.json()["choices"][0]["message"]["content"])
 
 
-async def correr(lead: dict, fh) -> None:
+async def correr(lead: dict, fh, fijo: dict | None = None) -> None:
     mp = MonkeyPatch()
-    d = Dialog(mp, lead={"whatsapp_name": ""}, settings=AJUSTES)
+    d = Dialog(mp, lead={"whatsapp_name": "", **({"interest": "agency"} if fijo else {})}, settings=AJUSTES)
+    for w, x in (fijo or {}).get("prefijo") or []:
+        d._add(w, x)
     agenda_stub.Calendario(mp, d.lead, now=agenda_stub.NOW)
     mp.setattr(rag, "_embed_batch", REAL_EMBED)      # харнесс подменяет — здесь настоящие (через счётчик)
     mp.setattr(rag, "_chat", REAL_CHAT)
@@ -112,9 +117,10 @@ async def correr(lead: dict, fh) -> None:
         return None
     mp.setattr(rag, "_sleep", _sin_pausa)             # после стопа — без пауз повторов
     conv: list[tuple[str, str]] = []
-    texto = next(m["t"] for m in lead["conv"] if m["w"] == "lead")
+    cola = list((fijo or {}).get("mensajes") or [])
+    texto = cola.pop(0) if fijo else next(m["t"] for m in lead["conv"] if m["w"] == "lead")
     try:
-        for n in range(TURNS):
+        for n in range(TURNS if not fijo else 40):
             # «[FOTO] Aquí te mando…» — фото и текст в одном сообщении (как фото с подписью)
             foto = "[FOTO]" in texto or texto.strip() == "[photo received]"
             resto = texto.replace("[FOTO]", " ").replace("[photo received]", " ").strip()
@@ -133,6 +139,11 @@ async def correr(lead: dict, fh) -> None:
             fh.write(json.dumps(fila, ensure_ascii=False) + "\n")
             fh.flush()
             print(f"{lead['lead']} #{n + 1} {fila['cliente'][:60]!r} → {bot}", file=sys.stderr)
+            if fijo:
+                if not cola:
+                    break
+                texto = cola.pop(0)
+                continue
             if n + 1 >= TURNS:
                 break
             sig = await sim_lead(lead, conv)
@@ -157,7 +168,9 @@ async def main() -> int:
     ai._openai_post = post
     knowledge._seed_embeddings.clear()
     with OUT.open("w", encoding="utf-8") as fh:
-        for lid in LEADS:
+        if FIJO:
+            await correr({"lead": "FIJO", "conv": []}, fh, json.loads(Path(FIJO).read_text(encoding="utf-8")))
+        for lid in ([] if FIJO else LEADS):
             if STATE["stopped"]:
                 break
             await correr(leads[lid], fh)
