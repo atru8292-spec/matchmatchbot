@@ -235,3 +235,48 @@ async def test_not_single_suerte(monkeypatch):
         ("tool", "guardar_dato", {"campo": "soltero", "valor": "no"}), fin(["Ok"])]})
     agencia(d)
     assert all_text(await d.say("pues tengo novia pero quiero conocer")) == [servicio.SUERTE]
+
+
+# ── её переписка в режиме agent (живой прогон 2026-10-31) ──
+
+@pytest.mark.asyncio
+async def test_fotos_refused_while_data_missing(monkeypatch):
+    puente = "¡Claro! Para eso platícame un poco de ti, ¿eres soltero, cuántos años tienes y a qué te dedicas?"
+    d, g = dialogo(monkeypatch, {"interest": "agency"}, {"hagamos": [
+        ("tool", "texto_anya", {"nombre": "fotos"}), fin([puente])]})
+    agencia(d)
+    d._add("lead", "De qué países son las chicas?")
+    d._add("anna", "Son de Rusia, Ucrania y Bielorrusia.")
+    assert all_text(await d.say("Si, hagamos la llamada")) == [puente]
+
+
+@pytest.mark.asyncio
+async def test_her_text_copied_without_tool_also_checked(monkeypatch):
+    d, g = dialogo(monkeypatch, {"interest": "agency", "is_single": True, "age": 36},
+                   {"36": [fin(["¿A qué te dedicas?", servicio.FOTOS]), fin(["¿A qué te dedicas?"])]})
+    agencia(d)
+    assert all_text(await d.say("si, soy soltero 36")) == ["¿A qué te dedicas?"] and "faltan sus datos" in g.correcciones[0]
+
+
+@pytest.mark.asyncio
+async def test_her_text_not_repeated_within_three_turns(monkeypatch):
+    nuevo = "Te pregunto por tus fotos 😊 Si prefieres, me pasas tu Instagram."
+    d, g = dialogo(monkeypatch, {**CALIF, "photo_received": False}, {"Qué": [
+        ("tool", "texto_anya", {"nombre": "para_que_foto"}), fin([nuevo])]})
+    agencia(d)
+    d._add("anna", servicio.FOTOS)
+    d._add("lead", "¿Por qué es necesario?")
+    d._add("anna", servicio.PARA_QUE_FOTO)
+    d._add("lead", "¿Puedo enviarte mi Instagram?")
+    d._add("anna", "Claro, pásamelo 😊")
+    assert all_text(await d.say("¿Qué?")) == [nuevo]
+
+
+@pytest.mark.asyncio
+async def test_instagram_offer_is_not_a_nick(monkeypatch):
+    d, g = dialogo(monkeypatch, {**CALIF, "photo_received": False}, {"Instagram": [
+        ("tool", "guardar_dato", {"campo": "instagram", "valor": "pendiente"}), fin(["Claro, pásamelo 😊"])]})
+    agencia(d)
+    d._add("anna", servicio.FOTOS)
+    res = await d.say("¿Puedo enviarte mi Instagram?")
+    assert all_text(res) == ["Claro, pásamelo 😊"] and not res["extracted"].get("photo_received") and not res.get("aviso_red_social")

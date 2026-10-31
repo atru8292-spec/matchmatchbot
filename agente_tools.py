@@ -142,8 +142,36 @@ class Turno:
             out = _textos().get(n, [])
         if not out:
             return {"error": f"No existe el texto «{nombre}». Nombres: {', '.join(sorted(_textos()))}, precio_evento, boleto."}
+        no = self._paso_no_toca(n, out)
+        if no:
+            return {"error": no}
         self.suyos += out
         return {"textos": out, "nota": "Ponlos tal cual, cada uno como mensaje aparte."}
+
+    def _paso_no_toca(self, n: str, textos: list[str]) -> str | None:
+        """Её текст шага — когда шаг наступил (проверка действия, решение владелицы 2026-10-31): FOTOS — когда данные
+        есть, а фото нет; приглашение — после данных и фото; анкета — пока данных нет; «nombre_email» — после записи.
+        Тот же текст в последних трёх ответах — не повторять."""
+        lead = self._lead_q()
+        lead["_calif"] = {"tenemos": {k: bool(v) for k, v in (memory.calificacion(
+            lead, self.mem.get("ya_hecho") or {}, self.texto, self.mem.get("ultimo_mensaje_anna")).get("tenemos") or {}).items()}}
+        datos_faltan = [agente.NOMBRE_FALTA[k] for k in agente.faltan_datos(lead)]
+        foto = bool(lead.get("photo_received"))
+        if n == "fotos" and datos_faltan:
+            return "Todavía no: primero faltan sus datos (" + ", ".join(datos_faltan) + "). Pídelos tú, corto."
+        if n == "fotos" and foto:
+            return "Ya tienes sus fotos (o su Instagram)."
+        if n in ("invitacion", "invitacion_corta", "invitacion_evento") and agenda.falta_calificacion(lead):
+            return "Todavía no lo invites: primero faltan " + ", ".join(
+                agente.NOMBRE_FALTA[k] for k in agenda.falta_calificacion(lead)) + "."
+        if n in ("anketa", "anketa_evento") and not datos_faltan:
+            return "Ya tienes sus datos: no se los pidas."
+        if n == "nombre_email" and not (self.reserva or lead.get("videocall_event_id")):
+            return "Primero agenda la llamada (reservar)."
+        recientes = antirepeticion.normalizar(agente.turno_bot(self.mem, 3))
+        if all(antirepeticion.normalizar(x) in recientes for x in textos):
+            return "Ya lo mandaste hace poco: no lo repitas. Dilo de otra forma o contesta otra cosa."
+        return None
 
     async def guardar_dato(self, campo: str = "", valor: str = "") -> dict:
         v = str(valor or "").strip()
@@ -163,8 +191,14 @@ class Turno:
             if not m:
                 return {"error": "No parece un email."}
             self.datos["email"] = m.group(0)
-        elif campo == "instagram" and v:
-            self.red = v
+        elif campo == "instagram":
+            # только настоящий ник или ссылка, которые он прислал (не «pendiente», не «foto»)
+            red = agente.red_social(v if v.startswith(("@", "http", "instagram", "www")) else "@" + v) \
+                if re.fullmatch(r"@?[A-Za-z0-9_.]{3,30}|(?:https?://)?(?:www\.)?\S+\.com/\S+", v) else None
+            if not red or v.lower().strip("@") in ("pendiente", "foto", "fotos", "instagram", "si", "no") \
+                    or not (red in self.texto or red.lstrip("@") in self.texto):
+                return {"error": "Guarda solo el @ o el link que él mandó en este mensaje."}
+            self.red = red
             self.datos["photo_received"] = True
         elif campo == "preferencia_horario" and v:
             self.preferencia = v
@@ -392,6 +426,13 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
     if torcidos:
         notas.append(f"Estos mensajes parecen un texto de Anna cambiado: {torcidos}. Ponlo exactamente como lo da "
                      "texto_anya o escríbelo con tus palabras.")
+    # её текст шага прямо в ответе, без texto_anya (скопирован из истории) — те же правила шага
+    for b in burbujas:
+        for n, ts in _textos().items():
+            if b in ts and b not in t.suyos:
+                no = t._paso_no_toca(n, [b])
+                if no:
+                    notas.append(f"«{b[:60]}»: {no}")
     sis = [b for b in burbujas if agente._SISTEMA_RE.search(b)]
     if sis:
         notas.append(f"No hables del sistema ni de bots: {sis}.")
