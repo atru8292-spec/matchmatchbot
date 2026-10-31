@@ -95,7 +95,9 @@ Instagram вместо фото и алерт `notify_red_social`, «¿Qué?» �
 Живой прогон: `scripts/live_eval_real.py` (`EVAL_EXTRA=private/live_eval/owner_lead.json` — её переписка 11-м диалогом).
 
 **Режим agency_mode=agent (2026-10-31, локально, не выкачено):** агент с инструментами как в n8n — `agente_tools.py`,
-`anna_prompt_agente_tools.md`, отчёт `docs/agent_mode_2026-10-31.md`. Включается только ключом
+`anna_prompt_agente_tools.md`, отчёт `docs/agent_mode_2026-10-31.md` (версия 2: самопроверка моделью
+`AGENT_REVISION_MODEL`, по умолчанию gpt-4.1-mini; в коде — только жёсткая защита). Версия 2: её переписка 9/2/0 (с
+самопроверкой gpt-4.1), круг 7 из 11 диалогов 29/6/5, ≈ $0.0125 на ответ — деплой не делался. Включается только ключом
 (`UPDATE app_settings SET value='agent' WHERE key='agency_mode'`), откат — `value='model'`. Живой прогон: её переписка
 8/1/2 (тишина из-за строгой проверки повтора), круг на 4 из 11 диалогов — ошибки есть, деплой не делался.
 Прогон: `scripts/live_eval_real.py` с `EVAL_MODE=agent`, `EVAL_FIJO=private/live_eval/owner_fijo.json` (её переписка дословно).
