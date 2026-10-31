@@ -48,7 +48,7 @@ async def test_instagram_nick_counts_as_photo_and_alerts(monkeypatch):
     t = all_text(res)
     assert res.get("aviso_red_social") == "@juan.abogado36" and res["extracted"].get("photo_received") is True
     assert servicio.FOTOS not in t and not any("por las fotos" in x for x in t)
-    assert t[-1].startswith("Estás disponible")          # звонок она уже просила — сразу время
+    assert t[-1] == servicio.INVITACION                  # ник вместо фото — дальше её приглашение (решение 2026-10-31)
 
 
 def test_social_detector():
@@ -137,3 +137,40 @@ async def test_no_preference_question_next_to_service_explanation(monkeypatch):
     ya_saludo(d)
     t = all_text(await d.say("Quiero algo serio. ¿Cómo funciona la selección? ¿Cuántas mujeres me presentarías?"))
     assert interes.PREGUNTA_PREFERENCIA not in t and servicio.bienvenida_tras_saludo() in t
+
+
+# ── уточнение владелицы 2026-10-31 ──
+
+@pytest.mark.asyncio
+async def test_que_same_meaning_regenerated(monkeypatch):
+    """«¿Qué?» → «Solo es para uso interno, así sé con quién platico.» после «Solo es para uso interno, no se comparte con
+    nadie.» — похоже по смыслу и словам: переписать, а не слать."""
+    prev = "Solo es para uso interno, no se comparte con nadie."
+    rep = "Solo es para uso interno, así sé con quién platico."
+    nuevo = "Perdón, me expliqué mal 😊 Te preguntaba si puedes mandarme fotos, o si prefieres tu Instagram."
+    d, g = dialogo(monkeypatch, DATOS, guion={"Qué": [r([rep]), r([nuevo])]})
+    _hasta_fotos(d)
+    d._add("lead", "¿Puedo enviarte mi Instagram?")
+    d._add("anna", prev)
+    t = all_text(await d.say("¿Qué?"))
+    assert rep not in t and t == [nuevo] and "aviso_no_entiende" in g.contextos[-1]
+
+
+def test_meaning_similarity():
+    assert agente._parecida("Solo es para uso interno, así sé con quién platico.",
+                            "Solo es para uso interno, no se comparte con nadie.")
+    assert not agente._parecida("Son de Rusia, Ucrania y Bielorrusia.", "Solo es para uso interno, no se comparte con nadie.")
+
+
+@pytest.mark.asyncio
+async def test_call_before_anketa_bridge_explains_why(monkeypatch):
+    """«Si, hagamos la llamada» до анкеты: «Claro, con gusto.» / вопросы — без связки. Модель знает: сказать, зачем."""
+    puente = "¡Claro! Para eso platícame un poco de ti, ¿a qué te dedicas?"
+    d, g = dialogo(monkeypatch, {"interest": "agency", "is_single": True, "age": 36}, guion={"hagamos": [r([puente])]})
+    en_agencia(d)
+    d._add("lead", "De qué países son las chicas?")
+    d._add("anna", "Son de Rusia, Ucrania y Bielorrusia.")
+    t = all_text(await d.say("Si, hagamos la llamada"))
+    assert t == [puente]
+    ctx = g.contextos[-1]
+    assert "Para eso platícame un poco de ti" in ctx["estado_lead"]["llamada"]

@@ -989,13 +989,41 @@ def sin_apoyo(burbujas: list[str], fuentes: list[str]) -> list[str]:
     return malas
 
 
+_COMUNES = {"es", "la", "el", "los", "las", "de", "del", "que", "y", "no", "se", "con", "a", "en", "un", "una", "por",
+            "me", "te", "lo", "le", "mi", "tu", "su", "al", "o", "si", "sí", "ya", "muy", "más", "mas"}
+
+
+def _palabras(t: str) -> set[str]:
+    return {w for w in re.findall(r"\w+", cobertura._norm(t)) if w not in _COMUNES and not w.isdigit()}
+
+
+def _parecida(x: str, y: str) -> bool:
+    """Похоже по смыслу и словам: 60% слов короткой фразы есть в другой («Solo es para uso interno, así sé con quién
+    platico» ~ «Solo es para uso interno, no se comparte con nadie», переписка 2026-10-30)."""
+    a, b = _palabras(x), _palabras(y)
+    return min(len(a), len(b)) >= 4 and len(a & b) >= 0.6 * min(len(a), len(b))
+
+
+def _textos_suyos(mem: dict) -> list[str]:
+    """Её тексты, которые ставит код (шаблоны, приветствия из базы, приглашения) — это не свои фразы модели."""
+    by_id = mem.get("by_id") or {}
+    return (list(servicio.TEXTOS) + [agenda.INVITA_EVENTO, INVITA_PRECIO, NO_PUEDE_EVENTO, GRACIAS_FOTOS, EN_LLAMADA]
+            + [r_.get("contenido_es") or "" for k, r_ in by_id.items() if str(k).startswith("greeting")])
+
+
 def repetidas(burbujas: list[str], mem: dict) -> list[str]:
-    """Своя фраза из прошлых ответов бота (не её тексты и не вопрос о данных) — повтор."""
+    """Своя фраза из прошлых ответов бота (не её тексты и не вопрос о данных) — повтор: та же фраза в последних
+    сообщениях или похожая по смыслу и словам в последних трёх ответах (решение владелицы 2026-10-31)."""
+    suyos = [antirepeticion.normalizar(t) for t in _textos_suyos(mem) if t]
+    propia = lambda x: not any(antirepeticion.normalizar(x) in t_ for t_ in suyos)  # noqa: E731
     previas = [x for t in rag._salientes(mem, 8) for x in (rag._sentences(t) or [t])
-               if not any(x in t_ for t_ in servicio.TEXTOS) and len(re.findall(r"\w+", x)) > 3]
+               if propia(x) and len(re.findall(r"\w+", x)) > 3]
+    tres = [x for t in turno_bot(mem, 3).split("\n") if t.strip() for x in (rag._sentences(t) or [t])
+            if propia(x) and not _SIN_DATO_RE.search(x)]
     return [x for b in burbujas for x in (rag._sentences(b) or [b])
             if len(re.findall(r"\w+", x)) > 3 and not ("?" in x and antirepeticion.slots_preguntados(x) & set(_DATOS))
-            and antirepeticion.es_repeticion(x, previas)]
+            and not _SIN_DATO_RE.search(x)
+            and (antirepeticion.es_repeticion(x, previas) or any(_parecida(x, y) for y in tres))]
 
 
 _INVITA_PROPIA_RE = re.compile(r"siguiente\s+paso\s+es|podemos\s+(?:tener|hacer|agendar)|te\s+gustar[ií]a\s+(?:tener|hacer|una)|"
@@ -1046,6 +1074,11 @@ _PIDE_ENVIO_RE = re.compile(r"\b(?:me\s+)?(?:las|los|la|lo)\s+(?:mandas|env[ií]
 _HORA_FRASE_RE = re.compile(r"\bhora\b|horario|disponible|te\s+queda|te\s+acomoda|te\s+viene\s+bien", re.IGNORECASE)
 # ник или ссылка на соцсеть лида (вместо фото, 2026-10-31)
 _RED_RE = re.compile(r"(?:instagram\.com|facebook\.com|fb\.com|tiktok\.com)/[@\w./-]+|(?<![\w.])@[A-Za-z0-9_.]{2,30}\b")
+
+
+# лид не понял ответ («¿Qué?», «no entiendo», «¿cómo?»), переписка 2026-10-30
+_NO_ENTIENDE_RE = re.compile(r"^\W*(?:qu[eé]|c[oó]mo|mande|eh|perd[oó]n)\W*$|no\s+(?:te\s+)?entiend|no\s+entend[ií]|"
+                             r"no\s+comprendo|a\s+qu[eé]\s+te\s+refieres|qu[eé]\s+quieres\s+decir", re.IGNORECASE)
 
 
 def red_social(texto: str) -> str | None:
@@ -1152,7 +1185,8 @@ def estado_lead(lead: dict, mem: dict, texto: str, ruta: str) -> dict:
         llamada = "no: no cumple los requisitos (el sistema se encarga)"
     else:
         llamada = ("todavía no: primero falta " + ", ".join(NOMBRE_FALTA[k] for k in pend) +
-                   ". No propongas hora, no digas que la agendas ni que le avisas la hora.")
+                   ". No propongas hora, no digas que la agendas ni que le avisas la hora. Si la pide: sí, corto, y "
+                   "di por qué preguntas, por ejemplo «¡Claro! Para eso platícame un poco de ti…», luego solo lo que falta.")
     if ruta == "evento":
         siguiente = _siguiente(lead, mem, texto, ruta)
     elif agendada:
@@ -1197,7 +1231,8 @@ def nota_calificacion(falta: list[str], mem: dict) -> str:
     pide = ("El sistema añade el texto de Anna con lo que falta: tú no lo preguntes." if primera else
             "En vez de la llamada pide con tus palabras, corto, lo que falta (una o dos cosas).")
     return (f"Corrección: todavía no puedes proponer hora, decir que agendas la llamada ni que le avisas la hora: "
-            f"falta {que}. Reescribe tu respuesta: contesta lo que preguntó, puedes decir que sí con gusto, y "
+            f"falta {que}. Reescribe tu respuesta: contesta lo que preguntó, di que sí y por qué preguntas antes "
+            f"(«¡Claro! Para eso platícame un poco de ti…»), y "
             f"{pide} Mismo formato JSON.")
 
 
@@ -1499,8 +1534,12 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     falta_antes = agenda.falta_calificacion(lead_turno)
     if bloqueo and falta_antes:
         context["aviso"] = ("Quiere la llamada, pero todavía falta " + ", ".join(NOMBRE_FALTA[k] for k in falta_antes) +
-                            ". No le propongas hora ni le digas que la agendas o que le avisas la hora: dile que sí con "
-                            "gusto, corto, y pide lo que falta.")
+                            ". No le propongas hora ni le digas que la agendas o que le avisas la hora. Dile que sí y por "
+                            "qué le preguntas antes, por ejemplo «¡Claro! Para eso platícame un poco de ti…», y pide solo "
+                            "lo que falta.")
+    if _NO_ENTIENDE_RE.search(texto):
+        context["aviso_no_entiende"] = ("No entendió tu último mensaje. Explícalo otra vez, corto y con otras palabras "
+                                        "(no repitas tu frase), o contesta lo que de verdad preguntó antes.")
     registro: list[dict] = []
     try:
         out, fichas, consultas = await conversar(context, _pool(recs, ruta_pool, texto), settings, cost, registro)
@@ -1675,7 +1714,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         suyos = [x for x in suyos if x not in (servicio.FOTOS, servicio.ANKETA, servicio.INVITACION,
                                                servicio.INVITACION_CORTA) and not servicio.es_invitacion(x)]
         if not cita_msgs and not lead.get("videocall_event_id") and not rag.lead_rechazo_llamada(mem) \
-                and agenda.falta_calificacion(lead_fin) is None and (quiere_llamada or quiso_llamada(mem, texto)):
+                and agenda.falta_calificacion(lead_fin) is None and (quiere_llamada or quiso_llamada(mem, texto)) \
+                and not red:      # вместо фото — ник: дальше её приглашение на звонок (решение владелицы 2026-10-31)
             # уже просил звонок (или согласился раньше) — после фото сразу время, без её приглашения (прогон 2026-10-29, L039)
             cita = await _agenda(agenda.slot_para_modelo(lead_fin, texto_hora(texto, mem), agenda.HORA_MIN_LEAD))
             cita_msgs = list((cita or {}).get("messages") or []) if not _bloqueo(cita) else []
