@@ -507,7 +507,9 @@ Revisa solo esto:
    («me falta saber», «para avanzar», «quedo atenta», «cualquier duda»), sin halagos, máximo 2 emojis, máximo una
    pregunta, 1 a 3 mensajes (más solo si va un texto fijo de Anna).
 Los textos fijos de Anna (vienen en «textos_fijos») están bien tal cual: no los critiques por su ortografía o estilo.
-No inventes problemas: si está bien, ok. Responde solo JSON:
+Marca solo problemas claros que el cliente notaría o que rompen estas reglas. No pidas añadir temas nuevos (el evento,
+más horarios, más detalles) ni cambiar lo que ya está bien: ofrecer una sola hora está bien. Si está bien, ok.
+Responde solo JSON:
 {"ok": true} o {"ok": false, "problemas": [{"problema": "...", "como_arreglar": "..."}]}"""
 
 
