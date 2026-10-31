@@ -158,9 +158,9 @@ class Turno:
         """Её текст шага — когда шаг наступил (проверка действия, решение владелицы 2026-10-31): FOTOS — когда данные
         есть, а фото нет; приглашение — после данных и фото; анкета — пока данных нет; «nombre_email» — после записи.
         Тот же текст в последних трёх ответах — не повторять."""
+        # только то, что он точно сказал (профиль и guardar_dato): эвристика «ответ после вопроса» принимала «soltero» за
+        # профессию (её переписка, ход 4)
         lead = self._lead_q()
-        lead["_calif"] = {"tenemos": {k: bool(v) for k, v in (memory.calificacion(
-            lead, self.mem.get("ya_hecho") or {}, self.texto, self.mem.get("ultimo_mensaje_anna")).get("tenemos") or {}).items()}}
         datos_faltan = [agente.NOMBRE_FALTA[k] for k in agente.faltan_datos(lead)]
         foto = bool(lead.get("photo_received"))
         if n == "fotos" and datos_faltan:
@@ -174,6 +174,8 @@ class Turno:
             return "Él ya pidió la llamada: no lo invites, ofrécele una hora de horarios_libres."
         if n in ("anketa", "anketa_evento") and not datos_faltan:
             return "Ya tienes sus datos: no se los pidas."
+        if n == "suerte" and not (self.datos.get("is_single") is False or lead.get("is_single") is False):
+            return "«Suerte!» es solo cuando no está soltero o ya sale con alguien."
         if n == "nombre_email" and not (self.reserva or lead.get("videocall_event_id")):
             return "Primero agenda la llamada (reservar)."
         recientes = antirepeticion.normalizar(agente.turno_bot(self.mem, 3))
@@ -493,7 +495,8 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
 
 # ───────────────────────── самопроверка моделью (как Аня перед отправкой) ─────────────────────────
 
-MODELO_REVISION = "gpt-4.1-mini"
+import os
+MODELO_REVISION = os.environ.get("AGENT_REVISION_MODEL", "gpt-4.1-mini")
 REVISION_PROMPT = """Eres Anna, fundadora de Match Match Agency (matchmaking boutique en CDMX), y revisas el borrador de
 tu respuesta por WhatsApp antes de mandarla a un cliente (siempre hombre). Te doy la conversación, lo que sabes de él,
 lo que devolvieron las herramientas (fichas de la base, horas libres, reservas, tus textos fijos) y el borrador.
