@@ -895,7 +895,9 @@ _PROMETE_RE = re.compile(
     r"\bagend(?:o|amos|emos|ar[eé]|aremos|ada|ado)\b|\bte\s+agendo\b|\bcoordinamos\b|\bquedamos\s+(?:el|para|a\s+las|ma[nñ]ana)\b|"
     r"\bte\s+(?:aviso|digo|confirmo|paso|mando|propongo|doy)\s+(?:la\s+|una\s+|el\s+)?(?:hora|horario|fecha|d[ií]a)\b|"
     r"\bte\s+(?:confirmo|contacto)\s+(?:ma[nñ]ana|luego|m[aá]s\s+tarde|en\s+un\s+(?:momento|rato|ratito))\b|"
-    r"\b(?:te|le)\s+(?:llamo|marco)\b|\bte\s+reservo\b|"
+    r"\b(?:te|le)\s+(?:llamo|marco)\b|\bte\s+reservo\b|\bte\s+(?:anoto|apunto|registro)\b|\b(?:anot|apunt)(?:o|amos)\b|"
+    r"\b(?:la\s+hora|el\s+horario)\b.{0,30}\bte\s+(?:la|lo)\s+(?:confirmo|digo|paso|propongo|mando)|"
+    r"\byo\s+me\s+adapto\b|"
     r"\b(?:hacemos|hagamos|haremos|tenemos|tendremos)\s+(?:la|una)\s+(?:llamada|videollamada|video\s*llamada)\b|"
     r"\b(?:qu[eé]\s+d[ií]a|a\s+qu[eé]\s+hora|qu[eé]\s+horario|cu[aá]ndo)\s+(?:te\s+)?(?:queda|acomoda|viene)\b|"
     r"\bcu[aá]ndo\s+puedes\s*\?|\best[aá]s\s+disponible(?!\s+para\s+(?:mandar|enviar|compartir))", re.IGNORECASE)
@@ -928,6 +930,12 @@ _AFIRMA_RE = re.compile(r"agenci|evento|\bnoche\b|mujer|chica|muchach|\bellas\b|
 _SIN_DATO_RE = re.compile(r"te\s+lo\s+platico|te\s+platico\s+(?:m[aá]s\s+)?en\s+la\s+llamada|d[eé]jame\s+confirm|"
                           r"te\s+(?:confirmo|digo|cuento)\s+(?:en\s+la\s+llamada|despu[eé]s)", re.IGNORECASE)
 EN_LLAMADA = "Eso te lo platico en la llamada 😊"
+# её фразы и смыслы из свода (ANNA_RULES, образцы и решения владелицы) — тоже опора (круг 3: «para qué la foto»)
+FRASES_ANNA = ("es para que podamos invitar mujeres para ti", "es para uso interno, para conocer a cada asistente del evento",
+               "es solo para uso interno, así sé con quién estoy hablando y no la comparto con nadie",
+               "2 o 3 fotos", "hacemos eventos más o menos cada mes", "te puedo avisar del siguiente evento",
+               "la llamada de la agencia es gratis y dura 30 minutos", "la llamada antes del evento dura unos 15 minutos",
+               "también ayudamos a hombres de otros países", "te podemos ayudar con matchmaking personalizado")
 _NIEGA_RE = re.compile(r"\bno\s+(?:tienes|necesitas|hay|hace\s+falta|es\s+necesari|se\s+necesita|pide|cobra|requier)|"
                        r"\bsin\s+(?:necesidad|registr|pagar|costo)|\bnada\s+de\b|\bnunca\b", re.IGNORECASE)
 
@@ -939,7 +947,7 @@ def _fuentes_apoyo(fichas: list[dict], context: dict, suyos: list[str], mem: dic
     out = [f.get("texto") or "" for f in fichas] + list(base or [])
     card = context.get("evento_actual") or {}
     out.append(" ".join(str(v) for v in card.values() if isinstance(v, (str, int))))      # карточка целиком
-    out += list(servicio.TEXTOS) + list(suyos)
+    out += list(servicio.TEXTOS) + list(suyos) + list(FRASES_ANNA)
     # история — только сказанное ботом или Аней: вопрос лида («¿ya has organizado varios eventos?») не опора
     out += rag._salientes(mem)
     return out
@@ -1017,15 +1025,35 @@ def texto_hora(texto: str, mem: dict) -> str:
 
 # «¿qué sigue?», «¿qué más necesitas?» — на это отвечает её следующий шаг
 _SIGUE_RE = re.compile(r"qu[eé]\s+sigue|c[oó]mo\s+sigue|siguiente\s+paso|qu[eé]\s+m[aá]s\s+(?:necesitas|ocupas)|"
-                       r"qu[eé]\s+necesitas\s+(?:saber|de\s+m[ií])|y\s+ahora\s+qu[eé]|ahora\s+qu[eé]", re.IGNORECASE)
+                       r"qu[eé]\s+necesitas\s+(?:saber|de\s+m[ií])|y\s+ahora\s+qu[eé]|ahora\s+qu[eé]|"
+                       r"(?:alg[uú]n|otro)\s+dato|algo\s+m[aá]s|^\W*qu[eé]\W*$", re.IGNORECASE)
+# про время и сам звонок отвечает запись (agenda), не «te lo platico» (круг 3: «¿Qué tal mañana en la tarde?»)
+_HORA_Q_RE = re.compile(r"cu[aá]ndo\s+(?:hacemos|hablamos|nos|me\s+llamas|te\s+(?:va|queda|viene|acomoda)|podr[ií]amos|"
+                        r"es\s+la\s+llamada|quieres)|\bhora|horario|ma[nñ]ana|\btarde\b|\bhoy\b|\bd[ií]a\b|llamada|videollamada|"
+                        r"llamas|hablamos|platicamos|\bpm\b|\bam\b", re.IGNORECASE)
 
 
 def sin_contestar(texto: str, respuesta: list[str], cerrada) -> list[str]:
     """Вопросы лида по существу, на которые ответ (её тексты и модель) не отвечает (L001: «¿cómo se hace la selección y
     cuándo empiezo?» → только FOTOS)."""
     return [q for q in cobertura.sin_cubrir(texto, respuesta)
-            if not cobertura.es_cortesia(q) and not _SIGUE_RE.search(q) and not cerrada(q)
+            if not cobertura.es_cortesia(q) and not _SIGUE_RE.search(q) and not _HORA_Q_RE.search(q) and not cerrada(q)
             and (cobertura.temas_de(q) or len(cobertura._claves(q)) >= 2)]
+
+
+_GRACIAS_FOTO_RE = re.compile(r"gracias\s+(?:por\s+)?(?:las\s+|tus\s+|la\s+|tu\s+)?fotos?|gracias\s+por\s+mandarl", re.IGNORECASE)
+_PIDE_ENVIO_RE = re.compile(r"\b(?:me\s+)?(?:las|los|la|lo)\s+(?:mandas|env[ií]as|pasas)\b|\bm[aá]ndame|\benv[ií]ame", re.IGNORECASE)
+_HORA_FRASE_RE = re.compile(r"\bhora\b|horario|disponible|te\s+queda|te\s+acomoda|te\s+viene\s+bien", re.IGNORECASE)
+# ник или ссылка на соцсеть лида (вместо фото, 2026-10-31)
+_RED_RE = re.compile(r"(?:instagram\.com|facebook\.com|fb\.com|tiktok\.com)/[@\w./-]+|(?<![\w.])@[A-Za-z0-9_.]{2,30}\b")
+
+
+def red_social(texto: str) -> str | None:
+    """Ник или ссылка на соцсеть, которую лид прислал вместо фото; None — нет (почта — не ник)."""
+    for m in _RED_RE.finditer(texto or ""):
+        if not re.search(r"[\w.+-]$", (texto or "")[:m.start()]):
+            return m.group(0)
+    return None
 
 
 def promete_llamada(x: str) -> bool:
@@ -1196,6 +1224,10 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     lead_turno = {**lead, **(mem.get("datos_turno") or {})}
     if "[фото одобрено" in texto:
         lead_turno["photo_received"] = True     # фото этого хода — для проверки квалификации перед звонком (agenda)
+    # её @ или ссылка на Instagram и другие сети вместо фото — шаг фото пройден, Ане алерт с ником (решение 2026-10-31)
+    red = red_social(texto)
+    if red and not lead_turno.get("photo_received"):
+        lead_turno["photo_received"] = True
     if any(agenda.ofrecido(t, agenda.ahora()) is not None or _oferta_evento(t) for t in rag._salientes(mem, 6)):
         # время или звонок перед ивентом уже предлагали (бот — только после квалификации, Аня — сама решила):
         # анкету и фото перед звонком не переспрашиваем
@@ -1481,7 +1513,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     lead_q = {**lead_turno, **{k: v for k, v in rag.con_datos(ex0, mem).items() if v not in (None, "")}}
     falta_q = agenda.falta_calificacion(lead_q)
     respaldo: list[str] = []
-    quiere_llamada = bloqueo or bool(out.get("acepta_llamada"))
+    quiere_llamada = bloqueo or bool(out.get("acepta_llamada")) or (bool(rag._CALL_RE.search(texto)) and quiso_llamada({}, texto))
     fuentes_ap = _fuentes_apoyo(fichas, context, codigo + servicio_turno, mem, texto,
                                 [render(r_.get("contenido_es") or "", settings) or "" for r_ in _pool(recs, ruta_pool, texto)])
 
@@ -1632,12 +1664,14 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         # фото лида: коротко спасибо перед её приглашением (2026-10-26)
         if not burbujas and servicio.INVITACION in suyos + cita_msgs and not saludo:
             burbujas = [GRACIAS_FOTOS]
-    if "[фото одобрено" in texto and ruta != "evento" and not saludo:
-        # (3) фото лида в агентстве: «¡Gracias por las fotos! 😊» и её приглашение дословно (решение 2026-10-26)
-        pregunta = has_q(re.sub(r"\[фото[^\]]*\]", " ", texto))
-        resto = [b for b in (rag._drop_sentences(b, lambda x: bool(re.search(r"gracias|foto", x, re.IGNORECASE)))
-                             for b in burbujas) if b.strip() and not re.fullmatch(r"[\W_]*", b)] if pregunta else []
-        burbujas = [GRACIAS_FOTOS] + resto
+    if ("[фото одобрено" in texto or red) and ruta != "evento" and not saludo:
+        # (3) фото лида в агентстве: «¡Gracias por las fotos! 😊» и её приглашение дословно (решение 2026-10-26);
+        # вместо фото — его Instagram: спасибо пишет модель (не «por las fotos»), дальше так же
+        if not red:
+            pregunta = has_q(re.sub(r"\[фото[^\]]*\]", " ", texto))
+            resto = [b for b in (rag._drop_sentences(b, lambda x: bool(re.search(r"gracias|foto", x, re.IGNORECASE)))
+                                 for b in burbujas) if b.strip() and not re.fullmatch(r"[\W_]*", b)] if pregunta else []
+            burbujas = [GRACIAS_FOTOS] + resto
         suyos = [x for x in suyos if x not in (servicio.FOTOS, servicio.ANKETA, servicio.INVITACION,
                                                servicio.INVITACION_CORTA) and not servicio.es_invitacion(x)]
         if not cita_msgs and not lead.get("videocall_event_id") and not rag.lead_rechazo_llamada(mem) \
@@ -1758,19 +1792,34 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     if servicio.PRECIO in suyos + codigo:
         burbujas = [b for b in (rag._drop_sentences(b, lambda x: bool(_PRECIO_PROPIO_RE.search(x))) for b in burbujas)
                     if b.strip() and not re.fullmatch(r"[\W_]*", b)]
-    # её объяснение услуги в этом ходе: модель добавляет только то, чего в нём нет (решение владелицы 2026-10-29)
+    # её объяснение услуги в этом ходе: модель добавляет только то, чего в нём нет (решение владелицы 2026-10-29);
+    # её «¿Qué te interesa más…?» рядом с объяснением услуги — противоречие (круг 3, L021)
     if servicio.bienvenida_tras_saludo() in suyos + codigo:
+        precio = [x for x in precio if x != interes.PREGUNTA_PREFERENCIA]
+        suyos = [x for x in suyos if x != interes.PREGUNTA_PREFERENCIA]
         if not [q for q in cobertura.sin_cubrir(texto, suyos + codigo) if not cerrada(q)]:
             burbujas = []
         else:
             bien = cobertura._claves(servicio.BIENVENIDA)
             burbujas = [b for b in burbujas
-                        if len(cobertura._claves(b) & bien) < 0.5 * max(1, len(cobertura._claves(b)))][:1]
+                        if len(cobertura._claves(b) & bien) < 0.5 * max(1, len(cobertura._claves(b)))][:2]
     # её текст с благодарностью в этом ходе («Muchas gracias!…», «¡Gracias por las fotos!») — своего короткого
     # «¡Gracias!» / «¡Gracias, Carlos!» нет (L001, L015)
     if any(rag._GRACIAS_INI_RE.search(x) for x in extra_codigo + suyos + cita_msgs):
         corta = lambda x: bool(rag._GRACIAS_INI_RE.search(x)) and len(re.findall(r"\w+", x)) <= 6  # noqa: E731
         burbujas = [b for b in (rag._drop_sentences(b, corta) for b in burbujas) if b.strip() and not re.fullmatch(r"[\W_]*", b)]
+    # «¡Gracias por las fotos!» без фото в этом ходе — неправда (круг 3: лид написал «ya te las mandé» без фото)
+    if "[фото" not in texto:
+        burbujas = [b for b in (rag._drop_sentences(b, lambda x: bool(_GRACIAS_FOTO_RE.search(x))) for b in burbujas)
+                    if b.strip() and not re.fullmatch(r"[\W_]*", b)]
+    # её FOTOS в этом ходе — своя просьба модели прислать («¿Me las mandas por aquí?») не нужна
+    if servicio.FOTOS in suyos + codigo:
+        burbujas = [b for b in (rag._drop_sentences(b, lambda x: bool(_PIDE_ENVIO_RE.search(x))) for b in burbujas)
+                    if b.strip() and not re.fullmatch(r"[\W_]*", b)]
+    # время или её часы ставит код — модель о часе и «¿te acomoda?» не пишет (круг 3, L021, L019)
+    if cita_msgs or reoferta:
+        burbujas = [b for b in (rag._drop_sentences(b, lambda x: bool(_HORA_FRASE_RE.search(x))) for b in burbujas)
+                    if b.strip() and not re.fullmatch(r"[\W_]*", b)]
     # вопрос лида без ответа рядом с её шагом: сначала «Eso te lo platico en la llamada 😊», Ане — алерт (L001)
     sin_resp = sin_contestar(texto, burbujas + suyos + codigo + cita_msgs + reoferta, cerrada)
     if sin_resp and (suyos or cita_msgs) and not any(_SIN_DATO_RE.search(b) for b in burbujas):
@@ -1828,6 +1877,9 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     extra = {k: v for k, v in (cita or {}).items() if k != "messages"}
     if estado:
         extra["rag_estado"] = estado          # (12) ждёт следующего ивента
+    if red and not lead.get("photo_received"):
+        extracted = {**extracted, "photo_received": True}
+        extra["aviso_red_social"] = red          # Ане: вместо фото прислал соцсеть (main → escalation)
     result = rag._result(mensajes, extracted=extracted, rag_meta=meta, **extra)
     if sin_dato:
         result["sin_respuesta"] = sin_dato

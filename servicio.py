@@ -103,7 +103,7 @@ MONEY_RE = re.compile(
 
 # ── вопросы лида ──
 _PRICE_Q_RE = re.compile(
-    r"cu[aá]nto\s+(?:me\s+)?(?:cuesta|cuestan|sale|es|vale|cobran|cobras|ser[ií]a|se\s+paga|se\s+cobra|"
+    r"cu[aá]nto\s+(?:me\s+)?(?:cuesta|cuestan|costar[ií]a|saldr[ií]a|cobrar[ií]an|sale|es|vale|cobran|cobras|ser[ií]a|se\s+paga|se\s+cobra|"
     r"hay\s+que\s+pagar|tengo\s+que\s+pagar|le\s+tengo\s+que\s+pagar)|"
     r"\bprecios?\b|\bcostos?\b|\btarifas?\b|\binversi[oó]n\b|qu[eé]\s+(?:precio|costo)|how\s+much|"
     r"\bprice\b|\bcost\b|\bfee\b",

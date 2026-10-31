@@ -150,6 +150,9 @@ async def main() -> int:
         print("нет OPENAI_API_KEY в окружении", file=sys.stderr)
         return 2
     leads = {x["lead"]: x for x in json.loads(RAW.read_text(encoding="utf-8"))["leads"]}
+    extra = os.environ.get("EVAL_EXTRA")         # доп. диалоги в том же формате (переписка владелицы, не в git)
+    if extra:
+        leads.update({x["lead"]: x for x in json.loads(Path(extra).read_text(encoding="utf-8"))["leads"]})
     OUT.parent.mkdir(parents=True, exist_ok=True)
     ai._openai_post = post
     knowledge._seed_embeddings.clear()

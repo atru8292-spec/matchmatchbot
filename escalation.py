@@ -411,6 +411,15 @@ async def notify_reembolso(lead: dict, last_msg: str) -> None:
     await _send_business_alert(text, lead_action_kb(phone) if phone else None, phone=phone, also_dev=True)
 
 
+async def notify_red_social(lead: dict, red: str) -> None:
+    """Лид прислал свою соцсеть вместо фото (2026-10-31): бот засчитал шаг фото, Ане — посмотреть профиль."""
+    phone = (lead or {}).get("phone", "")
+    lines = [f"📸 Вместо фото прислал соцсеть: {red}", _lead_name(lead)]
+    if phone:
+        lines.append(f"👉 {_wa_link(phone)}")
+    await _send_business_alert("\n".join(lines), lead_action_kb(phone) if phone else None, phone=phone)
+
+
 async def notify_agenda_alerta(lead: dict, motivo: str, oferta: str | None = None) -> None:
     """Слот предложен без календаря или по окнам по умолчанию — Ане и Арине проверить вручную
     (решение 2026-10-26)."""
