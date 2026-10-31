@@ -385,3 +385,17 @@ async def test_history_summary_every_ten(monkeypatch):
     ctx = g.contextos[-1]
     assert ctx["resumen_anterior"].startswith("Preguntó") and len(ctx["historial"]) < 30 and calls
     assert res["rag_estado"]["resumen"]["n"] % 10 == 0
+
+
+@pytest.mark.asyncio
+async def test_yes_to_own_words_offer_books(monkeypatch):
+    """Её переписка: модель предложила время своими словами («¿Te va bien el lunes 26… 11:00 AM?»), «si» — запись."""
+    revision(monkeypatch, [])
+    d, g = dialogo(monkeypatch, CALIF, {"si": [("tool", "reservar", {"slot": "2026-10-26T11:00:00-06:00"}),
+                                               ("tool", "texto_anya", {"nombre": "nombre_email"}),
+                                               fin(["¡Listo! Te confirmo la videollamada: lunes 26 de octubre a las 11:00 AM (hora de CDMX).",
+                                                    servicio.NOMBRE_EMAIL])]})
+    agencia(d)
+    d._add("anna", "¿Te va bien el lunes 26 de octubre a las 11:00 AM, hora de CDMX?")
+    res = await d.say("si")
+    assert _cal().created and all_text(res)[-1] == servicio.NOMBRE_EMAIL

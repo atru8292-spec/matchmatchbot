@@ -313,6 +313,10 @@ class Turno:
             return True
         last = self.mem.get("ultimo_mensaje_anna") or ""
         oferta = agenda.ofrecido(last, now)
+        if oferta is None:
+            # время, предложенное своими словами («¿Te va bien el lunes 26 de octubre a las 11:00 AM?»)
+            tipo_o, oferta = agenda.interpretar(last, now)
+            oferta = oferta if tipo_o == "exacta" else None
         return bool(oferta and abs((oferta - dt).total_seconds()) < 60 and agenda.consentimiento_claro(t))
 
     async def enviar_link(self) -> dict:
@@ -510,7 +514,10 @@ Los textos fijos de Anna (vienen en «textos_fijos») están bien tal cual: no l
 Marca solo problemas claros que el cliente notaría o que rompen estas reglas. No pidas añadir temas nuevos (el evento,
 más horarios, más detalles) ni cambiar lo que ya está bien: ofrecer una sola hora está bien. Si está bien, ok.
 Responde solo JSON:
-{"ok": true} o {"ok": false, "problemas": [{"problema": "...", "como_arreglar": "..."}]}"""
+{"ok": true} o {"ok": false, "problemas": [{"tipo": "no_contesta|repite|inventa|paso_temprano|tono",
+"problema": "...", "como_arreglar": "..."}]}"""
+# переписываем только из-за серьёзного (экономия и качество: замечания о стиле от mini часто спорные)
+GRAVES = {"no_contesta", "repite", "inventa", "paso_temprano"}
 
 
 def _sin_revision(t: Turno, burbujas: list[str]) -> bool:
@@ -538,10 +545,10 @@ async def autoexamen(t: Turno, ctx: dict, burbujas: list[str]) -> list[str]:
         return []
     out = []
     for p_ in res.get("problemas") or []:
-        if isinstance(p_, dict):
+        if isinstance(p_, dict) and str(p_.get("tipo") or "").strip() in GRAVES:
             out.append(f"{p_.get('problema', '')} → {p_.get('como_arreglar', '')}".strip(" →"))
-        elif str(p_).strip():
-            out.append(str(p_))
+        elif isinstance(p_, dict):
+            t.notas_tono = getattr(t, "notas_tono", []) + [str(p_.get("problema") or "")]
     return out
 
 
