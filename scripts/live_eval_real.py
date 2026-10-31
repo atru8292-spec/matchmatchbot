@@ -112,7 +112,9 @@ async def sim_lead(lead: dict, conv: list[dict]) -> dict:
 
 async def correr(lead: dict, fh, fijo: dict | None = None) -> None:
     mp = MonkeyPatch()
-    d = Dialog(mp, lead={"whatsapp_name": "", **({"interest": "agency"} if fijo else {})}, settings=AJUSTES)
+    # fijo["lead"] — данные лида на начало (продолжение переписки с середины)
+    d = Dialog(mp, lead={"whatsapp_name": "", **({"interest": "agency"} if fijo else {}), **((fijo or {}).get("lead") or {})},
+               settings=AJUSTES)
     for w, x in (fijo or {}).get("prefijo") or []:
         d._add(w, x)
     agenda_stub.Calendario(mp, d.lead, now=agenda_stub.NOW)

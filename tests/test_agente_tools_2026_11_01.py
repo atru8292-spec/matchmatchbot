@@ -305,3 +305,28 @@ async def test_bare_age_saved_then_hours(monkeypatch):
     d._add("anna", "¡Claro! Para eso platícame un poco de ti: ¿eres soltero, cuántos años tienes y a qué te dedicas?")
     res = await d.say("si, soy soltero 36")
     assert res["extracted"]["age"] == 36 and res["extracted"]["is_single"] is True
+
+
+@pytest.mark.asyncio
+async def test_email_after_booking_link_sent_even_if_model_forgets(monkeypatch):
+    from datetime import datetime
+    when = datetime.fromisoformat("2026-10-27T12:00:00-06:00")
+    lead = {**CALIF, "videocall_event_id": "ev1", "videocall_at": when}
+    d, g = dialogo(monkeypatch, lead, {"carlos": [fin(["Muy bien, gracias 😊 En la llamada te explico todo."]),
+                                                  fin(["Listo, en un ratito te mando el link 🤍"])]})
+    agencia(d)
+    d._add("anna", servicio.NOMBRE_EMAIL)
+    res = await d.say("Carlos Pérez, carlos.prueba@ejemplo.com")
+    assert res.get("llamada_lista") and "datos_de_la_llamada" in g.contextos[0]
+    assert "datos de la llamada" in g.correcciones[0]
+
+
+@pytest.mark.asyncio
+async def test_privacy_promise_rewritten_and_para_que_foto_ready(monkeypatch):
+    d, g = dialogo(monkeypatch, {**CALIF, "photo_received": False}, {"necesario": [
+        fin(["Es solo para mí, no la comparto con nadie."]), fin([servicio.PARA_QUE_FOTO])]})
+    agencia(d)
+    d._add("anna", servicio.FOTOS)
+    res = await d.say("¿Por qué es necesario?")
+    assert all_text(res) == [servicio.PARA_QUE_FOTO] and "qué haces con sus fotos" in g.correcciones[0]
+    assert g.contextos[0]["textos_de_anna_para_este_paso"]["para_que_foto"] == [servicio.PARA_QUE_FOTO]

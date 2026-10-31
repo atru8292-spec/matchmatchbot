@@ -131,6 +131,7 @@ class Turno:
         self.variantes: list[tuple[int, dict]] = []
         self.separado: str | None = None       # «separado», «divorciado»: как холост, Ане — пометка (2026-11-01)
         self.listos: dict[str, list[str]] = {}  # её тексты шага, выданные заранее в контексте (экономия вызова)
+        self.email_nuevo = False               # почта пришла в этом сообщении (после записи — сразу данные звонка)
 
     # ── инструменты ──
     async def buscar_info(self, pregunta: str = "") -> dict:
@@ -475,6 +476,10 @@ _GRACIAS_FOTO_RE = re.compile(r"gracias\s+(?:por\s+)?(?:las|tus|la|tu)\s+fotos?\
 _OFICINA_DATOS_RE = re.compile(r"\bnecesito\s+saber\b|\bme\s+falta\s+saber\b|\bpara\s+(?:poder\s+)?avanzar\b",
                                re.IGNORECASE)
 _DATOS = ("is_single", "age", "profession")
+# обещания о том, что будет с его фото (приватность) — не из её текстов (её переписка 2026-11-01)
+_PRIVACIDAD_RE = re.compile(r"\bno\s+(?:la|las|lo|los)\s+(?:comparto|compartimos|muestro|mostramos|publico)|"
+                            r"\bsolo\s+(?:es\s+)?para\s+m[ií]\b|\bconfidencial|\bnadie\s+m[aá]s\s+(?:las?|los?)\s+ve",
+                            re.IGNORECASE)
 
 
 _EDAD_SUELTA_RE = re.compile(r"(?<![\d:$.,/])\b([2-7]\d)\b(?![:.,/]?\d)(?!\s*(?:%|mil\b|pesos|usd|d[oó]lares|hrs?\b|"
@@ -600,6 +605,12 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
         no = anketa_bloqueada(t)
         if no:
             notas.append(f"{anketa}: {no}")
+    priv = [b for b in propios if _PRIVACIDAD_RE.search(b)]
+    if priv:
+        notas.append(f"No prometas qué haces con sus fotos: {priv}. Para «¿por qué?» usa para_que_foto tal cual "
+                     f"(«{servicio.PARA_QUE_FOTO}»).")
+    if t.link and t.suyos and t.suyos[-1] not in burbujas:
+        notas.append(f"Mándale los datos de la llamada tal cual: «{t.suyos[-1]}». Nada más.")
     oficina = [b for b in propios if _OFICINA_DATOS_RE.search(b)]
     if oficina:
         notas.append(f"Suena a oficina: {oficina}. Pregunta como en un chat, por ejemplo «¿Eres soltero? ¿Cuántos años "
@@ -910,6 +921,18 @@ async def preparar(t: Turno) -> dict:
         ts = _textos()[n]
         if t._paso_no_toca(n, ts) is None:
             t.listos[n] = ts
+    if t.email_nuevo and (lead.get("videocall_event_id") or t.reserva) and not t.link:
+        # почта после записи — сразу приглашение и её данные звонка (модель забывала enviar_link)
+        try:
+            r = await t.enviar_link()
+            t.registro.append({"herramienta": "enviar_link", "argumentos": {}, "resultado": r})
+            if r.get("ok"):
+                extra["datos_de_la_llamada"] = {"texto": r["texto"], "nota": "Mándalo tal cual. Nada más."}
+        except Exception:
+            logger.exception("agent: данные звонка заранее не получились — модель вызовет enviar_link")
+    if re.search(r"por\s*qu[eé]|para\s+qu[eé]|necesari", t.texto or "", re.IGNORECASE) and any(
+            rag.pide_foto(x) for x in (_turnos_bot(t.mem) or [[]])[0]):
+        t.listos["para_que_foto"] = _textos()["para_que_foto_evento" if evento else "para_que_foto"]
     extra["textos_de_anna_para_este_paso"] = t.listos
     # то, что защита кодом всё равно не пропустит, — заранее (меньше переписываний)
     no = anketa_bloqueada(t)
@@ -998,6 +1021,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     t = Turno(lead_turno, mem, texto, ruta, settings, recs, cost)
     t.saludo = list(saludo or [])
     t.separado = sep
+    t.email_nuevo = bool((mem.get("datos_turno") or {}).get("email")) and not lead.get("email")
     historial, resumen, estado_resumen = await historial_y_resumen(lead, mem, texto, cost)
     ctx = contexto(lead_turno, mem, texto, ruta, settings, saludo, historial, resumen)
     ctx.update(await preparar(t))
