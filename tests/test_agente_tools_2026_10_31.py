@@ -280,3 +280,42 @@ async def test_instagram_offer_is_not_a_nick(monkeypatch):
     d._add("anna", servicio.FOTOS)
     res = await d.say("¿Puedo enviarte mi Instagram?")
     assert all_text(res) == ["Claro, pásamelo 😊"] and not res["extracted"].get("photo_received") and not res.get("aviso_red_social")
+
+
+# ── круг на 11 диалогах (живой прогон 2026-10-31) ──
+
+@pytest.mark.asyncio
+async def test_no_hours_before_photo(monkeypatch):
+    d, g = dialogo(monkeypatch, {**CALIF, "photo_received": False}, {"avísame": [
+        ("tool", "horarios_libres", {}), fin(["¡Claro! Antes mándame unas fotos tuyas por aquí 😊"])]})
+    agencia(d)
+    res = await d.say("perfecto, avísame cuando tengas hora")
+    assert all_text(res) == ["¡Claro! Antes mándame unas fotos tuyas por aquí 😊"] and not _cal().created
+
+
+@pytest.mark.asyncio
+async def test_thanks_for_photos_without_photo_rewritten(monkeypatch):
+    d, g = dialogo(monkeypatch, {**CALIF, "photo_received": False}, {"mandé": [
+        fin(["¡Gracias por las fotos! 😊"]), fin(["Creo que no me llegaron, ¿me las mandas otra vez por aquí?"])]})
+    agencia(d)
+    d._add("anna", servicio.FOTOS)
+    assert all_text(await d.say("ya te mandé las fotos")) == ["Creo que no me llegaron, ¿me las mandas otra vez por aquí?"]
+
+
+@pytest.mark.asyncio
+async def test_te_aviso_promise_rewritten(monkeypatch):
+    d, g = dialogo(monkeypatch, {**CALIF, "photo_received": False}, {"listo": [
+        fin(["En cuanto tenga una opción para la llamada te aviso."]), fin(["¿Me mandas unas fotos tuyas por aquí?"])]})
+    agencia(d)
+    assert all_text(await d.say("listo")) == ["¿Me mandas unas fotos tuyas por aquí?"]
+
+
+@pytest.mark.asyncio
+async def test_her_hours_from_tool_are_a_source(monkeypatch):
+    d, g = dialogo(monkeypatch, CALIF, {"7 pm": [
+        ("tool", "horarios_libres", {"desde_hora": 19, "hasta_hora": 21}),
+        fin(["A esa hora no puedo, atiendo videollamadas de 9am a 4pm 😊 ¿Te queda el lunes 26 a las 11:00 AM?"])]})
+    agencia(d)
+    d._add("anna", servicio.INVITACION)
+    t = all_text(await d.say("sí, yo puedo después de las 7 pm hoy"))
+    assert t and "9am a 4pm" in t[0]

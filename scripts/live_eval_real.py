@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -83,8 +84,11 @@ async def post(url, body, *a, **kw):
     try:
         r = await REAL_POST(url, body, *a, **kw)
     except Exception as e:
-        STATE["stopped"] = f"ошибка API: {rag.motivo_tecnico(e)}"
-        raise Stop(STATE["stopped"]) from None
+        # стоп — на 429 (и отказе ключа); таймаут и сбой сети — как в проде: повторы режима (2026-10-31)
+        if re.search(r"429|rate|401|403|quota", repr(e), re.IGNORECASE):
+            STATE["stopped"] = f"ошибка API: {rag.motivo_tecnico(e)}"
+            raise Stop(STATE["stopped"]) from None
+        raise
     if getattr(r, "status_code", 200) >= 400:
         STATE["stopped"] = f"ошибка API: HTTP {r.status_code}"
         raise Stop(STATE["stopped"])

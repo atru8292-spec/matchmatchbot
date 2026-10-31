@@ -120,6 +120,7 @@ class Turno:
         self.link: dict | None = None
         self.silencio: str | None = None
         self.consultas: list[str] = []
+        self.saludo: list[str] = []
 
     # ── инструменты ──
     async def buscar_info(self, pregunta: str = "") -> dict:
@@ -222,6 +223,10 @@ class Turno:
     async def horarios_libres(self, dia: str = "", desde_hora=None, hasta_hora=None, zona: str = "",
                               tipo: str = "") -> dict:
         tipo = self.tipo(tipo)
+        falta = agenda.falta_calificacion(self._lead_q())
+        if falta:
+            return {"error": "Todavía no hay horas: primero faltan " + ", ".join(agente.NOMBRE_FALTA[k] for k in falta) +
+                    ". Pídelo tú («¡Claro! Para eso platícame un poco de ti…» o sus fotos)."}
         now = agenda.ahora()
         try:
             tz = agenda.ZoneInfo(zona) if zona else agenda.CDMX
@@ -259,7 +264,7 @@ class Turno:
         self.slots += slots
         horario = agenda.horas_lead(booking._hours_text(schedules, now), agenda.HORA_MIN_LEAD)
         textos = [agenda.oferta_texto(s, tipo) for s in slots]
-        self.textos_slot += textos
+        self.textos_slot += textos + [f"Atiendo videollamadas de {horario}, hora de Ciudad de México"]
         return {"slots": [{"slot": s.isoformat(), "texto_oferta": t} for s, t in zip(slots, textos)],
                 "en_lo_que_pidio": en_pedido if franja else None, "horario_atencion": f"{horario}, hora de Ciudad de México",
                 "tipo": tipo}
@@ -395,7 +400,8 @@ PASOS_ANNA = ("para la llamada primero necesito saber si eres soltero, tu edad y
 _OFICINA_RE = re.compile(r"tomo\s+nota|\banotado\b|procedemos|a\s+la\s+brevedad|me\s+falta\s+saber|solo\s+me\s+falta|"
                          r"necesito\s+saber|\by\s+seguimos\b|solo\s+eso\s+y|para\s+(?:avanzar|seguir|continuar)\s+con|"
                          r"antes\s+de\s+agendar|quedo\s+atent|no\s+dudes\s+en|cualquier\s+(?:duda|cosa)\s+me|"
-                         r"si\s+tienes\s+(?:alguna\s+)?(?:otra\s+)?duda|con\s+gusto\s+te\s+ayudo", re.IGNORECASE)
+                         r"si\s+tienes\s+(?:alguna\s+)?(?:otra\s+)?duda|con\s+gusto\s+te\s+ayudo|aqu[ií]\s+estoy|"
+                         r"lo\s+que\s+necesites|cualquier\s+cosa\s+que", re.IGNORECASE)
 _PLACEHOLDER_RE = re.compile(r"\[[^\]\s][^\]]{1,40}\]|\{[^}]{1,40}\}|\bXX+\b|<[a-z_]+>")
 _RELIGION_RE = re.compile(r"religi|cat[oó]lic|cristian|evang[eé]l|\biglesia|\bfe\b|jud[ií]", re.IGNORECASE)
 
@@ -436,6 +442,16 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
                      "Si no tienes el dato, di que se lo platicas en la llamada y ponlo en sin_dato.")
     # тексты инструментов этого хода (её тексты, подтверждение записи) — не повтор
     rep = agente.repetidas([b for b in burbujas if b not in t.suyos], t.mem)
+    if "[фото" not in t.texto and any(agente._GRACIAS_FOTO_RE.search(b) for b in burbujas):
+        notas.append("No te mandó fotos en este mensaje: no le agradezcas fotos.")
+    if any(b == servicio.FOTOS for b in burbujas) and any(
+            rag.pide_foto(x) or agente._PIDE_ENVIO_RE.search(x) for b in burbujas if b != servicio.FOTOS
+            for x in (rag._sentences(b) or [b])):
+        notas.append("Pides fotos dos veces: el texto de Anna ya las pide.")
+    sal = [x for s_ in (t.saludo or []) for x in (rag._sentences(s_) or [s_])]
+    dup = [b for b in burbujas if any(agente._parecida(x, y) for x in (rag._sentences(b) or [b]) for y in sal)]
+    if dup:
+        notas.append(f"El saludo de Anna de este turno ya dice esto: {dup}. No lo repitas.")
     ofi = [x for b in burbujas for x in (rag._sentences(b) or [b]) if _OFICINA_RE.search(x)]
     if ofi:
         notas.append(f"Frases de oficina o de plantilla: {ofi}. Dilo como Anna en el chat, sin «me falta saber», «y "
@@ -470,6 +486,8 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
 _COMPROMISO_RE = re.compile(r"\bagend(?:o|amos|ado|ada|ar[eé]|aremos)\b|\bte\s+(?:anoto|apunto|registro|aparto|reservo)\b|"
                             r"\bte\s+(?:aviso|confirmo|digo|paso)\s+(?:la\s+)?hora\b|\bla\s+hora\s+te\s+la\b|"
                             r"\b(?:te|le)\s+(?:marco|llamo)\b|\bnos\s+vemos\s+el\b|"
+                            r"(?:llamada|hora|horario|opci[oó]n|link).{0,40}\bte\s+(?:aviso|escribo|mando)\b|"
+                            r"\bte\s+(?:aviso|escribo)\b.{0,40}(?:llamada|hora|horario)|"
                             r"\b(?:ya\s+)?(?:est[aá]|queda|qued[oó])\s+(?:agendad|confirmad|apartad|reservad)", re.IGNORECASE)
 _HECHO_RE = re.compile(r"\b(?:ya\s+)?(?:est[aá]|queda|qued[oó])\s+(?:agendad|confirmad|apartad|reservad)|"
                        r"\bte\s+confirmo\s+la\s+(?:llamada|videollamada)|\bnos\s+vemos\s+el\b", re.IGNORECASE)
@@ -633,6 +651,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
                            rag_meta={**meta, "fuentes": ["saludo"], "literal": True})
 
     t = Turno(lead_turno, mem, texto, ruta, settings, recs, cost)
+    t.saludo = list(saludo or [])
     ctx = contexto(lead_turno, mem, texto, ruta, settings, saludo)
     try:
         out = await conversar(t, ctx)
