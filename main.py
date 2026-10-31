@@ -951,6 +951,12 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
             await escalation.notify_red_social(lead, result["aviso_red_social"])
         except Exception:
             logger.exception("алерт «соцсеть вместо фото» не ушёл [%s]", phone)
+    if result.get("aviso_separado") and sent:
+        # «separado» / «divorciado» — как холост, Ане пометка (решение владелицы 2026-11-01)
+        try:
+            await escalation.notify_separado(lead, result["aviso_separado"])
+        except Exception:
+            logger.exception("алерт «separado» не ушёл [%s]", phone)
     if result.get("agenda_alerta"):
         # слот предложен без календаря или по окнам по умолчанию — проверить вручную (2026-10-26)
         try:

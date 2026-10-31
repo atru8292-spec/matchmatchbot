@@ -163,7 +163,7 @@ async def test_promise_without_reservar_rewritten(monkeypatch):
     agencia(d)
     d._add("anna", servicio.INVITACION)
     t = all_text(await d.say("ok la llamada"))
-    assert t == ["Claro 😊 ¿Qué día te queda mejor?"] and "sin reservar" in g.correcciones[0]
+    assert t == ["Claro 😊 ¿Qué día te queda mejor?"] and "para después" in g.correcciones[0]
 
 
 @pytest.mark.asyncio
@@ -359,12 +359,13 @@ async def test_selfcheck_repeat_by_meaning(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_hard_check_not_trusted_to_model(monkeypatch):
-    """Выдуманная цифра: защита кодом, самопроверка не спасает — после двух попыток пузырь не идёт."""
+    """Выдуманная цифра: защита кодом, самопроверка не спасает — после двух попыток пузырь не идёт; анкету только что
+    спрашивали — её не повторяем, на вопрос — её честное «Eso te lo platico en la llamada» (2026-11-01)."""
     revision(monkeypatch, [])
     d, g = dialogo(monkeypatch, {"interest": "agency"}, {"parejas": [fin(["Ya formamos 500 parejas.", "¿Y tú a qué te dedicas?"])]})
     agencia(d)
     res = await d.say("¿cuántas parejas han formado?")
-    assert all_text(res) == ["¿Y tú a qué te dedicas?"] and len(g.correcciones) == 2
+    assert all_text(res) == [at.NO_SE] and len(g.correcciones) == 2 and res.get("sin_respuesta")
 
 
 @pytest.mark.asyncio

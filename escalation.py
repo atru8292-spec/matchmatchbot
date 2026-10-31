@@ -420,6 +420,15 @@ async def notify_red_social(lead: dict, red: str) -> None:
     await _send_business_alert("\n".join(lines), lead_action_kb(phone) if phone else None, phone=phone)
 
 
+async def notify_separado(lead: dict, estado: str) -> None:
+    """Лид написал «separado» / «divorciado» (2026-11-01): бот считает не в браке и идёт дальше, Ане — пометка."""
+    phone = (lead or {}).get("phone", "")
+    lines = [f"💍 Написал, что {estado}: бот считает не в браке, разговор идёт дальше", _lead_name(lead)]
+    if phone:
+        lines.append(f"👉 {_wa_link(phone)}")
+    await _send_business_alert("\n".join(lines), lead_action_kb(phone) if phone else None, phone=phone)
+
+
 async def notify_agenda_alerta(lead: dict, motivo: str, oferta: str | None = None) -> None:
     """Слот предложен без календаря или по окнам по умолчанию — Ане и Арине проверить вручную
     (решение 2026-10-26)."""
