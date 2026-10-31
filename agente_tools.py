@@ -164,6 +164,8 @@ class Turno:
         if n in ("invitacion", "invitacion_corta", "invitacion_evento") and agenda.falta_calificacion(lead):
             return "Todavía no lo invites: primero faltan " + ", ".join(
                 agente.NOMBRE_FALTA[k] for k in agenda.falta_calificacion(lead)) + "."
+        if n in ("invitacion", "invitacion_corta") and agente.quiso_llamada(self.mem, self.texto):
+            return "Él ya pidió la llamada: no lo invites, ofrécele una hora de horarios_libres."
         if n in ("anketa", "anketa_evento") and not datos_faltan:
             return "Ya tienes sus datos: no se los pidas."
         if n == "nombre_email" and not (self.reserva or lead.get("videocall_event_id")):
@@ -351,9 +353,14 @@ def estado(lead: dict, mem: dict, texto: str, ruta: str) -> dict:
     if not foto:
         falta.append("fotos (o su Instagram)")
     reserva = agenda.reservado(lead, agenda.ahora())
+    oferta = agenda.ofrecido(mem.get("ultimo_mensaje_anna") or "", agenda.ahora())
     pref = (lead.get("rag_estado") or {}).get("preferencia_horario") if isinstance(lead.get("rag_estado"), dict) else None
     return {"rama": {"evento": "evento", "servicio": "agencia"}.get(ruta, "sin_definir"), "sabemos": sabemos,
             "falta": falta, "llamada_agendada": reserva.isoformat() if reserva else None,
+            "ya_pidio_la_llamada": agente.quiso_llamada(mem, texto),
+            # твоя последняя предложенная хора и его «да» — тогда reservar(slot)
+            "hora_que_le_ofreciste": oferta.isoformat() if oferta else None,
+            "dijo_que_si_a_esa_hora": bool(oferta) and agenda.consentimiento_claro(texto),
             "preferencia_horario": pref}
 
 
@@ -380,6 +387,15 @@ def contexto(lead, mem, texto, ruta, settings, saludo) -> dict:
 
 # ───────────────────────── проверка готового ответа ─────────────────────────
 
+# её шаги своими словами (свод, раздел 5) — опора для фраз о том, что ей нужно от него
+PASOS_ANNA = ("para la llamada primero necesito saber si eres soltero, tu edad y a qué te dedicas",
+              "necesito unas fotos tuyas o tu instagram para invitarte a la llamada y platicarte del proceso",
+              "en la llamada te platico cómo funciona y qué sigue, vemos qué buscas", "todo se hace aquí por chat")
+# канцелярит и хвосты (свод, раздел 2; её переписка 2026-10-31)
+_OFICINA_RE = re.compile(r"tomo\s+nota|\banotado\b|procedemos|a\s+la\s+brevedad|me\s+falta\s+saber|solo\s+me\s+falta|"
+                         r"necesito\s+saber|\by\s+seguimos\b|solo\s+eso\s+y|para\s+(?:avanzar|seguir|continuar)\s+con|"
+                         r"antes\s+de\s+agendar|quedo\s+atent|no\s+dudes\s+en|cualquier\s+(?:duda|cosa)\s+me|"
+                         r"si\s+tienes\s+(?:alguna\s+)?(?:otra\s+)?duda|con\s+gusto\s+te\s+ayudo", re.IGNORECASE)
 _PLACEHOLDER_RE = re.compile(r"\[[^\]\s][^\]]{1,40}\]|\{[^}]{1,40}\}|\bXX+\b|<[a-z_]+>")
 _RELIGION_RE = re.compile(r"religi|cat[oó]lic|cristian|evang[eé]l|\biglesia|\bfe\b|jud[ií]", re.IGNORECASE)
 
@@ -406,11 +422,12 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
     if ph:
         notas.append(f"Hay marcadores sin llenar: {ph}.")
     if not t.reserva:
-        prom = [x for b in burbujas for x in (rag._sentences(b) or [b]) if _promete(x) and not _es_oferta(x, t)]
+        prom = [x for b in burbujas for x in (rag._sentences(b) or [b]) if _promete(x, t) and not _es_oferta(x, t)]
         if prom:
             notas.append(f"Prometes hora o cita sin reservar: {prom}. La hora sale de horarios_libres y la cita solo "
                          "existe si reservar dijo que sí.")
-    apoyo = agente._fuentes_apoyo(t.fichas, {"evento_actual": card}, t.suyos + list(agente.FRASES_ANNA), t.mem, t.texto)
+    apoyo = agente._fuentes_apoyo(t.fichas, {"evento_actual": card}, t.suyos + list(agente.FRASES_ANNA) + list(PASOS_ANNA),
+                                  t.mem, t.texto)
     sa = agente.sin_apoyo(burbujas, apoyo)
     rel = [x for b in burbujas for x in (rag._sentences(b) or [b]) if _RELIGION_RE.search(x)
            and not agente._SIN_DATO_RE.search(x) and not any(_RELIGION_RE.search(f) for f in fichas)]
@@ -419,6 +436,12 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
                      "Si no tienes el dato, di que se lo platicas en la llamada y ponlo en sin_dato.")
     # тексты инструментов этого хода (её тексты, подтверждение записи) — не повтор
     rep = agente.repetidas([b for b in burbujas if b not in t.suyos], t.mem)
+    ofi = [x for b in burbujas for x in (rag._sentences(b) or [b]) if _OFICINA_RE.search(x)]
+    if ofi:
+        notas.append(f"Frases de oficina o de plantilla: {ofi}. Dilo como Anna en el chat, sin «me falta saber», «y "
+                     "seguimos», «antes de agendar».")
+    if agente.quiso_llamada(t.mem, t.texto) and any(b in (servicio.INVITACION, servicio.INVITACION_CORTA) for b in burbujas):
+        notas.append("Él ya pidió la llamada: no lo invites, ofrécele una hora (horarios_libres).")
     if rep:
         notas.append(f"Esto ya lo dijiste en tus últimos mensajes: {rep}. No lo repitas: dilo distinto o no lo digas.")
     suyos_all = [x for ts in _textos().values() for x in ts] + t.suyos
@@ -433,6 +456,9 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
                 no = t._paso_no_toca(n, [b])
                 if no:
                     notas.append(f"«{b[:60]}»: {no}")
+    if any(b in (servicio.INVITACION, servicio.INVITACION_CORTA) for b in burbujas) and \
+            any(_es_oferta(x, t) for b in burbujas for x in (rag._sentences(b) or [b])):
+        notas.append("O la invitación a la llamada o una hora, no las dos: si ya pidió la llamada, solo la hora.")
     sis = [b for b in burbujas if agente._SISTEMA_RE.search(b)]
     if sis:
         notas.append(f"No hables del sistema ni de bots: {sis}.")
@@ -441,13 +467,25 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
     return notas
 
 
-def _promete(x: str) -> bool:
-    """Обещание записи или часа. Вопрос без конкретного часа («¿Qué día te queda mejor?») — не обещание: так агент
-    спрашивает пожелание."""
-    if "?" in x and not re.search(r"\d", x) and not agente._PROMETE_RE.search(re.sub(r"[¿?]", "", x).replace(
-            "te queda", "").replace("te acomoda", "").replace("te viene", "")):
-        return False
-    return agente.promete_llamada(x)
+_COMPROMISO_RE = re.compile(r"\bagend(?:o|amos|ado|ada|ar[eé]|aremos)\b|\bte\s+(?:anoto|apunto|registro|aparto|reservo)\b|"
+                            r"\bte\s+(?:aviso|confirmo|digo|paso)\s+(?:la\s+)?hora\b|\bla\s+hora\s+te\s+la\b|"
+                            r"\b(?:te|le)\s+(?:marco|llamo)\b|\bnos\s+vemos\s+el\b|"
+                            r"\b(?:ya\s+)?(?:est[aá]|queda|qued[oó])\s+(?:agendad|confirmad|apartad|reservad)", re.IGNORECASE)
+_HECHO_RE = re.compile(r"\b(?:ya\s+)?(?:est[aá]|queda|qued[oó])\s+(?:agendad|confirmad|apartad|reservad)|"
+                       r"\bte\s+confirmo\s+la\s+(?:llamada|videollamada)|\bnos\s+vemos\s+el\b", re.IGNORECASE)
+
+
+def _promete(x: str, t: "Turno | None" = None) -> bool:
+    """Обещание записи или часа без reservar. Вопрос-предложение часа («¿Te queda el lunes a las 11?», «¿Qué día te
+    queda mejor?») — не обещание. Квалифицированному лиду, которому уже предлагали время, «y te aparto la llamada» —
+    можно; нельзя только сказать, что записан."""
+    calificado = t is not None and agenda.falta_calificacion(t._lead_q()) is None and bool(
+        t.slots or agenda.ofrecido(t.mem.get("ultimo_mensaje_anna") or "", agenda.ahora()))
+    if calificado:
+        return bool(_HECHO_RE.search(x))
+    if _COMPROMISO_RE.search(x):
+        return True
+    return "?" not in x and agente.promete_llamada(x)
 
 
 def _es_oferta(x: str, t: Turno) -> bool:
