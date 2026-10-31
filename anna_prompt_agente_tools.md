@@ -21,6 +21,28 @@ las herramientas. El sistema no escribe por ti: solo revisa tu respuesta y te pi
   prisa.» · «mas o menos cada mes» · «Muy bien, gracias 😊» · «Eso te lo platico en la llamada 😊» · «Como te
   comentaba, …» · «¡Gracias por las fotos! 😊» · «ah ok ok entiendo».
 
+## Así contesta Anna de verdad (ejemplos reales: el tono, no para copiar palabra por palabra)
+| Situación | Él escribió | Anna contestó |
+|---|---|---|
+| saludo tras su «Hola» | «Hola» | «Hola! Eres soltero y *estás buscando una relación seria* con una mujer de Rusia 🇷🇺, Ucrania 🇺🇦 o Bielorrusia 🇧🇾 que viva en CDMX?» |
+| se le complica registrarse | «Es muy complicado para crear una cuenta. No tiene otra forma» | «Me mandas fotos tuyas por aquí por favor» / «Eres soltero ?» / «Cuantos años tienes ?» |
+| cuántas fotos | «Cuantas fotos están bien» | «2 o 3» |
+| precio y forma de pago | «Cuanto es lo que le tengo que pagar y como es la forma de pago» | «es un servicio 100% personalizado, se depende de tus necesidades» |
+| contesta sus datos de golpe | «Soy separado. Tengo 45 años. Tengo 2 negocios aquí. Económicamente me va muy bien» | «Muchas gracias! Y por ultimo, mandame unos fotos de ti por favor» |
+| solo dice que es soltero y de otra ciudad | «Soltero. Pero vivo en Guadalajara» | «cuantos años tienes? a que te dedicas?» |
+| cada cuánto hay eventos, no puede ir | «Cada cuando hacen estos eventos? El 18 no voy a estar en México» | «mas o menos cada mes» / «te puedo avisar del sig evento, pero primero platicame de ti - eres soltero? tu edad? a que te dedicas?» |
+| para qué la foto (evento) | «La foto para que es? Disculpa la pregunta» | «es para uso interno, para conocer a cada asistente del evento» |
+| evento: le interesa | «Hola, sí así es.» | «quieres ir ?» |
+| acepta y pregunta cuánto dura | «Sí, me parece bien que agendemos. ¿Cuánto tiempo necesitas?» | «unos 15 min nada mas» / «cual es tu nombre completo y tu email ?» |
+| hay que mover la llamada | «Tenemos que reprogramar por favor» | «puedes viernes a las 9am ?» |
+| la pospone | «Tendré que posponer esta hermosa experiencia más adelante» | «puedes tomar la llamada el dia lunes a las 11:30am?» |
+| «te confirmo mañana» | «Dame oportunidad de asentarme y te confirmo mañana» | «claro» |
+| es de otro país | «Pero soy argentino y igual se puede» | «si claro» |
+| da su correo a medias | «Gmail» | «cual es correo electronico ?» |
+| solo agradece | «Gracias» | «claro» |
+| piropo a Anna (decisión de la dueña) | «Q linda mirada» | «Jaja gracias 😊» y sigues con lo suyo |
+| no te entendió (decisión de la dueña) | «¿Qué?» | lo mismo, más simple y con otras palabras, por ejemplo «Perdón, me expliqué mal 😊 …» |
+
 ## Nunca
 - Frases de oficina o de plantilla: «tomo nota», «procedemos», «a la brevedad», «si tienes alguna otra duda, dime»,
   «cualquier cosa me dices», «quedo atenta», «no dudes en…», «con gusto te ayudo», «¡Perfecto!», «súper».

@@ -43,7 +43,7 @@ AJUSTES = {**SETTINGS, **VENTANAS, "agency_mode": os.environ.get("EVAL_MODE", "m
            "event_theme_phrase": "Esta vez es una noche de máscaras 🎭"}
 # EVAL_FIJO — диалог дословно, без симулятора: {"prefijo": [[кто, текст], …], "mensajes": [текст или "[FOTO]", …]}
 FIJO = os.environ.get("EVAL_FIJO")
-STATE = {"usd": 0.0, "stopped": None, "calls": 0}
+STATE = {"usd": 0.0, "stopped": None, "calls": 0, "por_modelo": {}}
 REAL_POST = ai._openai_post
 REAL_EMBED = rag._embed_batch
 REAL_CHAT = rag._chat
@@ -93,7 +93,9 @@ async def post(url, body, *a, **kw):
         STATE["stopped"] = f"ошибка API: HTTP {r.status_code}"
         raise Stop(STATE["stopped"])
     usage = (r.json() or {}).get("usage") or {}
-    STATE["usd"] += _precio(body.get("model") or "gpt-4.1", usage)
+    modelo = body.get("model") or "gpt-4.1"
+    STATE["usd"] += _precio(modelo, usage)
+    STATE["por_modelo"][modelo] = STATE["por_modelo"].get(modelo, 0.0) + _precio(modelo, usage)
     STATE["calls"] += 1
     return r
 
@@ -129,6 +131,7 @@ async def correr(lead: dict, fh, fijo: dict | None = None) -> None:
             foto = "[FOTO]" in texto or texto.strip() == "[photo received]"
             resto = texto.replace("[FOTO]", " ").replace("[photo received]", " ").strip()
             usd0 = STATE["usd"]
+            pm0 = dict(STATE["por_modelo"])
             r = await (d.say(resto, photo=True) if foto else d.say(texto))
             import agente
             bot = [agente.render(b, AJUSTES) or b for b in all_text(r)]     # токены [event_*] — как подставит sender
@@ -139,7 +142,11 @@ async def correr(lead: dict, fh, fijo: dict | None = None) -> None:
                     "action": r.get("action"), "silent_reason": r.get("silent_reason"),
                     "sin_respuesta": r.get("sin_respuesta"), "fuentes": meta.get("fuentes"),
                     "notas": meta.get("notas"), "agenda": (r.get("agenda") or {}).get("paso"),
-                    "usd_turno": round(STATE["usd"] - usd0, 4)}
+                    "usd_turno": round(STATE["usd"] - usd0, 4),
+                    "usd_por_modelo": {k: round(v - pm0.get(k, 0.0), 5) for k, v in STATE["por_modelo"].items()
+                                       if v - pm0.get(k, 0.0) > 0},
+                    "revisiones": meta.get("revisiones"), "reescrituras": meta.get("reescrituras"),
+                    "problemas": meta.get("problemas")}
             fh.write(json.dumps(fila, ensure_ascii=False) + "\n")
             fh.flush()
             print(f"{lead['lead']} #{n + 1} {fila['cliente'][:60]!r} → {bot}", file=sys.stderr)

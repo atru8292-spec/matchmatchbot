@@ -121,6 +121,11 @@ class Turno:
         self.silencio: str | None = None
         self.consultas: list[str] = []
         self.saludo: list[str] = []
+        self.registro: list[dict] = []        # вызовы инструментов и их ответы — для самопроверки
+        self.revisiones = 0
+        self.reescrituras = 0
+        self.problemas: list[tuple[str, str]] = []
+        self.variantes: list[tuple[int, dict]] = []
 
     # ── инструменты ──
     async def buscar_info(self, pregunta: str = "") -> dict:
@@ -378,10 +383,50 @@ def _textos_enviados(mem: dict) -> list[str]:
     return out
 
 
-def contexto(lead, mem, texto, ruta, settings, saludo) -> dict:
+RECIENTES = 20                 # последние сообщения целиком; раньше — пересказ (раз в 10 сообщений)
+RESUMEN_CADA = 10
+
+
+async def historial_y_resumen(lead: dict, mem: dict, texto: str, cost) -> tuple[list[dict], str | None, dict | None]:
+    """(последние 20 сообщений целиком и ещё не пересказанные, пересказ более ранних, новое rag_estado или None).
+    Пересказ делает gpt-4.1-mini, обновляется раз в 10 сообщений (экономия, решение владелицы 2026-10-31)."""
+    viejo = agente.HISTORIAL
+    agente.HISTORIAL = 10_000                # вся переписка (agente._historial режет до 20)
+    try:
+        todo = agente._historial(mem, texto)
+    finally:
+        agente.HISTORIAL = viejo
+    if len(todo) <= RECIENTES:
+        return todo, None, None
+    antes, recientes = todo[:-RECIENTES], todo[-RECIENTES:]
+    n = len(antes) // RESUMEN_CADA * RESUMEN_CADA
+    estado_prev = lead.get("rag_estado") if isinstance(lead.get("rag_estado"), dict) else {}
+    guardado = estado_prev.get("resumen") if isinstance(estado_prev.get("resumen"), dict) else {}
+    nuevo = None
+    if n and guardado.get("n") == n:
+        resumen = guardado.get("texto")
+    elif n:
+        try:
+            r = await rag._chat(MODELO_REVISION, "Resume en español, en 5 a 8 líneas, esta conversación de Anna (agencia "
+                                "de matchmaking) con un cliente: qué preguntó, qué datos dio, qué se le contestó, qué "
+                                "textos y pasos ya se mandaron. Solo hechos. JSON: {\"resumen\": \"...\"}",
+                                {"conversacion": antes[:n]}, cost, max_tokens=300, temperature=0, retries=1)
+            resumen = str((r or {}).get("resumen") or "")
+        except Exception:
+            logger.exception("agent: пересказ истории не получился — без него")
+            resumen = guardado.get("texto")
+        if resumen:
+            nuevo = {**estado_prev, "resumen": {"n": n, "texto": resumen}}
+    else:
+        resumen = None
+    return antes[n:] + recientes, resumen, nuevo
+
+
+def contexto(lead, mem, texto, ruta, settings, saludo, historial=None, resumen=None) -> dict:
     return {
         "mensaje_del_cliente": (texto or "").replace("[фото одобрено]", "[foto recibida]"),
-        "historial": agente._historial(mem, texto)[-HISTORIAL:],
+        "resumen_anterior": resumen,
+        "historial": historial if historial is not None else agente._historial(mem, texto)[-HISTORIAL:],
         "estado_lead": estado(lead, mem, texto, ruta),
         "evento_actual": agente._evento(settings, lead, ruta),
         "textos_de_anna_ya_enviados": _textos_enviados(mem),
@@ -392,18 +437,7 @@ def contexto(lead, mem, texto, ruta, settings, saludo) -> dict:
 
 # ───────────────────────── проверка готового ответа ─────────────────────────
 
-# её шаги своими словами (свод, раздел 5) — опора для фраз о том, что ей нужно от него
-PASOS_ANNA = ("para la llamada primero necesito saber si eres soltero, tu edad y a qué te dedicas",
-              "necesito unas fotos tuyas o tu instagram para invitarte a la llamada y platicarte del proceso",
-              "en la llamada te platico cómo funciona y qué sigue, vemos qué buscas", "todo se hace aquí por chat")
-# канцелярит и хвосты (свод, раздел 2; её переписка 2026-10-31)
-_OFICINA_RE = re.compile(r"tomo\s+nota|\banotado\b|procedemos|a\s+la\s+brevedad|me\s+falta\s+saber|solo\s+me\s+falta|"
-                         r"necesito\s+saber|\by\s+seguimos\b|solo\s+eso\s+y|para\s+(?:avanzar|seguir|continuar)\s+con|"
-                         r"antes\s+de\s+agendar|quedo\s+atent|no\s+dudes\s+en|cualquier\s+(?:duda|cosa)\s+me|"
-                         r"si\s+tienes\s+(?:alguna\s+)?(?:otra\s+)?duda|con\s+gusto\s+te\s+ayudo|aqu[ií]\s+estoy|"
-                         r"lo\s+que\s+necesites|cualquier\s+cosa\s+que", re.IGNORECASE)
 _PLACEHOLDER_RE = re.compile(r"\[[^\]\s][^\]]{1,40}\]|\{[^}]{1,40}\}|\bXX+\b|<[a-z_]+>")
-_RELIGION_RE = re.compile(r"religi|cat[oó]lic|cristian|evang[eé]l|\biglesia|\bfe\b|jud[ií]", re.IGNORECASE)
 
 
 def _fuentes(t: Turno, card: dict) -> tuple[str, list[str]]:
@@ -418,7 +452,10 @@ def _fuentes(t: Turno, card: dict) -> tuple[str, list[str]]:
 
 
 def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
-    """Что в готовом ответе не так — модель переписывает (решение владелицы 2026-10-31)."""
+    """Жёсткая защита кодом — то, что нельзя доверить модели (решение владелицы 2026-10-31): цифры, цены, даты, ссылки
+    и @аккаунты не из инструментов, её текстов, карточки и переписки (данные лида — источник); плейсхолдеры; запись и
+    время только через reservar и horarios_libres; её тексты дословно и не раньше времени; разговор о системе.
+    Всё остальное (ответил ли, понял ли, повтор, тон, шаг) — самопроверка моделью (autoexamen)."""
     notas: list[str] = []
     fuentes, fichas = _fuentes(t, card)
     _, inv = agente.sin_inventar(burbujas, fuentes, fichas)
@@ -432,36 +469,8 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
         if prom:
             notas.append(f"Prometes hora o cita sin reservar: {prom}. La hora sale de horarios_libres y la cita solo "
                          "existe si reservar dijo que sí.")
-    apoyo = agente._fuentes_apoyo(t.fichas, {"evento_actual": card}, t.suyos + list(agente.FRASES_ANNA) + list(PASOS_ANNA),
-                                  t.mem, t.texto)
-    sa = agente.sin_apoyo(burbujas, apoyo)
-    rel = [x for b in burbujas for x in (rag._sentences(b) or [b]) if _RELIGION_RE.search(x)
-           and not agente._SIN_DATO_RE.search(x) and not any(_RELIGION_RE.search(f) for f in fichas)]
-    if sa or rel:
-        notas.append(f"Estas frases no salen de buscar_info ni de un texto de Anna: {list(dict.fromkeys(sa + rel))}. "
-                     "Si no tienes el dato, di que se lo platicas en la llamada y ponlo en sin_dato.")
-    # тексты инструментов этого хода (её тексты, подтверждение записи) — не повтор
-    rep = agente.repetidas([b for b in burbujas if b not in t.suyos], t.mem)
-    if "[фото" not in t.texto and any(agente._GRACIAS_FOTO_RE.search(b) for b in burbujas):
-        notas.append("No te mandó fotos en este mensaje: no le agradezcas fotos.")
-    if any(b == servicio.FOTOS for b in burbujas) and any(
-            rag.pide_foto(x) or agente._PIDE_ENVIO_RE.search(x) for b in burbujas if b != servicio.FOTOS
-            for x in (rag._sentences(b) or [b])):
-        notas.append("Pides fotos dos veces: el texto de Anna ya las pide.")
-    sal = [x for s_ in (t.saludo or []) for x in (rag._sentences(s_) or [s_])]
-    dup = [b for b in burbujas if any(agente._parecida(x, y) for x in (rag._sentences(b) or [b]) for y in sal)]
-    if dup:
-        notas.append(f"El saludo de Anna de este turno ya dice esto: {dup}. No lo repitas.")
-    ofi = [x for b in burbujas for x in (rag._sentences(b) or [b]) if _OFICINA_RE.search(x)]
-    if ofi:
-        notas.append(f"Frases de oficina o de plantilla: {ofi}. Dilo como Anna en el chat, sin «me falta saber», «y "
-                     "seguimos», «antes de agendar».")
-    if agente.quiso_llamada(t.mem, t.texto) and any(b in (servicio.INVITACION, servicio.INVITACION_CORTA) for b in burbujas):
-        notas.append("Él ya pidió la llamada: no lo invites, ofrécele una hora (horarios_libres).")
-    if rep:
-        notas.append(f"Esto ya lo dijiste en tus últimos mensajes: {rep}. No lo repitas: dilo distinto o no lo digas.")
     suyos_all = [x for ts in _textos().values() for x in ts] + t.suyos
-    torcidos = [b for b in burbujas if b not in suyos_all and any(_casi(b, s) for s in suyos_all)]
+    torcidos = [b for b in burbujas if b not in suyos_all and any(_casi(b, s_) for s_ in suyos_all)]
     if torcidos:
         notas.append(f"Estos mensajes parecen un texto de Anna cambiado: {torcidos}. Ponlo exactamente como lo da "
                      "texto_anya o escríbelo con tus palabras.")
@@ -472,15 +481,66 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
                 no = t._paso_no_toca(n, [b])
                 if no:
                     notas.append(f"«{b[:60]}»: {no}")
-    if any(b in (servicio.INVITACION, servicio.INVITACION_CORTA) for b in burbujas) and \
-            any(_es_oferta(x, t) for b in burbujas for x in (rag._sentences(b) or [b])):
-        notas.append("O la invitación a la llamada o una hora, no las dos: si ya pidió la llamada, solo la hora.")
     sis = [b for b in burbujas if agente._SISTEMA_RE.search(b)]
     if sis:
         notas.append(f"No hables del sistema ni de bots: {sis}.")
-    if len(burbujas) > MAX_BURBUJAS:
-        notas.append(f"Demasiados mensajes ({len(burbujas)}): máximo {MAX_BURBUJAS}.")
     return notas
+
+
+# ───────────────────────── самопроверка моделью (как Аня перед отправкой) ─────────────────────────
+
+MODELO_REVISION = "gpt-4.1-mini"
+REVISION_PROMPT = """Eres Anna, fundadora de Match Match Agency (matchmaking boutique en CDMX), y revisas el borrador de
+tu respuesta por WhatsApp antes de mandarla a un cliente (siempre hombre). Te doy la conversación, lo que sabes de él,
+lo que devolvieron las herramientas (fichas de la base, horas libres, reservas, tus textos fijos) y el borrador.
+Revisa solo esto:
+1. ¿Contesta todo lo que preguntó o dijo en su último mensaje, y entendió lo que quiso decir? («¿qué?», «¿cómo?»
+   = no te entendió: hay que explicarlo de otra forma, no repetir).
+2. ¿Repite algo que ya dijo antes en la conversación (por el sentido, no por las palabras), o le pregunta algo que él
+   ya contestó?
+3. ¿Afirma algo de la agencia, el evento, las mujeres, precios, religión, registro, pagos, resultados o fechas que NO
+   esté en las herramientas, en los textos fijos de Anna ni en la conversación?
+4. ¿El paso hacia adelante es oportuno y suave? Las fotos se piden solo cuando ya dijo si es soltero, su edad y a qué
+   se dedica; una hora solo después de sus datos y fotos (o su Instagram); sin presión; si él quiere saber más, basta
+   con contestar.
+5. ¿Suena como Anna en el chat? Corto, cálido, simple, español mexicano neutro, de tú, sin frases de oficina
+   («me falta saber», «para avanzar», «quedo atenta», «cualquier duda»), sin halagos, máximo 2 emojis, máximo una
+   pregunta, 1 a 3 mensajes (más solo si va un texto fijo de Anna).
+Los textos fijos de Anna (vienen en «textos_fijos») están bien tal cual: no los critiques por su ortografía o estilo.
+No inventes problemas: si está bien, ok. Responde solo JSON:
+{"ok": true} o {"ok": false, "problemas": [{"problema": "...", "como_arreglar": "..."}]}"""
+
+
+def _sin_revision(t: Turno, burbujas: list[str]) -> bool:
+    """Самопроверку пропускаем (экономия): в ответе только её тексты, данные звонка из enviar_link или короткая
+    реакция без утверждений и вопросов."""
+    suyos = set(t.suyos) | {x for ts in _textos().values() for x in ts}
+    def corta(b: str) -> bool:
+        return "?" not in b and "¿" not in b and not re.search(r"\d", b) and len(re.findall(r"\w+", b)) <= 4
+    return all(b in suyos or corta(b) for b in burbujas)
+
+
+async def autoexamen(t: Turno, ctx: dict, burbujas: list[str]) -> list[str]:
+    """Проверка черновика gpt-4.1-mini. Сбой проверки — черновик считается хорошим (не тишина)."""
+    datos = {"conversacion": ctx.get("historial"), "resumen_anterior": ctx.get("resumen_anterior"),
+             "ultimo_mensaje_del_cliente": ctx.get("mensaje_del_cliente"), "lo_que_sabes_de_el": ctx.get("estado_lead"),
+             "herramientas": t.registro[-12:], "textos_fijos": list(dict.fromkeys(t.suyos)),
+             "evento_actual": ctx.get("evento_actual"), "borrador": burbujas}
+    t.revisiones += 1
+    try:
+        res = await rag._chat(MODELO_REVISION, REVISION_PROMPT, datos, t.cost, max_tokens=400, temperature=0, retries=1)
+    except Exception:
+        logger.exception("agent: самопроверка упала — черновик идёт как есть")
+        return []
+    if not isinstance(res, dict) or res.get("ok") is True or res.get("ok") is None and not res.get("problemas"):
+        return []
+    out = []
+    for p_ in res.get("problemas") or []:
+        if isinstance(p_, dict):
+            out.append(f"{p_.get('problema', '')} → {p_.get('como_arreglar', '')}".strip(" →"))
+        elif str(p_).strip():
+            out.append(str(p_))
+    return out
 
 
 _COMPROMISO_RE = re.compile(r"\bagend(?:o|amos|ado|ada|ar[eé]|aremos)\b|\bte\s+(?:anoto|apunto|registro|aparto|reservo)\b|"
@@ -553,6 +613,7 @@ async def conversar(t: Turno, ctx: dict) -> dict:
                     res = {"error": "Argumentos no válidos."}
                 logger.info("agent [%s]: %s(%s) → %s", t.lead.get("phone"), nombre, args,
                             json.dumps(res, ensure_ascii=False, default=str)[:200])
+                t.registro.append({"herramienta": nombre, "argumentos": args, "resultado": res})
                 messages.append({"role": "tool", "tool_call_id": c.get("id"),
                                  "content": json.dumps(res, ensure_ascii=False, default=str)})
             if t.silencio:
@@ -566,14 +627,28 @@ async def conversar(t: Turno, ctx: dict) -> dict:
             messages.append({"role": "user", "content": "Responde solo con el objeto JSON del formato indicado."})
             continue
         burbujas = _burbujas(out)
-        notas = revisar(t, burbujas, card)
-        if not notas:
+        duro = revisar(t, burbujas, card)
+        # жёсткая защита — сначала; самопроверку моделью — только для того, что прошло защиту
+        suave = [] if duro or _sin_revision(t, burbujas) else await autoexamen(t, ctx, burbujas)
+        if not duro:
+            t.variantes.append((len(suave), out))
+        if not duro and not suave:
             return out
         if reescrituras >= MAX_REESCRITURAS:
-            t.silencio = "ответ не прошёл проверку после двух попыток: " + " ".join(notas)[:300]
+            if t.variantes:
+                # лучший вариант без нарушений защиты: меньше всего замечаний, при равенстве — последний (не тишина)
+                return min(reversed(t.variantes), key=lambda v: v[0])[1]
+            # защиту не прошёл ни один вариант: пузыри с нарушением не идут; ничего не осталось — Аня
+            limpio = [b for b in burbujas if not revisar(t, [b], card)]
+            if limpio:
+                return {**out, "bubbles": limpio}
+            t.silencio = "ответ не прошёл защиту после двух попыток: " + " ".join(duro)[:300]
             return {"bubbles": []}
         reescrituras += 1
-        logger.info("agent [%s]: переписать: %s", t.lead.get("phone"), notas)
+        notas = duro + suave
+        t.reescrituras += 1
+        t.problemas += [("защита" if duro else "самопроверка", x) for x in notas]
+        logger.info("agent [%s]: переписать (%s): %s", t.lead.get("phone"), "защита" if duro else "самопроверка", notas)
         t.notas_reescritura = getattr(t, "notas_reescritura", []) + notas
         messages.append({"role": "assistant", "content": msg.get("content") or ""})
         messages.append({"role": "user", "content": "Corrección: " + " ".join(notas) + " Reescribe la respuesta "
@@ -652,13 +727,15 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
 
     t = Turno(lead_turno, mem, texto, ruta, settings, recs, cost)
     t.saludo = list(saludo or [])
-    ctx = contexto(lead_turno, mem, texto, ruta, settings, saludo)
+    historial, resumen, estado_resumen = await historial_y_resumen(lead, mem, texto, cost)
+    ctx = contexto(lead_turno, mem, texto, ruta, settings, saludo, historial, resumen)
     try:
         out = await conversar(t, ctx)
     except rag.TechFailure as e:
         return rag._silent(f"техническая ошибка: {e.motivo}", kind=rag.TECNICO, rag_meta=meta)
     meta.update(fuentes=[f["id"] for f in t.fichas] or ["agent"], busquedas=t.consultas,
-                notas=getattr(t, "notas_reescritura", []))
+                notas=getattr(t, "notas_reescritura", []), revisiones=t.revisiones, reescrituras=t.reescrituras,
+                problemas=t.problemas)
     extracted = rag.con_datos({k: v for k, v in t.datos.items() if k not in ("photo_received",)}, mem)
     if t.datos.get("photo_received"):
         extracted["photo_received"] = True
@@ -692,8 +769,10 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
                      llamada_evento=bool(t.link.get("evento")), meet_link=t.link.get("meet"))
     if t.red:
         extra["aviso_red_social"] = t.red
+    if estado_resumen:
+        extra["rag_estado"] = estado_resumen
     if t.preferencia:
-        prev = lead.get("rag_estado") if isinstance(lead.get("rag_estado"), dict) else {}
+        prev = extra.get("rag_estado") or (lead.get("rag_estado") if isinstance(lead.get("rag_estado"), dict) else {})
         extra["rag_estado"] = {**prev, "preferencia_horario": t.preferencia}
     if not mensajes:
         return {**rag._result([], extracted=extracted, **extra), "sin_envio": True, "rag_meta": meta}

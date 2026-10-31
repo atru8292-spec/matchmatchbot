@@ -191,13 +191,6 @@ async def test_llamar_a_anya_silent(monkeypatch):
 
 # ── проверки ──
 
-@pytest.mark.asyncio
-async def test_invented_claim_rewritten_then_silent(monkeypatch):
-    mentira = "Sí, en la base hay varias católicas, como tú buscas."
-    d, g = dialogo(monkeypatch, {"interest": "agency"}, {"católicas": [fin([mentira])]})
-    agencia(d)
-    res = await d.say("¿Tienen mujeres católicas?")
-    assert res["action"] == "silent" and len(g.correcciones) == 2 and mentira not in all_text(res)
 
 
 @pytest.mark.asyncio
@@ -208,17 +201,6 @@ async def test_invented_number_rewritten(monkeypatch):
     assert all_text(await d.say("¿cuántas parejas han formado?")) == ["Eso te lo platico en la llamada 😊"]
 
 
-@pytest.mark.asyncio
-async def test_repeat_own_answer_rewritten(monkeypatch):
-    prev = "Solo es para uso interno, no se comparte con nadie."
-    nuevo = "Perdón, me expliqué mal 😊 Si prefieres, mándame tu Instagram en vez de fotos."
-    d, g = dialogo(monkeypatch, {**CALIF, "photo_received": False},
-                   {"Qué": [fin(["Solo es para uso interno, así sé con quién platico."]), fin([nuevo])]})
-    agencia(d)
-    d._add("anna", servicio.FOTOS)
-    d._add("lead", "¿Puedo enviarte mi Instagram?")
-    d._add("anna", prev)
-    assert all_text(await d.say("¿Qué?")) == [nuevo] and "ya lo dijiste" in g.correcciones[0]
 
 
 @pytest.mark.asyncio
@@ -293,13 +275,6 @@ async def test_no_hours_before_photo(monkeypatch):
     assert all_text(res) == ["¡Claro! Antes mándame unas fotos tuyas por aquí 😊"] and not _cal().created
 
 
-@pytest.mark.asyncio
-async def test_thanks_for_photos_without_photo_rewritten(monkeypatch):
-    d, g = dialogo(monkeypatch, {**CALIF, "photo_received": False}, {"mandé": [
-        fin(["¡Gracias por las fotos! 😊"]), fin(["Creo que no me llegaron, ¿me las mandas otra vez por aquí?"])]})
-    agencia(d)
-    d._add("anna", servicio.FOTOS)
-    assert all_text(await d.say("ya te mandé las fotos")) == ["Creo que no me llegaron, ¿me las mandas otra vez por aquí?"]
 
 
 @pytest.mark.asyncio
@@ -319,3 +294,94 @@ async def test_her_hours_from_tool_are_a_source(monkeypatch):
     d._add("anna", servicio.INVITACION)
     t = all_text(await d.say("sí, yo puedo después de las 7 pm hoy"))
     assert t and "9am a 4pm" in t[0]
+
+
+
+# ── самопроверка моделью (gpt-4.1-mini) вместо проверок по словам (2026-10-31) ──
+
+def revision(monkeypatch, *respuestas):
+    """Самопроверка по сценарию: по очереди списки замечаний ([] — ок); последняя повторяется."""
+    cola = list(respuestas)
+    vistos: list[list[str]] = []
+
+    async def fake(t, ctx, burbujas):
+        t.revisiones += 1
+        vistos.append(burbujas)
+        return cola.pop(0) if len(cola) > 1 else cola[0]
+    monkeypatch.setattr(at, "autoexamen", fake)
+    return vistos
+
+
+@pytest.mark.asyncio
+async def test_selfcheck_finds_claim_and_model_rewrites(monkeypatch):
+    mentira = "Sí, en la base hay varias católicas, como tú buscas."
+    vistos = revision(monkeypatch, ["afirma algo sin ficha → di que se lo platicas en la llamada"], [])
+    d, g = dialogo(monkeypatch, {"interest": "agency"}, {"católicas": [fin([mentira]), fin(["Eso te lo platico en la llamada 😊"])]})
+    agencia(d)
+    res = await d.say("¿Tienen mujeres católicas?")
+    assert all_text(res) == ["Eso te lo platico en la llamada 😊"] and len(vistos) == 2 and "sin ficha" in g.correcciones[0]
+    assert res["rag_meta"]["reescrituras"] == 1 and res["rag_meta"]["revisiones"] == 2
+
+
+@pytest.mark.asyncio
+async def test_selfcheck_never_silence_best_variant_sent(monkeypatch):
+    revision(monkeypatch, ["suena a oficina"], ["suena a oficina", "repite"], ["suena a oficina", "repite", "x"])
+    d, g = dialogo(monkeypatch, {"interest": "agency"}, {"abogado": [fin(["Respuesta uno con varias palabras"]), fin(["Respuesta dos con varias palabras"]),
+                                                                        fin(["Respuesta tres con varias palabras"])]})
+    agencia(d)
+    res = await d.say("soy abogado")
+    assert res["action"] == "respond" and all_text(res) == ["Respuesta uno con varias palabras"]   # меньше всего замечаний
+
+
+@pytest.mark.asyncio
+async def test_selfcheck_skipped_for_her_texts_only(monkeypatch):
+    vistos = revision(monkeypatch, ["no debería llamarse"])
+    d, g = dialogo(monkeypatch, {"interest": "agency"}, {"contador": [
+        ("tool", "guardar_dato", {"campo": "soltero", "valor": "si"}), ("tool", "guardar_dato", {"campo": "edad", "valor": "40"}),
+        ("tool", "guardar_dato", {"campo": "profesion", "valor": "contador"}), ("tool", "texto_anya", {"nombre": "fotos"}),
+        fin([servicio.FOTOS])]})
+    agencia(d)
+    assert all_text(await d.say("si soltero, 40, contador")) == [servicio.FOTOS] and not vistos
+
+
+@pytest.mark.asyncio
+async def test_selfcheck_repeat_by_meaning(monkeypatch):
+    nuevo = "Perdón, me expliqué mal 😊 Si prefieres, mándame tu Instagram en vez de fotos."
+    revision(monkeypatch, ["repite lo que ya dijo sobre el uso interno; él no entendió → explícalo de otra forma"], [])
+    d, g = dialogo(monkeypatch, {**CALIF, "photo_received": False},
+                   {"Qué": [fin(["Solo es para uso interno, así sé con quién platico."]), fin([nuevo])]})
+    agencia(d)
+    d._add("anna", servicio.FOTOS)
+    d._add("lead", "¿Puedo enviarte mi Instagram?")
+    d._add("anna", "Solo es para uso interno, no se comparte con nadie.")
+    assert all_text(await d.say("¿Qué?")) == [nuevo]
+
+
+@pytest.mark.asyncio
+async def test_hard_check_not_trusted_to_model(monkeypatch):
+    """Выдуманная цифра: защита кодом, самопроверка не спасает — после двух попыток пузырь не идёт."""
+    revision(monkeypatch, [])
+    d, g = dialogo(monkeypatch, {"interest": "agency"}, {"parejas": [fin(["Ya formamos 500 parejas.", "¿Y tú a qué te dedicas?"])]})
+    agencia(d)
+    res = await d.say("¿cuántas parejas han formado?")
+    assert all_text(res) == ["¿Y tú a qué te dedicas?"] and len(g.correcciones) == 2
+
+
+@pytest.mark.asyncio
+async def test_history_summary_every_ten(monkeypatch):
+    calls = []
+
+    async def chat(model, system, user, cost, **kw):
+        calls.append(model)
+        return {"resumen": "Preguntó por el origen de las mujeres; dijo que es soltero."}
+    d, g = dialogo(monkeypatch, {"interest": "agency"}, {"último": [fin(["Claro 😊"])]})
+    revision(monkeypatch, [])
+    agencia(d)
+    for i in range(16):
+        d._add("lead", f"mensaje {i}")
+        d._add("anna", f"respuesta {i}")
+    monkeypatch.setattr(rag, "_chat", chat)
+    res = await d.say("el último")
+    ctx = g.contextos[-1]
+    assert ctx["resumen_anterior"].startswith("Preguntó") and len(ctx["historial"]) < 30 and calls
+    assert res["rag_estado"]["resumen"]["n"] % 10 == 0
