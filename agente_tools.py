@@ -132,6 +132,8 @@ class Turno:
         self.separado: str | None = None       # «separado», «divorciado»: как холост, Ане — пометка (2026-11-01)
         self.listos: dict[str, list[str]] = {}  # её тексты шага, выданные заранее в контексте (экономия вызова)
         self.email_nuevo = False               # почта пришла в этом сообщении (после записи — сразу данные звонка)
+        self.reserva_fallo: str | None = None  # он сказал «да» на час, запись кодом не прошла — причина
+        self.respuesta_lista: list[str] = []   # записан кодом по его «да»: ответ — её тексты, без модели
 
     # ── инструменты ──
     async def buscar_info(self, pregunta: str = "") -> dict:
@@ -332,13 +334,19 @@ class Turno:
         tipo_t, dt_t = agenda.interpretar(t, now)
         if tipo_t == "exacta" and dt_t and abs((dt_t - dt).total_seconds()) < 60 and not agenda._RECHAZO_RE.search(t):
             return True
+        oferta = si_a_la_hora(self)
+        return bool(oferta and abs((oferta - dt).total_seconds()) < 60)
+
+    def _oferta(self) -> datetime | None:
+        """Час, который бот предложил последним ответом (её «Estás disponible…» или своими словами)."""
+        now = agenda.ahora()
         last = self.mem.get("ultimo_mensaje_anna") or ""
         oferta = agenda.ofrecido(last, now)
         if oferta is None:
             # время, предложенное своими словами («¿Te va bien el lunes 26 de octubre a las 11:00 AM?»)
             tipo_o, oferta = agenda.interpretar(last, now)
             oferta = oferta if tipo_o == "exacta" else None
-        return bool(oferta and abs((oferta - dt).total_seconds()) < 60 and agenda.consentimiento_claro(t))
+        return oferta
 
     async def enviar_link(self) -> dict:
         lead = self._lead_q()
@@ -480,6 +488,48 @@ _DATOS = ("is_single", "age", "profession")
 _PRIVACIDAD_RE = re.compile(r"\bno\s+(?:la|las|lo|los)\s+(?:comparto|compartimos|muestro|mostramos|publico)|"
                             r"\bsolo\s+(?:es\s+)?para\s+m[ií]\b|\bconfidencial|\bnadie\s+m[aá]s\s+(?:las?|los?)\s+ve",
                             re.IGNORECASE)
+# подтверждение звонка своими словами — только после успешного reservar (L019 #5, решение владелицы 2026-11-01)
+_CONFIRMA_RE = re.compile(r"\bnos\s+(?:escuchamos|vemos|hablamos|conectamos|llamamos|platicamos)\b|\bte\s+confirmo\b|"
+                          r"\bquedamos\b|\bqueda\s+(?:entonces|as[ií]|confirmad)|\bte\s+espero\b|"
+                          r"\b(?:hablamos|platicamos)\s+(?:hoy|ma[nñ]ana|el\s+\w+)\s+a\s+las\b", re.IGNORECASE)
+
+# день и час звонка до анкеты и фото (её переписка #7, 2026-11-01)
+_PIDE_DIA_RE = re.compile(r"\bqu[eé]\s+d[ií]a\b|\ba\s+qu[eé]\s+hora\b|\bhoy\s+o\s+(?:ma[nñ]ana|prefieres|otro)\b|"
+                          r"\bcu[aá]ndo\s+te\s+(?:queda|acomoda|va)\b|\bqu[eé]\s+horario\b", re.IGNORECASE)
+
+
+def _habla_evento(b: str, t: "Turno") -> bool:
+    """Пузырь рассказывает об ивенте (название, дата или тема из карточки)."""
+    nb = antirepeticion.normalizar(b)
+    s = t.settings or {}
+    marcas = ["connect night", interes.render_evento("[event_date]", s) or "",
+              (s.get("event_theme_phrase") or "").strip()[:25]]
+    return any(m and antirepeticion.normalizar(m) in nb for m in marcas if len(antirepeticion.normalizar(m)) >= 6)
+
+
+def separar_pegados(t: "Turno", burbujas: list[str]) -> list[str]:
+    """Её текст, приклеенный к своей короткой фразе («¡Gracias por las fotos! 😊 tienes tiempo para una llamada…»),
+    — два пузыря, её текст дословно (решение владелицы 2026-11-01: без лишних переписываний)."""
+    suyos = [x for ts in _textos().values() for x in ts] + t.suyos + [x for ts in t.listos.values() for x in ts]
+    suyos = sorted({x for x in suyos if len(x) > 15}, key=len, reverse=True)
+    out: list[str] = []
+    for b in burbujas:
+        hecho = False
+        if b not in suyos:
+            for i in [m.end() for m in re.finditer(r"[.!?😊🤍][\s.!?😊🤍]*", b)]:
+                cabeza, cola = b[:i].strip(), b[i:].strip()
+                if not cola or len(cabeza) > 80:
+                    continue
+                for s_ in suyos:
+                    if antirepeticion.normalizar(cola) == antirepeticion.normalizar(s_):
+                        out += [cabeza, s_]
+                        hecho = True
+                        break
+                if hecho:
+                    break
+        if not hecho:
+            out.append(b)
+    return out
 
 
 _EDAD_SUELTA_RE = re.compile(r"(?<![\d:$.,/])\b([2-7]\d)\b(?![:.,/]?\d)(?!\s*(?:%|mil\b|pesos|usd|d[oó]lares|hrs?\b|"
@@ -494,6 +544,29 @@ def edad_suelta(texto: str, mem: dict) -> int | None:
         return None
     nums = _EDAD_SUELTA_RE.findall(re.sub(r"\[[^\]]*\]", " ", texto or ""))
     return int(nums[0]) if len(nums) == 1 and rag.MIN_AGE <= int(nums[0]) <= rag.MAX_AGE else None
+
+
+# «Hola Anna! Sí, a las 11…»: приветствие и обращение перед «да» (L019 #5, 2026-11-01)
+_SALUDO_INICIO_RE = re.compile(r"^\W*(?:(?:hola|buen[oa]s?(?:\s+(?:d[ií]as|tardes|noches))?|qu[eé]\s+tal|"
+                               r"anna|ana)\b[\s,.!¡😊🤍]*)+", re.IGNORECASE)
+_SI_DENTRO_RE = re.compile(r"\b(?:me\s+queda|me\s+parece\s+bien|perfecto|est[aá]\s+bien|de\s+acuerdo)\b", re.IGNORECASE)
+
+
+def si_a_la_hora(t: "Turno") -> datetime | None:
+    """Он ясно согласился на час, который бот предложил последним ответом: «sí», «perfecto», «me queda» (и после
+    приветствия) или тот же час со словами согласия («a las 11:00 me queda perfecto»), без вопроса, сомнения и отказа.
+    Возвращает этот час; иначе None (решение владелицы 2026-11-01: звонок подтверждается только успешной записью)."""
+    oferta = t._oferta()
+    texto = re.sub(r"\[[^\]]*\]", " ", t.texto or "").strip()
+    if oferta is None or not texto or agenda._RECHAZO_RE.search(texto) or agenda._DUDA_RE.search(texto) \
+            or "?" in texto or "¿" in texto:
+        return None
+    if agenda.consentimiento_claro(_SALUDO_INICIO_RE.sub("", texto)):
+        return oferta
+    tipo, dt = agenda.interpretar(texto, agenda.ahora(), dia_base=oferta)
+    if tipo == "exacta" and dt and abs((dt - oferta).total_seconds()) < 60 and _SI_DENTRO_RE.search(texto):
+        return oferta
+    return None
 
 
 def separado(texto: str) -> str | None:
@@ -597,6 +670,30 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
             notas.append(f"No prometas la hora para después: {luego}. Llama ahora a horarios_libres y ofrécele UNA hora "
                          "concreta con su texto_oferta. Si horarios_libres dice que faltan datos, pregúntale "
                          "exactamente lo que falta.")
+    if not t.reserva and not t._lead_q().get("videocall_event_id"):
+        conf = [b for b in propios if _CONFIRMA_RE.search(b)]
+        if conf:
+            notas.append(f"La llamada NO está agendada (reservar no dijo que sí): {conf}. No la confirmes. "
+                         + (f"Dile con tus palabras: {t.reserva_fallo}" if t.reserva_fallo else
+                            "Si dijo que sí a la hora que le ofreciste, llama a reservar; si no, ofrécele una hora."))
+    # одно упоминание ивента и одна анкета на ответ, фото — не раньше данных (L016 #1, 2026-11-01)
+    ev = [b for b in burbujas if _habla_evento(b, t)]
+    if len(ev) + (1 if any(_habla_evento(b, t) for b in t.saludo) else 0) > 1:
+        notas.append(f"El evento ya se cuenta en otro mensaje de esta respuesta: {ev}. Cuéntalo una sola vez; si "
+                     "falta algo (la hora, por ejemplo), dilo corto sin repetir el resto.")
+    falta_d = set(agente.faltan_datos(t._lead_q())) & set(_DATOS)
+    pide = [b for b in burbujas if _pide_datos(b, falta_d)] if falta_d else []
+    if pide and (len(pide) > 1 or any(_pide_datos(b, falta_d) for b in t.saludo)):
+        notas.append(f"Pides sus datos dos veces en la misma respuesta: {pide}. Pídelos una sola vez"
+                     + (" (ya van en el saludo: no los pidas)." if t.saludo else "."))
+    falta_c = agenda.falta_calificacion(t._lead_q())
+    dia = [b for b in propios if falta_c and _PIDE_DIA_RE.search(b) and not _es_oferta(b, t)]
+    if dia:
+        notas.append(f"Todavía no preguntes día ni hora de la llamada: {dia}. Primero faltan "
+                     + ", ".join(agente.NOMBRE_FALTA[k] for k in falta_c) + ".")
+    fotos_antes = [b for b in burbujas if falta_d and rag.pide_foto(b) and b != servicio.FOTOS]
+    if fotos_antes:
+        notas.append(f"Pides fotos antes de sus datos: {fotos_antes}. Primero sus datos; las fotos después.")
     gracias = [b for b in burbujas if _GRACIAS_FOTO_RE.search(b)]
     if gracias and not foto_llego(t):
         notas.append(f"No te mandó fotos (no llegó ninguna foto): {gracias}. No le agradezcas fotos.")
@@ -809,7 +906,8 @@ async def conversar(t: Turno, ctx: dict) -> dict:
             messages.append({"role": "assistant", "content": msg.get("content") or ""})
             messages.append({"role": "user", "content": "Responde solo con el objeto JSON del formato indicado."})
             continue
-        burbujas = _burbujas(out)
+        burbujas = separar_pegados(t, _burbujas(out))
+        out = {**out, "bubbles": burbujas}
         duro = revisar(t, burbujas, card)
         # жёсткая защита — сначала; самопроверку моделью — только для того, что прошло защиту
         suave = [] if duro or _sin_revision(t, burbujas) else await autoexamen(t, ctx, burbujas)
@@ -915,6 +1013,26 @@ async def preparar(t: Turno) -> dict:
             t.registro.append({"herramienta": "horarios_libres", "argumentos": {}, "resultado": extra["horas_libres"]})
         except Exception:
             logger.exception("agent: часы заранее не получились — модель спросит сама")
+    hora_si = si_a_la_hora(t) if agenda.falta_calificacion(lead) is None and not lead.get("videocall_event_id") \
+        else None
+    if hora_si:
+        # он ясно сказал «да» на предложенный час — запись кодом, модель не забудет reservar (L019 #5, 2026-11-01)
+        try:
+            r = await t.reservar(slot=hora_si.isoformat())
+            t.registro.append({"herramienta": "reservar", "argumentos": {"slot": hora_si.isoformat()}, "resultado": r})
+        except Exception:
+            logger.exception("agent: запись по его «да» упала — модель не подтверждает звонок")
+            r = {"ok": False, "razon": "No se pudo agendar ahora."}
+        if r.get("ok"):
+            if r.get("siguiente") == "enviar_link":
+                l_ = await t.enviar_link()
+                t.respuesta_lista = [r["texto_confirmacion"]] + ([l_["texto"]] if l_.get("ok") else [])
+            else:
+                t.respuesta_lista = [r["texto_confirmacion"], r["siguiente_texto_de_anna"]]
+        else:
+            t.reserva_fallo = str(r.get("razon") or "")
+            extra["no_se_pudo_agendar"] = {"razon": t.reserva_fallo, "nota": "Dijo que sí, pero la llamada NO quedó "
+                                           "agendada: no se la confirmes; dile la razón y ofrécele otra hora."}
     evento = t.tipo() == "evento"
     for n in ("anketa_evento" if evento else "anketa", "fotos", "invitacion_evento" if evento else "invitacion",
               "nombre_email"):
@@ -1026,7 +1144,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     ctx = contexto(lead_turno, mem, texto, ruta, settings, saludo, historial, resumen)
     ctx.update(await preparar(t))
     try:
-        out = await conversar(t, ctx)
+        out = {"bubbles": list(t.respuesta_lista)} if t.respuesta_lista else await conversar(t, ctx)
     except rag.TechFailure as e:
         return rag._silent(f"техническая ошибка: {e.motivo}", kind=rag.TECNICO, rag_meta=meta)
     meta.update(fuentes=[f["id"] for f in t.fichas] or ["agent"], busquedas=t.consultas,
