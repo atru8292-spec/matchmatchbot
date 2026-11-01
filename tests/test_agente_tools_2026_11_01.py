@@ -317,8 +317,8 @@ async def test_email_after_booking_link_sent_even_if_model_forgets(monkeypatch):
     agencia(d)
     d._add("anna", servicio.NOMBRE_EMAIL)
     res = await d.say("Carlos Pérez, carlos.prueba@ejemplo.com")
-    assert res.get("llamada_lista") and "datos_de_la_llamada" in g.contextos[0]
-    assert "datos de la llamada" in g.correcciones[0]
+    # имя и почта без вопроса — её данные звонка кодом, без модели (2026-11-01, вторые правки)
+    assert res.get("llamada_lista") and not g.contextos and len(all_text(res)) == 1
 
 
 @pytest.mark.asyncio

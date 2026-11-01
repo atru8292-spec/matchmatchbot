@@ -332,7 +332,8 @@ class Turno:
         now = agenda.ahora()
         t = self.texto or ""
         tipo_t, dt_t = agenda.interpretar(t, now)
-        if tipo_t == "exacta" and dt_t and abs((dt_t - dt).total_seconds()) < 60 and not agenda._RECHAZO_RE.search(t):
+        if tipo_t == "exacta" and dt_t and abs((dt_t - dt).total_seconds()) < 60 and not agenda._RECHAZO_RE.search(t) \
+                and not agenda._DUDA_RE.search(t) and "?" not in t and "¿" not in t:
             return True
         oferta = si_a_la_hora(self)
         return bool(oferta and abs((oferta - dt).total_seconds()) < 60)
@@ -342,8 +343,9 @@ class Turno:
         now = agenda.ahora()
         last = self.mem.get("ultimo_mensaje_anna") or ""
         oferta = agenda.ofrecido(last, now)
-        if oferta is None:
-            # время, предложенное своими словами («¿Te va bien el lunes 26 de octubre a las 11:00 AM?»)
+        if oferta is None and _OFERTA_PROPIA_RE.search(last) and not _habla_evento(last, self):
+            # время, предложенное своими словами («¿Te va bien el lunes 26 de octubre a las 11:00 AM?»); час ивента —
+            # не предложение звонка (ревью 2026-11-01)
             tipo_o, oferta = agenda.interpretar(last, now)
             oferta = oferta if tipo_o == "exacta" else None
         return oferta
@@ -490,7 +492,7 @@ _PRIVACIDAD_RE = re.compile(r"\bno\s+(?:la|las|lo|los)\s+(?:comparto|compartimos
                             re.IGNORECASE)
 # подтверждение звонка своими словами — только после успешного reservar (L019 #5, решение владелицы 2026-11-01)
 _CONFIRMA_RE = re.compile(r"\bnos\s+(?:escuchamos|vemos|hablamos|conectamos|llamamos|platicamos)\b|\bte\s+confirmo\b|"
-                          r"\bquedamos\b|\bqueda\s+(?:entonces|as[ií]|confirmad)|\bte\s+espero\b|"
+                          r"\bquedamos\b|\bqueda\s+(?:entonces|as[ií]|confirmad)|"
                           r"\b(?:hablamos|platicamos)\s+(?:hoy|ma[nñ]ana|el\s+\w+)\s+a\s+las\b", re.IGNORECASE)
 
 # день и час звонка до анкеты и фото (её переписка #7, 2026-11-01)
@@ -549,6 +551,7 @@ def edad_suelta(texto: str, mem: dict) -> int | None:
 # «Hola Anna! Sí, a las 11…»: приветствие и обращение перед «да» (L019 #5, 2026-11-01)
 _SALUDO_INICIO_RE = re.compile(r"^\W*(?:(?:hola|buen[oa]s?(?:\s+(?:d[ií]as|tardes|noches))?|qu[eé]\s+tal|"
                                r"anna|ana)\b[\s,.!¡😊🤍]*)+", re.IGNORECASE)
+_OFERTA_PROPIA_RE = re.compile(r"llamada|hablamos|platicamos|te\s+(?:queda|va|parece)|disponible", re.IGNORECASE)
 _SI_DENTRO_RE = re.compile(r"\b(?:me\s+queda|me\s+parece\s+bien|perfecto|est[aá]\s+bien|de\s+acuerdo)\b", re.IGNORECASE)
 
 
@@ -561,10 +564,12 @@ def si_a_la_hora(t: "Turno") -> datetime | None:
     if oferta is None or not texto or agenda._RECHAZO_RE.search(texto) or agenda._DUDA_RE.search(texto) \
             or "?" in texto or "¿" in texto:
         return None
+    tipo, dt = agenda.interpretar(texto, agenda.ahora(), dia_base=oferta)
+    if tipo == "vaga" or (tipo == "exacta" and not (dt and abs((dt - oferta).total_seconds()) < 60)):
+        return None                       # «Va, a las 12 está bien»: другой час — не «да» на наш (ревью 2026-11-01)
     if agenda.consentimiento_claro(_SALUDO_INICIO_RE.sub("", texto)):
         return oferta
-    tipo, dt = agenda.interpretar(texto, agenda.ahora(), dia_base=oferta)
-    if tipo == "exacta" and dt and abs((dt - oferta).total_seconds()) < 60 and _SI_DENTRO_RE.search(texto):
+    if tipo == "exacta" and _SI_DENTRO_RE.search(texto):
         return oferta
     return None
 
@@ -671,13 +676,14 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
                          "concreta con su texto_oferta. Si horarios_libres dice que faltan datos, pregúntale "
                          "exactamente lo que falta.")
     if not t.reserva and not t._lead_q().get("videocall_event_id"):
-        conf = [b for b in propios if _CONFIRMA_RE.search(b)]
+        conf = [b for b in propios if _CONFIRMA_RE.search(b) and not _es_oferta(b, t)
+                and any(_CONFIRMA_RE.search(x) and "?" not in x for x in (rag._sentences(b) or [b]))]
         if conf:
             notas.append(f"La llamada NO está agendada (reservar no dijo que sí): {conf}. No la confirmes. "
                          + (f"Dile con tus palabras: {t.reserva_fallo}" if t.reserva_fallo else
                             "Si dijo que sí a la hora que le ofreciste, llama a reservar; si no, ofrécele una hora."))
     # одно упоминание ивента и одна анкета на ответ, фото — не раньше данных (L016 #1, 2026-11-01)
-    ev = [b for b in burbujas if _habla_evento(b, t)]
+    ev = [b for b in propios if _habla_evento(b, t)]      # её тексты (цена, билет) не считаются
     if len(ev) + (1 if any(_habla_evento(b, t) for b in t.saludo) else 0) > 1:
         notas.append(f"El evento ya se cuenta en otro mensaje de esta respuesta: {ev}. Cuéntalo una sola vez; si "
                      "falta algo (la hora, por ejemplo), dilo corto sin repetir el resto.")
@@ -687,7 +693,8 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
         notas.append(f"Pides sus datos dos veces en la misma respuesta: {pide}. Pídelos una sola vez"
                      + (" (ya van en el saludo: no los pidas)." if t.saludo else "."))
     falta_c = agenda.falta_calificacion(t._lead_q())
-    dia = [b for b in propios if falta_c and _PIDE_DIA_RE.search(b) and not _es_oferta(b, t)]
+    dia = [b for b in propios if falta_c and not _es_oferta(b, t)
+           and any(_PIDE_DIA_RE.search(x) and "?" in x for x in (rag._sentences(b) or [b]))]
     if dia:
         notas.append(f"Todavía no preguntes día ni hora de la llamada: {dia}. Primero faltan "
                      + ", ".join(agente.NOMBRE_FALTA[k] for k in falta_c) + ".")
@@ -1025,7 +1032,11 @@ async def preparar(t: Turno) -> dict:
             r = {"ok": False, "razon": "No se pudo agendar ahora."}
         if r.get("ok"):
             if r.get("siguiente") == "enviar_link":
-                l_ = await t.enviar_link()
+                try:
+                    l_ = await t.enviar_link()
+                except Exception:
+                    logger.exception("agent: данные звонка после записи не получились — только подтверждение")
+                    l_ = {}
                 t.respuesta_lista = [r["texto_confirmacion"]] + ([l_["texto"]] if l_.get("ok") else [])
             else:
                 t.respuesta_lista = [r["texto_confirmacion"], r["siguiente_texto_de_anna"]]
@@ -1046,6 +1057,8 @@ async def preparar(t: Turno) -> dict:
             t.registro.append({"herramienta": "enviar_link", "argumentos": {}, "resultado": r})
             if r.get("ok"):
                 extra["datos_de_la_llamada"] = {"texto": r["texto"], "nota": "Mándalo tal cual. Nada más."}
+                if not agente.has_q(t.texto or "") and not t.respuesta_lista:
+                    t.respuesta_lista = [r["texto"]]           # имя и почта без вопроса — её текст, без модели
         except Exception:
             logger.exception("agent: данные звонка заранее не получились — модель вызовет enviar_link")
     if re.search(r"por\s*qu[eé]|para\s+qu[eé]|necesari", t.texto or "", re.IGNORECASE) and any(

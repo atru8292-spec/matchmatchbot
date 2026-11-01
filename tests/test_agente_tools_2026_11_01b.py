@@ -58,7 +58,7 @@ def test_no_offer_no_yes():
 
 
 @pytest.mark.parametrize("x", ["Perfecto, nos escuchamos hoy a las 11:00 AM CDMX.", "Te confirmo la llamada.",
-                               "Quedamos el lunes entonces.", "Te espero a las 11."])
+                               "Quedamos el lunes entonces.", "Platicamos el lunes a las 11 😊"])
 def test_confirmation_regex(x):
     assert at._CONFIRMA_RE.search(x)
 
@@ -152,3 +152,66 @@ async def test_glued_thanks_not_rewritten(monkeypatch):
 
 def test_greeting_fixture_has_event():
     assert any(at._habla_evento(b, _turno()) for b in SALUDO)
+
+
+# ── правки по ревью ──
+
+@pytest.mark.parametrize("texto", ["Perfecto, mejor a las 12", "Va, a las 12 está bien", "Ok, en la tarde"])
+def test_yes_with_other_hour_not_booked(monkeypatch, texto):
+    from tests import agenda_stub
+    monkeypatch.setattr(at.agenda, "ahora", lambda: agenda_stub.NOW)
+    assert at.si_a_la_hora(_turno(CALIF, texto, OFERTA)) is None
+
+
+def test_event_time_is_not_a_call_offer(monkeypatch):
+    from tests import agenda_stub
+    monkeypatch.setattr(at.agenda, "ahora", lambda: agenda_stub.NOW)
+    ultimo = "El 18 de noviembre a las 8:30 PM es Slavic-Latino Connect Night en Polanco 🎭 ¿quieres ir?"
+    assert at.si_a_la_hora(_turno(CALIF, "Sí", ultimo)) is None
+
+
+def test_model_reservar_needs_clear_yes(monkeypatch):
+    from tests import agenda_stub
+    monkeypatch.setattr(at.agenda, "ahora", lambda: agenda_stub.NOW)
+    t = _turno(CALIF, "¿Podemos el lunes 26 de octubre a las 11:00 AM?", "¿A qué te dedicas?")
+    assert not t._consintio(at.datetime.fromisoformat("2026-10-26T11:00:00-06:00"))
+
+
+@pytest.mark.parametrize("b", ["¿Hablamos mañana a las 11?", "¿Quedamos el lunes a las 11?", "Te espero en el evento 😊"])
+def test_offer_question_not_a_confirmation(b):
+    notas = at.revisar(_turno(CALIF, "ok"), [b], {})
+    assert not any("NO está agendada" in n for n in notas)
+
+
+def test_her_event_texts_not_counted_as_repeat():
+    t = _turno({"interest": "event"}, "¿cuándo es y cuánto cuesta?")
+    pr = "El precio de preventa para el 18 de noviembre es de $6,000 MXN"
+    t.suyos.append(pr)
+    notas = at.revisar(t, ["Es el 18 de noviembre en Polanco 😊", pr], {})
+    assert not any("una sola vez" in n for n in notas)
+
+
+def test_neutral_day_phrase_not_blocked():
+    t = _turno({"is_single": True, "age": 40, "profession": "abogado"}, "luego vemos")
+    assert not any("día ni hora" in n for n in at.revisar(t, ["No sé qué día te quede mejor, primero tus fotos 😊"], {}))
+
+
+@pytest.mark.asyncio
+async def test_link_failure_after_code_booking_still_confirms(monkeypatch):
+    async def falla(self):
+        raise RuntimeError("google caído")
+    monkeypatch.setattr(at.Turno, "enviar_link", falla)
+    d, g = dialogo(monkeypatch, CALIF)
+    agencia(d)
+    d._add("anna", OFERTA)
+    res = await d.say("Sí, perfecto, mi correo es carlos.prueba@ejemplo.com")
+    assert _cal().created and len(all_text(res)) == 1 and res["extracted"].get("email") == "carlos.prueba@ejemplo.com"
+
+
+@pytest.mark.asyncio
+async def test_yes_with_email_books_and_sends_link(monkeypatch):
+    d, g = dialogo(monkeypatch, CALIF)
+    agencia(d)
+    d._add("anna", OFERTA)
+    res = await d.say("Sí, perfecto, mi correo es carlos.prueba@ejemplo.com")
+    assert _cal().created and res.get("llamada_lista") and len(all_text(res)) == 2 and not g.contextos
