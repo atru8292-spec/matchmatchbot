@@ -504,6 +504,37 @@ _NO_ENTENDIO_RE = re.compile(r"\W*(?:qu[eé]|c[oó]mo|mande|perd[oó]n|no\s+ente
 _SIN_FICHA_RE = re.compile(r"\bcat[oó]lic\w*|\breligi[oó]n\w*|\bortodox\w*|\bcristian\w*|"
                            r"\bhablan\b[^.?!]{0,30}\b(?:espa[nñ]ol|ingl[eé]s|ruso)\b", re.IGNORECASE)
 
+# «роботно» из прогона сценариев 2026-11-01 — замечание и переписать; не вышло — лучший вариант уходит (не тишина)
+_TONO = [
+    (re.compile(r"\bsi\s+tienes\s+(?:alguna\s+)?(?:otra\s+)?(?:duda|pregunta)|\bcualquier\s+(?:otra\s+)?(?:duda|cosa)|"
+                r"\bo\s+tienes\s+(?:alguna\s+)?otra\s+(?:duda|pregunta)|\bcu[eé]ntame\s+si\s+tienes\s+alguna",
+                re.IGNORECASE), "sin colas de «si tienes alguna duda»"),
+    (re.compile(r"\bte\s+gustar[ií]a\s+(?:saber|que\s+te\s+(?:cuente|platique|explique))", re.IGNORECASE),
+     "sin vender («¿te gustaría saber…?»): contesta y, si viene al caso, una pregunta ligera sobre él"),
+    (re.compile(r"\b(?:seguir|continuar)\s+con\s+el\s+proceso|\bcomo\s+siguiente\s+paso|\bentiendo\s+tu\s+duda|"
+                r"^\W*perfecto\b", re.IGNORECASE), "sin frases de oficina («seguir con el proceso», «¡Perfecto!»)"),
+    (re.compile(r"\bme\s+avisas\b|\bav[ií]same\b", re.IGNORECASE), "sin «me avisas»: corto y cálido"),
+]
+_HORA_TXT_RE = re.compile(r"\b\d{1,2}(?::\d{2})?\s*(?:a\.?\s?m|p\.?\s?m)\b", re.IGNORECASE)
+
+
+def tono(t: "Turno", burbujas: list[str]) -> list[str]:
+    """Замечания о тоне кодом (её правила, ANNA_RULES 2): хвосты, продажа, канцелярит, «me avisas», Инстаграм без его
+    вопроса, несколько часов в одном ответе."""
+    suyos = {x for ts in _textos().values() for x in ts} | set(t.suyos) | {x for ts in t.listos.values() for x in ts}
+    propios = [b for b in burbujas if b not in suyos]
+    notas = [f"{msg}: «{b}»." for rx, msg in _TONO for b in propios if rx.search(b)]
+    lead_ig = "instagram" in (t.texto or "").lower() or any(
+        "instagram" in (m.get("text") or "").lower() for m in t.mem.get("prior") or [] if memory.autor(m) == "lead")
+    notas += [f"No le ofrezcas Instagram, él no lo mencionó: «{b}»." for b in propios
+              if re.search(r"\btu\s+instagram\b", b, re.IGNORECASE) and not lead_ig]
+    sin_rango = [re.sub(r"\bde\s+\d[^.?!]{0,15}?\s+a\s+(?:las\s+)?\d{1,2}(?::\d{2})?\s*(?:a\.?\s?m|p\.?\s?m)\b", " ", b,
+                        flags=re.IGNORECASE) for b in propios]           # её часы работы «de 9am a 4pm» — не предложение
+    horas = {antirepeticion.normalizar(h) for b in sin_rango for h in _HORA_TXT_RE.findall(b)}
+    if len(horas) > 1 and not t.reserva:
+        notas.append("Ofrece UNA sola hora (la primera libre), no varias.")
+    return notas
+
 
 def _habla_evento(b: str, t: "Turno") -> bool:
     """Пузырь рассказывает об ивенте (название, дата или тема из карточки)."""
@@ -515,8 +546,9 @@ def _habla_evento(b: str, t: "Turno") -> bool:
 
 
 def separar_pegados(t: "Turno", burbujas: list[str]) -> list[str]:
-    """Её текст, приклеенный к своей короткой фразе («¡Gracias por las fotos! 😊 tienes tiempo para una llamada…»),
-    — два пузыря, её текст дословно (решение владелицы 2026-11-01: без лишних переписываний)."""
+    """Её текст, приклеенный к своей фразе («¡Gracias por las fotos! 😊 tienes tiempo para una llamada…»), — два пузыря,
+    её текст дословно (решение владелицы 2026-11-01: без лишних переписываний). Приклеен её конец («…cerca. Y por
+    último, mándame unas fotos…», L016 #2) — её текст целиком."""
     suyos = [x for ts in _textos().values() for x in ts] + t.suyos + [x for ts in t.listos.values() for x in ts]
     suyos = sorted({x for x in suyos if len(x) > 15}, key=len, reverse=True)
     out: list[str] = []
@@ -525,10 +557,12 @@ def separar_pegados(t: "Turno", burbujas: list[str]) -> list[str]:
         if b not in suyos:
             for i in [m.end() for m in re.finditer(r"[.!?😊🤍][\s.!?😊🤍]*", b)]:
                 cabeza, cola = b[:i].strip(), b[i:].strip()
-                if not cola or len(cabeza) > 80:
+                if not cola or len(cabeza) > 200:
                     continue
+                nc = antirepeticion.normalizar(cola).rstrip(" ./:")
                 for s_ in suyos:
-                    if antirepeticion.normalizar(cola) == antirepeticion.normalizar(s_):
+                    ns = antirepeticion.normalizar(s_).rstrip(" ./:")
+                    if nc == ns or (len(nc) >= 25 and ns.endswith(" " + nc)):
                         out += [cabeza, s_]
                         hecho = True
                         break
@@ -927,7 +961,8 @@ async def conversar(t: Turno, ctx: dict) -> dict:
         out = {**out, "bubbles": burbujas}
         duro = revisar(t, burbujas, card)
         # жёсткая защита — сначала; самопроверку моделью — только для того, что прошло защиту
-        suave = [] if duro or _sin_revision(t, burbujas) else await autoexamen(t, ctx, burbujas)
+        estilo = [] if duro else tono(t, burbujas)
+        suave = estilo + ([] if duro or _sin_revision(t, burbujas) else await autoexamen(t, ctx, burbujas))
         if not duro:
             t.variantes.append((len(suave), out))
         if not duro and not suave:

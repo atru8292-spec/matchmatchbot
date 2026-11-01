@@ -240,3 +240,44 @@ async def test_que_tells_model_what_was_not_understood(monkeypatch):
     agencia(d)
     await d.say("¿Qué?")
     assert g.contextos[0]["no_te_entendio"]["tu_ultimo_mensaje"] == [servicio.ANKETA]
+
+
+# ── «роботно» из прогона сценариев: замечания о тоне кодом ──
+
+@pytest.mark.parametrize("b,clave", [
+    ("No hay prisa 😊 Si tienes alguna duda del evento, dime.", "colas"),
+    ("¿Te gustaría saber cómo es el proceso para presentarte a alguien especial?", "vender"),
+    ("Solo necesito tu Instagram para poder seguir con el proceso.", "oficina"),
+    ("Perfecto, te propongo el martes.", "oficina"),
+    ("Claro, no hay prisa. Cuando estés listo me avisas 😊", "me avisas"),
+    ("¿Me mandas fotos o prefieres pasarme tu Instagram?", "Instagram"),
+    ("¿Te queda a las 12:00 PM? Si no, también a las 2:00 PM.", "UNA sola hora"),
+])
+def test_tone_notes(b, clave):
+    assert any(clave in n for n in at.tono(_turno(CALIF, "hola"), [b]))
+
+
+@pytest.mark.parametrize("b", ["Claro, sin problema. Escríbeme cuando tengas tiempo 😊",
+                               "Por ahora tengo llamadas de 9am a 4pm, hora de Ciudad de México. ¿Te queda bien el lunes "
+                               "a las 11:00 AM?", servicio.INVITACION, "¿Me pasas tu Instagram?"])
+def test_tone_ok(b):
+    t = _turno(CALIF, "¿Puedo enviarte mi Instagram?")
+    assert at.tono(t, [b]) == []
+
+
+def test_split_glued_end_of_her_text():
+    t = _turno(CALIF, "ok")
+    b = "Por ahora los eventos son en Ciudad de México y las mujeres que asisten viven aquí o cerca. Y por último, " \
+        "mándame unas fotos de ti por favor."
+    assert at.separar_pegados(t, [b]) == ["Por ahora los eventos son en Ciudad de México y las mujeres que asisten "
+                                          "viven aquí o cerca.", servicio.FOTOS]
+
+
+@pytest.mark.asyncio
+async def test_tone_rewrite_then_best_variant_not_fallback(monkeypatch):
+    revision(monkeypatch, [])
+    cola = "No hay prisa 😊 Si tienes alguna duda, dime."
+    d, g = dialogo(monkeypatch, CALIF, {"luego": [fin([cola])]})
+    agencia(d)
+    res = await d.say("luego te escribo")
+    assert all_text(res) == [cola] and "colas" in g.correcciones[0]      # не вышло — уходит лучший вариант, не тишина
