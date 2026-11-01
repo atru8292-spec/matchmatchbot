@@ -499,6 +499,11 @@ _CONFIRMA_RE = re.compile(r"\bnos\s+(?:escuchamos|vemos|hablamos|conectamos|llam
 _PIDE_DIA_RE = re.compile(r"\bqu[eé]\s+d[ií]a\b|\ba\s+qu[eé]\s+hora\b|\bhoy\s+o\s+(?:ma[nñ]ana|prefieres|otro)\b|"
                           r"\bcu[aá]ndo\s+te\s+(?:queda|acomoda|va)\b|\bqu[eé]\s+horario\b", re.IGNORECASE)
 
+_NO_ENTENDIO_RE = re.compile(r"\W*(?:qu[eé]|c[oó]mo|mande|perd[oó]n|no\s+entend[ií](?:\s+nada)?)\W*", re.IGNORECASE)
+# религия и язык девушек: фактов нет, ждёт ответа Ани (ANNA_RULES 5, 2026-10-26) — не утверждать (B01, C23)
+_SIN_FICHA_RE = re.compile(r"\bcat[oó]lic\w*|\breligi[oó]n\w*|\bortodox\w*|\bcristian\w*|"
+                           r"\bhablan\b[^.?!]{0,30}\b(?:espa[nñ]ol|ingl[eé]s|ruso)\b", re.IGNORECASE)
+
 
 def _habla_evento(b: str, t: "Turno") -> bool:
     """Пузырь рассказывает об ивенте (название, дата или тема из карточки)."""
@@ -730,6 +735,11 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
                 no = t._paso_no_toca(n, [b])
                 if no:
                     notas.append(f"«{b[:60]}»: {no}")
+    sin_ficha = [b for b in propios if (m := _SIN_FICHA_RE.search(b))
+                 and not any(antirepeticion.normalizar(m.group(0)) in antirepeticion.normalizar(f) for f in fichas)]
+    if sin_ficha:
+        notas.append(f"No hay ficha sobre religión o idioma de las mujeres: {sin_ficha}. No lo afirmes; di «{NO_SE}» "
+                     "y ponlo en sin_dato.")
     sis = [b for b in burbujas if agente._SISTEMA_RE.search(b)]
     if sis:
         notas.append(f"No hables del sistema ni de bots: {sis}.")
@@ -1070,6 +1080,10 @@ async def preparar(t: Turno) -> dict:
     if no:
         extra["no_pidas_sus_datos_ahora"] = no
     extra["llego_foto"] = foto_llego(t)
+    if _NO_ENTENDIO_RE.fullmatch((t.texto or "").strip()):
+        extra["no_te_entendio"] = {"tu_ultimo_mensaje": (_turnos_bot(t.mem) or [[]])[0][-1:],
+                                   "nota": "No entendió ESTE mensaje tuyo: dilo otra vez más simple y con otras "
+                                           "palabras (lo mismo, no otro tema), empezando con «Perdón, me expliqué mal 😊»."}
     return extra
 
 
@@ -1163,6 +1177,9 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         return rag._result(saludo, extracted=rag.con_datos({}, mem),
                            rag_meta={**meta, "fuentes": ["saludo"], "literal": True})
 
+    if saludo and not set(agente.faltan_datos(lead_turno)) & set(_DATOS):
+        # он уже дал все данные в этом сообщении — анкету из приветствия не спрашивать (A08, 2026-11-01)
+        saludo = [b for b in saludo if not _pide_datos(b, set(_DATOS))]
     t = Turno(lead_turno, mem, texto, ruta, settings, recs, cost)
     t.saludo = list(saludo or [])
     t.separado = sep

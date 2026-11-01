@@ -314,11 +314,11 @@ def revision(monkeypatch, *respuestas):
 
 @pytest.mark.asyncio
 async def test_selfcheck_finds_claim_and_model_rewrites(monkeypatch):
-    mentira = "Sí, en la base hay varias católicas, como tú buscas."
+    mentira = "Sí, en la base hay varias doctoras, como tú buscas."
     vistos = revision(monkeypatch, ["afirma algo sin ficha → di que se lo platicas en la llamada"], [])
-    d, g = dialogo(monkeypatch, {"interest": "agency"}, {"católicas": [fin([mentira]), fin(["Eso te lo platico en la llamada 😊"])]})
+    d, g = dialogo(monkeypatch, {"interest": "agency"}, {"doctoras": [fin([mentira]), fin(["Eso te lo platico en la llamada 😊"])]})
     agencia(d)
-    res = await d.say("¿Tienen mujeres católicas?")
+    res = await d.say("¿Tienen mujeres doctoras?")
     assert all_text(res) == ["Eso te lo platico en la llamada 😊"] and len(vistos) == 2 and "sin ficha" in g.correcciones[0]
     assert res["rag_meta"]["reescrituras"] == 1 and res["rag_meta"]["revisiones"] == 2
 

@@ -215,3 +215,28 @@ async def test_yes_with_email_books_and_sends_link(monkeypatch):
     d._add("anna", OFERTA)
     res = await d.say("Sí, perfecto, mi correo es carlos.prueba@ejemplo.com")
     assert _cal().created and res.get("llamada_lista") and len(all_text(res)) == 2 and not g.contextos
+
+
+# ── по живому прогону сценариев 2026-11-01 ──
+
+def test_religion_and_language_need_a_fact():
+    t = _turno(CALIF, "¿son católicas? ¿hablan español?")
+    notas = at.revisar(t, ["La mayoría no son católicas.", "Algunas hablan español, otras inglés."], {})
+    assert sum("religión o idioma" in n for n in notas) == 1 and "católicas" in " ".join(notas)
+    assert not any("religión o idioma" in n for n in at.revisar(t, [at.NO_SE], {}))
+
+
+@pytest.mark.asyncio
+async def test_greeting_without_anketa_when_data_given(monkeypatch):
+    d, g = dialogo(monkeypatch, {}, {"separado": [fin([servicio.FOTOS])]})
+    res = await d.say("Soy separado, tengo 45 años, tengo 2 negocios aquí. Busco pareja")
+    t = all_text(res)
+    assert servicio.FOTOS in t and not any(at._pide_datos(b, set(at._DATOS)) for b in t)
+
+
+@pytest.mark.asyncio
+async def test_que_tells_model_what_was_not_understood(monkeypatch):
+    d, g = dialogo(monkeypatch, {"interest": "agency"}, {"Qué": [fin(["Perdón, me expliqué mal 😊 ¿Estás soltero?"])]})
+    agencia(d)
+    await d.say("¿Qué?")
+    assert g.contextos[0]["no_te_entendio"]["tu_ultimo_mensaje"] == [servicio.ANKETA]
