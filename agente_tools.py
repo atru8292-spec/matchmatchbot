@@ -739,7 +739,7 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
                  and not any(antirepeticion.normalizar(m.group(0)) in antirepeticion.normalizar(f) for f in fichas)]
     if sin_ficha:
         notas.append(f"No hay ficha sobre religión o idioma de las mujeres: {sin_ficha}. No lo afirmes; di «{NO_SE}» "
-                     "y ponlo en sin_dato.")
+                     "y ponlo en sin_dato. Lo demás que preguntó contéstalo igual.")
     sis = [b for b in burbujas if agente._SISTEMA_RE.search(b)]
     if sis:
         notas.append(f"No hables del sistema ni de bots: {sis}.")
