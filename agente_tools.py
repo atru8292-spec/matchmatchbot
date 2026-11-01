@@ -1081,6 +1081,14 @@ def _burbujas(out: dict) -> list[str]:
 
 # ───────────────────────── ход ─────────────────────────
 
+async def _edad_fuera(age: int, extracted: dict, meta: dict) -> dict:
+    """Возраст вне 28–76: её сценарий-блок (7 — младше, 8 — старше)."""
+    reply = await rag._scenario_reply(7 if age < rag.MIN_AGE else 8) or rag._result(
+        list(ai._AGE_OUT_OF_RANGE_BUBBLES), "block")
+    reply.update(extracted=extracted, rag_meta={**meta, "fuentes": ["filtro_edad"]})
+    return reply
+
+
 async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     settings = mem["settings"]
     texto = user_text or ""
@@ -1128,6 +1136,12 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     if p_bajo:
         return rag._silent(f"низкооплачиваемая профессия ({p_bajo})", kind=rag.FUERA_DE_BASE, bajo_ingreso=p_bajo,
                            extracted=rag.con_datos({}, mem), rag_meta={**meta, "fuentes": ["bajo_ingreso"]})
+    # возраст вне рамок и «не холост» уже в его сообщении — кодом до модели (экономия: ответ модели всё равно не уходит)
+    d0 = mem["datos_turno"] or {}
+    if isinstance(d0.get("age"), int) and not (rag.MIN_AGE <= d0["age"] <= rag.MAX_AGE):
+        return await _edad_fuera(d0["age"], rag.con_datos({}, mem), meta)
+    if d0.get("is_single") is False:
+        return {**agente.suerte(meta), "extracted": rag.con_datos({}, mem)}
     rep = rag.pre_repeticion(mem, texto)
     if rep is not None and rep.get("action") == "silent":
         return rep
@@ -1176,10 +1190,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     if isinstance(age, str) and age.strip().isdigit():
         age = int(age.strip())
     if isinstance(age, int) and not (rag.MIN_AGE <= age <= rag.MAX_AGE):
-        reply = await rag._scenario_reply(7 if age < rag.MIN_AGE else 8) or rag._result(
-            list(ai._AGE_OUT_OF_RANGE_BUBBLES), "block")
-        reply.update(extracted=extracted, rag_meta={**meta, "fuentes": ["filtro_edad"]})
-        return reply
+        return await _edad_fuera(age, extracted, meta)
     if extracted.get("is_single") is False:
         return {**agente.suerte(meta), "extracted": extracted}
     p_bajo = agente.bajo_ingreso(lead_fin.get("profession") if isinstance(lead_fin.get("profession"), str) else None)

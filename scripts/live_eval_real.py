@@ -43,6 +43,8 @@ AJUSTES = {**SETTINGS, **VENTANAS, "agency_mode": os.environ.get("EVAL_MODE", "m
            "event_theme_phrase": "Esta vez es una noche de máscaras 🎭"}
 # EVAL_FIJO — диалог дословно, без симулятора: {"prefijo": [[кто, текст], …], "mensajes": [текст или "[FOTO]", …]}
 FIJO = os.environ.get("EVAL_FIJO")
+# EVAL_FIJOS — несколько таких диалогов по очереди (сценарии, один ход с готовой историей): {"casos": [{"id": …, …}]}
+FIJOS = os.environ.get("EVAL_FIJOS")
 STATE = {"usd": 0.0, "stopped": None, "calls": 0, "por_modelo": {}}
 REAL_POST = ai._openai_post
 REAL_EMBED = rag._embed_batch
@@ -183,7 +185,11 @@ async def main() -> int:
     with OUT.open("w", encoding="utf-8") as fh:
         if FIJO:
             await correr({"lead": "FIJO", "conv": []}, fh, json.loads(Path(FIJO).read_text(encoding="utf-8")))
-        for lid in ([] if FIJO else LEADS):
+        for caso in (json.loads(Path(FIJOS).read_text(encoding="utf-8"))["casos"] if FIJOS else []):
+            if STATE["stopped"]:
+                break
+            await correr({"lead": caso["id"], "conv": []}, fh, caso)
+        for lid in ([] if FIJO or FIJOS else LEADS):
             if STATE["stopped"]:
                 break
             await correr(leads[lid], fh)
