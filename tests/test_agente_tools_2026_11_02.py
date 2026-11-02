@@ -95,3 +95,16 @@ async def test_slots_follow_his_vague_time_when_model_gives_no_day(monkeypatch):
     assert primero.startswith("2026-10-27") and int(primero[11:13]) >= 12
     t2 = _turno(CALIF, "sí, cuando tú puedas")
     assert (await t2.horarios_libres(tipo="agencia"))["slots"][0]["slot"].startswith("2026-10-26")
+
+
+def test_short_answer_left_after_repeat_kept():
+    """Ревью: от повтора остался короткий ответ на его вопрос («Cuesta 6,000 MXN.») — не выбрасывать."""
+    t = _turno({"interest": "event"}, "¿cuánto cuesta?", saludo=SALUDO_EV)
+    out = at.quitar_repetido(t, ["Es el 18 de noviembre en Polanco. Cuesta 6,000 MXN.", "¿Te animas?"])
+    assert out == ["Cuesta 6,000 MXN.", "¿Te animas?"]
+
+
+def test_event_price_sentence_kept_after_greeting():
+    t = _turno({"interest": "event"}, "¿cuánto cuesta el Connect Night?", saludo=SALUDO_EV)
+    b = "El Connect Night cuesta $6,000 MXN."
+    assert at.quitar_repetido(t, [b]) == [b]

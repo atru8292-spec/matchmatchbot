@@ -578,6 +578,7 @@ def separar_pegados(t: "Turno", burbujas: list[str]) -> list[str]:
     return out
 
 
+_PRECIO_FRASE_RE = re.compile(r"\$|\bmxn\b|\busd\b|\bcuesta\b|\bprecio\b|\bboleto\b|\bentrada\b", re.IGNORECASE)
 # «¿Tienes Instagram? Si prefieres, puedes pasarme tu cuenta» — его Инстаграм, когда он о нём не говорил (L019 #2)
 _IG_SUYO_RE = re.compile(r"\binstagram\b|\btu\s+(?:cuenta|usuario|ig)\b", re.IGNORECASE)
 
@@ -611,14 +612,16 @@ def quitar_repetido(t: "Turno", burbujas: list[str]) -> list[str]:
                 repetidas += 1
                 continue
             if _habla_evento(f, t):
-                if ev_visto:
+                if ev_visto and not _PRECIO_FRASE_RE.search(f):     # цену, о которой спросил, не режем
                     continue
                 ev_visto = True
             if not lead_ig and "@" not in f and _IG_SUYO_RE.search(f):
                 continue
             frases.append(f)
         # от повтора остался обрывок («¡Hola!») — пузырь целиком не нужен
-        if frases and not (repetidas and len(norm(" ".join(frases))) < 20):
+        resto_txt = " ".join(frases)
+        if frases and not (repetidas and len(norm(resto_txt)) < 20 and not re.search(r"[\d$?]|mxn|usd", resto_txt,
+                                                                                         re.IGNORECASE)):
             out.append(" ".join(frases))
     return out or burbujas
 
