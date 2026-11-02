@@ -45,7 +45,7 @@ AJUSTES = {**SETTINGS, **VENTANAS, "agency_mode": os.environ.get("EVAL_MODE", "m
 FIJO = os.environ.get("EVAL_FIJO")
 # EVAL_FIJOS — несколько таких диалогов по очереди (сценарии, один ход с готовой историей): {"casos": [{"id": …, …}]}
 FIJOS = os.environ.get("EVAL_FIJOS")
-STATE = {"usd": 0.0, "stopped": None, "calls": 0, "por_modelo": {}}
+STATE = {"usd": 0.0, "stopped": None, "calls": 0, "por_modelo": {}, "timeouts": 0}
 REAL_POST = ai._openai_post
 REAL_EMBED = rag._embed_batch
 REAL_CHAT = rag._chat
@@ -83,14 +83,19 @@ async def post(url, body, *a, **kw):
         STATE["stopped"] = f"бюджет: дошли до ${STOP_USD}"
         raise Stop(STATE["stopped"])
     kw["max_retries"] = 0
-    try:
-        r = await REAL_POST(url, body, *a, **kw)
-    except Exception as e:
-        # стоп — на 429 (и отказе ключа); таймаут и сбой сети — как в проде: повторы режима (2026-10-31)
-        if re.search(r"429|rate|401|403|quota", repr(e), re.IGNORECASE):
-            STATE["stopped"] = f"ошибка API: {rag.motivo_tecnico(e)}"
-            raise Stop(STATE["stopped"]) from None
-        raise
+    for intento in (1, 2):
+        try:
+            r = await REAL_POST(url, body, *a, **kw)
+            break
+        except Exception as e:
+            # стоп — на 429 (и отказе ключа); таймаут — один повтор вызова (2026-11-02), дальше — как в проде
+            if re.search(r"429|rate|401|403|quota", repr(e), re.IGNORECASE):
+                STATE["stopped"] = f"ошибка API: {rag.motivo_tecnico(e)}"
+                raise Stop(STATE["stopped"]) from None
+            if intento == 1 and re.search(r"timeout|timed out", repr(e), re.IGNORECASE):
+                STATE["timeouts"] += 1
+                continue
+            raise
     if getattr(r, "status_code", 200) >= 400:
         STATE["stopped"] = f"ошибка API: HTTP {r.status_code}"
         raise Stop(STATE["stopped"])
@@ -194,7 +199,7 @@ async def main() -> int:
                 break
             await correr(leads[lid], fh)
         fh.write(json.dumps({"total_usd": round(STATE["usd"], 4), "calls": STATE["calls"],
-                             "stopped": STATE["stopped"]}) + "\n")
+                             "timeouts": STATE["timeouts"], "stopped": STATE["stopped"]}) + "\n")
     print(json.dumps({"usd": round(STATE["usd"], 4), "calls": STATE["calls"], "stopped": STATE["stopped"]}),
           file=sys.stderr)
     return 0

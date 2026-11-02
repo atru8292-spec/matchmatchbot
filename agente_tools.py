@@ -502,7 +502,7 @@ _PIDE_DIA_RE = re.compile(r"\bqu[eé]\s+d[ií]a\b|\ba\s+qu[eé]\s+hora\b|\bhoy\s
 _NO_ENTENDIO_RE = re.compile(r"\W*(?:qu[eé]|c[oó]mo|mande|perd[oó]n|no\s+entend[ií](?:\s+nada)?)\W*", re.IGNORECASE)
 # религия и язык девушек: фактов нет, ждёт ответа Ани (ANNA_RULES 5, 2026-10-26) — не утверждать (B01, C23)
 _SIN_FICHA_RE = re.compile(r"\bcat[oó]lic\w*|\breligi[oó]n\w*|\bortodox\w*|\bcristian\w*|"
-                           r"\bhablan\b[^.?!]{0,30}\b(?:espa[nñ]ol|ingl[eé]s|ruso)\b", re.IGNORECASE)
+                           r"\bhablan?\b[^.?!]{0,30}\b(?:espa[nñ]ol|ingl[eé]s|ruso)\b", re.IGNORECASE)
 
 # «роботно» из прогона сценариев 2026-11-01 — замечание и переписать; не вышло — лучший вариант уходит (не тишина)
 _TONO = [
@@ -571,6 +571,51 @@ def separar_pegados(t: "Turno", burbujas: list[str]) -> list[str]:
         if not hecho:
             out.append(b)
     return out
+
+
+# «¿Tienes Instagram? Si prefieres, puedes pasarme tu cuenta» — его Инстаграм, когда он о нём не говорил (L019 #2)
+_IG_SUYO_RE = re.compile(r"\binstagram\b|\btu\s+(?:cuenta|usuario|ig)\b", re.IGNORECASE)
+
+
+def quitar_repetido(t: "Turno", burbujas: list[str]) -> list[str]:
+    """Кодом, без переписываний (прогон 2026-11-02): фраза, которая уже есть в её приветствии этого ответа или в другом
+    пузыре (L019 #1 — её BIENVENIDA второй раз кусками; C25 — её COMO_FUNCIONA и та же фраза своими словами), второй
+    рассказ об ивенте после её приветствия ивента (A22, C32: иначе переписывания и «Eso te lo platico…» вместо ответа),
+    предложение прислать его Инстаграм, когда он о нём не говорил. Её тексты не трогаем."""
+    suyos = {x for ts in _textos().values() for x in ts} | set(t.suyos) | {x for ts in t.listos.values() for x in ts}
+
+    def norm(x: str) -> str:
+        return antirepeticion.normalizar(x).rstrip(" ./:")
+
+    lead_ig = "instagram" in (t.texto or "").lower() or any(
+        "instagram" in (m.get("text") or "").lower() for m in t.mem.get("prior") or [] if memory.autor(m) == "lead")
+    ev_visto = any(_habla_evento(b, t) for b in t.saludo)
+    out: list[str] = []
+    for i, b in enumerate(burbujas):
+        if b in suyos:
+            out.append(b)
+            continue
+        resto = [norm(x) for x in out + t.saludo + [y for y in burbujas[i + 1:] if y in suyos]]
+        if len(norm(b)) >= 20 and any(norm(b) in r for r in resto):
+            continue
+        frases: list[str] = []
+        repetidas = 0
+        for f in rag._sentences(b) or [b]:
+            nf = norm(f)
+            if len(nf) >= 20 and any(nf in r for r in resto):
+                repetidas += 1
+                continue
+            if _habla_evento(f, t):
+                if ev_visto:
+                    continue
+                ev_visto = True
+            if not lead_ig and "@" not in f and _IG_SUYO_RE.search(f):
+                continue
+            frases.append(f)
+        # от повтора остался обрывок («¡Hola!») — пузырь целиком не нужен
+        if frases and not (repetidas and len(norm(" ".join(frases))) < 20):
+            out.append(" ".join(frases))
+    return out or burbujas
 
 
 _EDAD_SUELTA_RE = re.compile(r"(?<![\d:$.,/])\b([2-7]\d)\b(?![:.,/]?\d)(?!\s*(?:%|mil\b|pesos|usd|d[oó]lares|hrs?\b|"
@@ -957,7 +1002,7 @@ async def conversar(t: Turno, ctx: dict) -> dict:
             messages.append({"role": "assistant", "content": msg.get("content") or ""})
             messages.append({"role": "user", "content": "Responde solo con el objeto JSON del formato indicado."})
             continue
-        burbujas = separar_pegados(t, _burbujas(out))
+        burbujas = quitar_repetido(t, separar_pegados(t, _burbujas(out)))
         out = {**out, "bubbles": burbujas}
         duro = revisar(t, burbujas, card)
         # жёсткая защита — сначала; самопроверку моделью — только для того, что прошло защиту
