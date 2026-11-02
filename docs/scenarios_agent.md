@@ -159,6 +159,13 @@ A21, A12, C24, A09, C01, A03, A04, C11, C13, C14, C15, C16, C17, C19, C20, C21, 
 
 ## Деплой
 
-Не делался: в первом проходе 4 ошибки; исправлены и перепрогнаны только эти сценарии (0 ошибок), остальные с новым
-кодом живьём не перепроверялись. Прод — прежний (agency_mode=model). Откат после будущего деплоя:
-`UPDATE app_settings SET value='model' WHERE key='agency_mode';`, `git reset --hard pre-deploy-2026-11-01`, перезапуск.
+2026-11-02: сделан. Условия выполнены (0 ошибок после перепрогона, 0 тишины без опасной темы, выдумок нет, все
+сценарии проверены). На проде `842eec2` (бандлом и `git reset --hard`, без push), до этого `d105cb5`. Бэкап: метка
+`pre-deploy-2026-11-02` на сервере (= d105cb5) и копия `/opt/matchmatch-bot.bak-20261102`. app_settings: изменён только
+`agency_mode` model → agent (сверено снимком всех 43 ключей до и после); `bot_paused=1`, `reply_mode=rag_test` как были.
+Проверено после: active, `/health` ok, 0 Traceback, токен Ани читает её календарь (owner), входящие от Wazzup приходят
+(`inbound … inserted=True` после перезапуска), наружу ничего не ушло (бот на паузе).
+
+Откат: `UPDATE app_settings SET value='model' WHERE key='agency_mode';` (или только это — код agent без ключа не
+включается), при необходимости `cd /opt/matchmatch-bot && git reset --hard pre-deploy-2026-11-02 && systemctl restart
+matchmatch-bot`.
