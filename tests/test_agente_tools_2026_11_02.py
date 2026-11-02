@@ -82,3 +82,16 @@ async def test_event_greeting_and_model_event_no_rewrite(monkeypatch):
     t = all_text(res)
     assert not g.correcciones and at.NO_SE not in t
     assert "Es el 18 de noviembre a las 8:30 PM." not in t and "La entrada cuesta $6,000 MXN." in t
+
+
+@pytest.mark.asyncio
+async def test_slots_follow_his_vague_time_when_model_gives_no_day(monkeypatch):
+    """L034 #5: «¿Qué tal mañana en la tarde?», модель вызвала horarios_libres без дня — час завтра после обеда."""
+    from tests import agenda_stub
+    d, _ = dialogo(monkeypatch, CALIF)
+    agenda_stub.Calendario(monkeypatch, d.lead, now=agenda_stub.NOW)
+    t = _turno(CALIF, "Hola Anna, sí, claro que tengo tiempo para la llamada. ¿Qué tal mañana en la tarde? 😊")
+    primero = (await t.horarios_libres(tipo="agencia"))["slots"][0]["slot"]
+    assert primero.startswith("2026-10-27") and int(primero[11:13]) >= 12
+    t2 = _turno(CALIF, "sí, cuando tú puedas")
+    assert (await t2.horarios_libres(tipo="agencia"))["slots"][0]["slot"].startswith("2026-10-26")

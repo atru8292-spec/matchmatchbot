@@ -273,6 +273,11 @@ class Turno:
         schedules, _ = await agenda.horarios(tipo)
         dur = timedelta(minutes=booking.EVENTO_MIN) if tipo == "evento" else booking.DURATION
         franja = (dia_dt, h1, h2) if (dia_dt or h1 is not None) else None
+        if franja is None and not zona and agenda.interpretar(self.texto or "", now)[0] == "vaga":
+            # модель не передала день, а он написал «¿qué tal mañana en la tarde?» — ищем там (L034 #5, 2026-11-02)
+            franja = agenda.franja_de(self.texto or "", now)
+            if franja:
+                dia_dt, h1, h2 = franja
         slots: list[datetime] = []
         desde = now
         en_pedido = True
