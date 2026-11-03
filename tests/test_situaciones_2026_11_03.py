@@ -232,3 +232,10 @@ def test_event_start_question_must_be_answered():
     t = at.Turno({"interest": "event"}, {"prior": []}, "a qué hora empieza?", "evento", {"event_start": "8:30 PM"}, [], None)
     assert any("a qué hora empieza" in n for n in at.revisar(t, ["el boleto cuesta $6,000 MXN."], {}))
     assert not any("a qué hora empieza" in n for n in at.revisar(t, ["empieza a las 8:30 PM 😊"], {}))
+
+
+@pytest.mark.asyncio
+async def test_instagram_first_contact_even_if_interest_guessed_this_turn(monkeypatch):
+    d, g = dialogo(monkeypatch, {"interest": "agency", "_interes_nuevo": "agency"})
+    t = all_text(await d.say("Hola, te vi en Instagram, cómo funciona esto?"))
+    assert t[-1].startswith("Qué te interesa más") and servicio.BIENVENIDA not in t

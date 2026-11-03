@@ -1393,7 +1393,9 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     mem["by_id"] = {r["id"]: r for r in recs}
     # первое приветствие — её текст дословно; на голое «hola» — только оно
     saludo = agente.saludo_inicial(lead_turno, mem, mem["by_id"], settings, texto)
-    if saludo and _DE_INSTAGRAM_RE.search(texto) and not lead.get("interest") and not interes.pregunta_evento(texto) \
+    # интерес, угаданный моделью интереса в этом же ходе («cómo funciona» → агентство), — ещё не его выбор
+    sin_interes = not lead.get("interest") or bool(lead.get("_interes_nuevo"))
+    if saludo and _DE_INSTAGRAM_RE.search(texto) and sin_interes and not interes.pregunta_evento(texto) \
             and not rag.interes_de(texto) == "event" and not re.search(r"\bbusco\s+pareja\b", texto, re.IGNORECASE):
         # пришёл из Инстаграма и не сказал, что ищет: её общее приветствие и её вопрос «ивент или подбор» (2026-11-03)
         base = rag.greeting_hola_bubbles(mem["by_id"].get("greeting_hola"), settings)
