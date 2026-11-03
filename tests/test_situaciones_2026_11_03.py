@@ -176,3 +176,12 @@ async def test_voice_not_transcribed_asks_to_write(monkeypatch):
     res = await d.say("[voice message]")
     assert all_text(res) == [at.AUDIO_FALLO] and not g.contextos
     assert "¿" not in at.AUDIO_FALLO and "¡" not in at.AUDIO_FALLO
+
+
+def test_no_fact_fallback_owner_rule():
+    t = at.Turno({"interest": "agency"}, {"prior": []}, "son católicas?", "servicio", {}, [], None)
+    assert at.no_se(t) == "eso lo vemos en la llamada 😊"
+    t2 = at.Turno({"interest": "agency", "videocall_event_id": "ev1"}, {"prior": []}, "son católicas?", "servicio", {}, [], None)
+    assert at.no_se(t2) == "eso lo platicamos en nuestra llamada 😊"
+    notas = at.revisar(t, ["Sí, todas son católicas."], {})
+    assert any("lo ven en la llamada" in n for n in notas)

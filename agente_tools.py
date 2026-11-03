@@ -849,8 +849,9 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
                  and not any(antirepeticion.normalizar(m.group(0)) in antirepeticion.normalizar(f) for f in fichas)
                  and not _idioma_de_ficha(b, {f.get("id") for f in t.fichas})]
     if sin_ficha:
-        notas.append(f"No hay ficha sobre religión o idioma de las mujeres: {sin_ficha}. No lo afirmes; di «{NO_SE}» "
-                     "y ponlo en sin_dato. Lo demás que preguntó contéstalo igual.")
+        notas.append(f"No hay ficha sobre religión o idioma de las mujeres: {sin_ficha}. No lo afirmes: dale a entender "
+                     f"que eso lo ven en la llamada y que la búsqueda es según lo que él busca (por ejemplo «{no_se(t)}»), "
+                     "con tus palabras, y ponlo en sin_dato. Lo demás que preguntó contéstalo igual.")
     sis = [b for b in burbujas if agente._SISTEMA_RE.search(b)]
     if sis:
         notas.append(f"No hables del sistema ni de bots: {sis}.")
@@ -1068,7 +1069,17 @@ async def conversar(t: Turno, ctx: dict) -> dict:
                                                     "completa (puedes usar herramientas). Mismo formato JSON."})
 
 
-NO_SE = "Eso te lo platico en la llamada 😊"         # её фраза, когда ответа нет (ANNA_RULES)
+NO_SE = "eso lo vemos en la llamada 😊"            # запасной ответ без факта (правило владелицы 2026-11-03, п. 15)
+NO_SE_AGENDADA = "eso lo platicamos en nuestra llamada 😊"
+NO_SE_EVENTO = "dejame confirmarlo y te digo 😊"
+
+
+def no_se(t: "Turno") -> str:
+    """Без факта: подбор — «lo vemos en la llamada» (звонок назначен — «en nuestra llamada»), ивент — «dejame
+    confirmarlo»."""
+    if t.tipo() == "evento" and t.ruta == "evento":
+        return NO_SE_EVENTO
+    return NO_SE_AGENDADA if (t.reserva or t._lead_q().get("videocall_event_id")) else NO_SE
 _PREGUNTA_DATO = {"is_single": "¿Eres soltero?", "age": "¿Cuántos años tienes?", "profession": "¿A qué te dedicas?"}
 
 
@@ -1113,7 +1124,7 @@ async def respaldo(t: Turno, limpio: list[str], out: dict, card: dict) -> dict:
             and not (_pide_datos(b, falta) and any(_pide_datos(x, falta) for x in burbujas))]
     oferta = bool(paso) and paso[0] in t.textos_slot
     if not burbujas and agente.has_q(t.texto or "") and not oferta:
-        burbujas.append(NO_SE)
+        burbujas.append(no_se(t))
         sin_dato.append((t.texto or "")[:200])               # Ане — вопрос без ответа
     burbujas += paso
     if not burbujas:
