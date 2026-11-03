@@ -871,7 +871,7 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
     ph = [b for b in burbujas if _PLACEHOLDER_RE.search(b)]
     if ph:
         notas.append(f"Hay marcadores sin llenar: {ph}.")
-    if not t.reserva:
+    if not t.reserva and not t._lead_q().get("videocall_event_id"):     # записан — «nos vemos el martes» можно
         prom = [x for b in burbujas for x in (rag._sentences(b) or [b])
                 if _promete(_sin_hora_evento(x, t), t) and not _es_oferta(x, t)]
         if prom:
@@ -1255,6 +1255,7 @@ async def conversar(t: Turno, ctx: dict) -> dict:
 NO_SE = "eso lo vemos en la llamada 😊"            # запасной ответ без факта (правило владелицы 2026-11-03, п. 15)
 NO_SE_AGENDADA = "eso lo platicamos en nuestra llamada 😊"
 NO_SE_EVENTO = "dejame confirmarlo y te digo 😊"
+NO_SE_PREGUNTA = "depende de lo que busques 😊 y para ti que es lo mas importante?"
 
 
 def no_se(t: "Turno") -> str:
@@ -1262,6 +1263,8 @@ def no_se(t: "Turno") -> str:
     confirmarlo»."""
     if t.tipo() == "evento" and t.ruta == "evento":
         return NO_SE_EVENTO
+    if any(difiere_a_llamada(x) for turno in (_turnos_bot(t.mem) or [])[:2] for x in turno):
+        return NO_SE_PREGUNTA                       # «на звонке» уже было — встречный вопрос (2026-11-03)
     return NO_SE_AGENDADA if (t.reserva or t._lead_q().get("videocall_event_id")) else NO_SE
 _PREGUNTA_DATO = {"is_single": "eres soltero?", "age": "cuantos años tienes?", "profession": "a que te dedicas?"}
 
