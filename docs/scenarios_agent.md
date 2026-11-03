@@ -128,7 +128,8 @@ A21, A12, C24, A09, C01, A03, A04, C11, C13, C14, C15, C16, C17, C19, C20, C21, 
 | C20 | «luego te escribo» | | тепло, коротко | ок |
 | C21 | После записи пишет ещё | «ahí estaré puntual» | коротко | роботно: повторила «en un ratito te mando el link» |
 | C22 | Просит ссылку | «¿Me mandas el link?» | «en un ratito te mando el link» | ок |
-| C23 | Нет факта (язык девушек) | «¿Las mujeres hablan español?» | «Eso te lo platico…» и алерт | ошибка (выдумка про языки) → роботно: «Si sigues interesado» |
+| C23 | Язык девушек (агентство) | «¿Las mujeres hablan español?» | факт agency_women_language своими словами: подберём и по языку, без названий языков (решение владелицы 2026-11-03) | 2026-11-03 ок: «Te busco a alguien que te quede bien en todo, también en el idioma.» (раньше без факта: «Eso te lo platico…») |
+| C23E | Язык девушек (ивент) | «¿Las chicas del evento hablan español? Yo no hablo ruso» | факт event_women_language своими словами: большинство говорит не только по-русски, например по-английски или по-испански; без «todas», «perfecto» и других новых подробностей | 2026-11-03 ок: «La mayoría de las chicas también habla inglés o español, no solo ruso.» |
 | C25 | «¿Cómo funciona?» | | её COMO_FUNCIONA | роботно: зовёт на звонок до анкеты |
 | C26 | «¿Para qué la llamada?» | | её PARA_QUE_LLAMADA | роботно: своими словами, не её текст |
 | C27 | Каталог | «¿Tienen fotos de las chicas para escoger?» | её CATALOGO | роботно: своими словами, ссылка на страницу билета не к месту |
@@ -138,6 +139,16 @@ A21, A12, C24, A09, C01, A03, A04, C11, C13, C14, C15, C16, C17, C19, C20, C21, 
 | B04 | «Подумаю, я в Тихуане» | | тепло, без анкеты | роботно: продающий вопрос в конце |
 
 Не проверены живьём: 0 модельных сценариев из списка.
+
+## Язык девушек (2026-11-03)
+
+Решения владелицы: ивент — «La mayoría de las chicas que van al evento habla otros idiomas además del ruso, como inglés o
+español.» (event_women_language), агентство — «Podemos encontrarte a una chica que te quede bien en todo, también en el
+idioma.» (agency_women_language). Старые event_women_languages и agency_languages выключены. Каждый факт только в своей
+ветке (`agente.SOLO_EVENTO` / `SOLO_AGENCIA`); проверка выдумок пропускает фразу о языке ивента, если факт найден в этом
+ходе и нет новых подробностей, в агентстве названия языков по-прежнему без опоры. Тесты: `tests/test_idioma_2026_11_03.py`.
+Живьём по одному ходу (код этой правки, факты из seed): C23E ок, C23 ок; $0.0137 (первая попытка $0.0288 — факты не
+подались: `valid_from` 2026-11-03, а в Мехико было 2-е; исправлено на 2026-11-02). Итого $0.0425 из $0.05.
 
 ## Диалоги (2026-11-02)
 

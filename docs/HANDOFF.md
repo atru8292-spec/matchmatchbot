@@ -1,4 +1,4 @@
-# HANDOFF: бот Anna (MatchMatch), состояние на 2026-10-31
+# HANDOFF: бот Anna (MatchMatch), состояние на 2026-11-03
 
 Читать перед любой работой. Политику бота (раздел «в») меняет только владелица.
 Пометка «не проверено» значит: в этой сессии не подтверждено ни кодом, ни запросом.
@@ -113,6 +113,31 @@ $0.0133 на ответ, потрачено $0.88 — деплой не дела
 6 диалогов, 0 ошибок после правок 3600834, 0c95f59, 842eec2; $0.0089 на ответ; потрачено $0.858). Бэкап: метка
 `pre-deploy-2026-11-02`, каталог `/opt/matchmatch-bot.bak-20261102`. Откат: `agency_mode=model`; код — `git reset --hard
 pre-deploy-2026-11-02` и перезапуск. Проверено: active, `/health` ok, 0 Traceback, токен Ани (owner), входящие Wazzup.
+
+**На проде с 2026-11-03:** коммит `6fdc5ce` (бандлом и `git reset --hard`, без push; было `842eec2`). Бэкап: метка
+`pre-deploy-2026-11-03` (= `842eec2`), каталог `/opt/matchmatch-bot.bak-20261103`. Язык девушек (решения владелицы):
+факты `event_women_language` (только ивент) и `agency_women_language` (только агентство) записаны в прод-БД
+`scripts/add_facts_2026_11_03.py` (эмбеддинги только для них; бэкапы таблицы `docs/backups/knowledge_before_import_20261103T0228*Z.json`
+на сервере), старые `event_women_languages` и `agency_languages` выключены. Живьём по одному ходу — ок в обеих ветках
+($0.0425 из $0.05), сценарии C23 и C23E в `docs/scenarios_agent.md`. app_settings до и после совпадают (снимки
+`/root/app_settings_{before,after}_20261103.json`). Проверено: active, `/health` ok, 0 Traceback, токен Ани (owner).
+Откат кода: `git reset --hard pre-deploy-2026-11-03` и перезапуск; фактов — `UPDATE knowledge SET activo = (id IN
+('event_women_languages','agency_languages')) WHERE id IN ('event_women_language','agency_women_language',
+'event_women_languages','agency_languages');`.
+
+**Недавние лиды у Ани (2026-11-03):** все, кто писал в WhatsApp за 60 дней (689, без тестовых номеров), в ручном режиме —
+`mode='manual'`, `manual_until=NULL`, как «Взять вручную» в мини-CRM (406 поставлено, 283 уже было). Бот им не отвечает,
+пока Аня не вернет лида боту (мини-CRM «Вернуть боту» / Telegram). Бэкап 406 строк (id, phone, mode, manual_until,
+updated_at): `/root/leads_manual_backup_20261103.json` на сервере и `private/recent_leads_2026-11-03/` локально. Откат
+из бэкапа: для каждой строки `UPDATE leads SET mode = $mode, manual_until = $manual_until WHERE id = $id` (все 406 были
+`auto` без срока). Выгрузка для будущих тестов (не в git): `private/recent_leads_2026-11-03/dialogs.json`,
+`summary.md`, `leads_table.md`; живые прогоны на них не делались.
+- **Граница `bot_live_since` сама по себе их не защищает:** закрываются без ответа только сообщения до включения;
+  написал снова после `go_live --commit` — бот ответит. Поэтому ручной режим. Что остается при ручном режиме: напоминание
+  в день звонка (`run_call_reminders`) ручной режим не смотрит, но только для звонков, записанных ботом (у этих 689
+  `videocall_at` пуст); кнопки «Фото ок» / «Другое фото» в Telegram и «Вернуть боту» возвращают лида в auto; новый номер
+  того же человека — новый лид. Два из трех тестовых номеров тоже в ручном режиме (было до 2026-11-03, не трогала) — для
+  теста в WhatsApp вернуть их боту.
 
 **Было на проде до 2026-11-02:** коммит `d105cb5` (2026-10-29; коммиты `38fa6b2`, `263559c`, `d105cb5`). Перед ним `95c55b7`, `dbd3ec2`,
 `1b344fb`, `3313118` (Meet через OAuth Ани).
