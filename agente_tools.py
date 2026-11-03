@@ -576,7 +576,7 @@ _HORA_TXT_RE = re.compile(r"\b\d{1,2}(?::\d{2})?\s*(?:a\.?\s?m|p\.?\s?m)\b", re.
 
 _PIROPO_RE = re.compile(r"\b(?:lind[ao]|guap[ao]|hermos[ao]|bonit[ao]|bell[ao]|precios[ao]|mirada|sonrisa|me\s+encantas|"
                         r"que\s+ojos|chula)\b|😍|🥰|😘|❤", re.IGNORECASE)
-_COMO_ESTAS_RE = re.compile(r"\bc[oó]mo\s+(?:est[aá]s|te\s+encuentras|te\s+va|has\s+estado|amaneciste|vas)\b|"
+_COMO_ESTAS_RE = re.compile(r"\bc[oó]mo\s+(?:est[aá]s|te\s+encuentras|te\s+va|has\s+estado|amaneciste)\b(?!\s+con\b)|"
                             r"\bqu[eé]\s+tal\s+(?:est[aá]s|tu\s+d[ií]a|todo)\b", re.IGNORECASE)
 _BIEN_RE = re.compile(r"\bbien\b|\bexcelente\b|\bsuper\b|\bgenial\b", re.IGNORECASE)
 # «на звонке» — не чаще одного раза в три ответа (решение владелицы 2026-11-03, задача 2)
@@ -644,7 +644,9 @@ def tono(t: "Turno", burbujas: list[str]) -> list[str]:
 
 
 def _habla_evento(b: str, t: "Turno") -> bool:
-    """Пузырь рассказывает об ивенте (название, дата или тема из карточки)."""
+    """Пузырь рассказывает об ивенте (название, дата или тема из карточки). Предложение часа звонка — нет."""
+    if t.slots and _es_oferta(b, t):
+        return False
     nb = antirepeticion.normalizar(b)
     s = t.settings or {}
     tema = antirepeticion.normalizar(s.get("event_theme_phrase") or "")
@@ -809,8 +811,11 @@ def pregunta_corta(b: str, falta: set[str]) -> bool:
 
 def insiste_datos(t: "Turno", falta: set[str]) -> bool:
     """Данные спрашивали в каждом из двух прошлых ответов — третий раз подряд не спрашивать (без давления)."""
-    turnos = _turnos_bot(t.mem)[:2]
-    return len(turnos) == 2 and all(any(_pide_datos(b, falta) for b in turno) for turno in turnos)
+    todos = _turnos_bot(t.mem)
+    turnos = todos[:2]
+    if len(turnos) == 2 and all(any(_pide_datos(b, falta) for b in turno) for turno in turnos):
+        return True
+    return sum(1 for turno in todos[:6] if any(_pide_datos(b, falta) for b in turno)) >= 3   # потолок: 3 из 6 ответов
 
 
 def anketa_bloqueada(t: "Turno") -> str | None:
@@ -871,9 +876,12 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
     ph = [b for b in burbujas if _PLACEHOLDER_RE.search(b)]
     if ph:
         notas.append(f"Hay marcadores sin llenar: {ph}.")
-    if not t.reserva and not t._lead_q().get("videocall_event_id"):     # записан — «nos vemos el martes» можно
+    agendado = bool(t._lead_q().get("videocall_event_id"))
+    if not t.reserva:
         prom = [x for b in burbujas for x in (rag._sentences(b) or [b])
                 if _promete(_sin_hora_evento(x, t), t) and not _es_oferta(x, t)]
+        if agendado:      # записан — «nos vemos el martes 😊» можно; новый час или «ya quedó» без reservar — нет
+            prom = [x for x in prom if _HORA_TXT_RE.search(x) or _CAMBIO_RE.search(x)]
         if prom:
             notas.append(f"Prometes hora o cita sin reservar: {prom}. La hora sale de horarios_libres y la cita solo "
                          "existe si reservar dijo que sí.")
@@ -885,9 +893,12 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
             notas.append(f"No prometas la hora para después: {luego}. Llama ahora a horarios_libres y ofrécele UNA hora "
                          "concreta con su texto_oferta. Si horarios_libres dice que faltan datos, pregúntale "
                          "exactamente lo que falta.")
-    if not t.reserva and not t._lead_q().get("videocall_event_id"):
+    if not t.reserva:
         conf = [b for b in propios if _CONFIRMA_RE.search(b) and not _es_oferta(b, t)
+                and not (agendado and not (_HORA_TXT_RE.search(b) or _CAMBIO_RE.search(b)))
                 and any(_CONFIRMA_RE.search(x) and "?" not in x for x in (rag._sentences(b) or [b]))]
+        conf += [b for b in propios if b not in conf and _CAMBIO_RE.search(b) and _HORA_TXT_RE.search(b)
+                 and not _es_oferta(b, t)]                     # «ya quedó a las 5» без reservar (ревью 2026-11-03)
         if conf:
             notas.append(f"La llamada NO está agendada (reservar no dijo que sí): {conf}. No la confirmes. "
                          + (f"Dile con tus palabras: {t.reserva_fallo}" if t.reserva_fallo else
@@ -961,14 +972,16 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
                      "importante para él (por ejemplo «y para ti es importante la religion?»), o, si no lo mandaste a la "
                      f"llamada hace poco, que eso lo ven en la llamada según lo que busca («{no_se(t)}»); con tus palabras, "
                      "y ponlo en sin_dato. Lo demás que preguntó contéstalo igual.")
-    largos = [b for b in t.saludo if len(b) > 200] + [b for b in burbujas if b in suyos_all and len(b) > 200]
-    if len(largos) > 1:
+    largos_s = [b for b in t.saludo if len(b) > 200]
+    largos_b = [b for b in burbujas if b in suyos_all and len(b) > 200 and b not in t.saludo]
+    if largos_b and (largos_s or len(largos_b) > 1):
         notas.append("Ya va un texto largo de Anna en esta respuesta: no mandes otro; lo demás después (uno por respuesta).")
     if t.ruta != "evento" and not interes.pregunta_evento(t.texto or "") and any(
             (t.settings.get("event_link") or "~") in b for b in burbujas):
         notas.append("No le mandes la página del boleto: no preguntó por el evento.")
     if getattr(t, "su_hora", None) and not t.reserva:
-        otra = [b for b in burbujas if _HORA_TXT_RE.search(b) and not _misma_hora(b, t.su_hora)]
+        otra = [b for b in burbujas if _HORA_TXT_RE.search(b) and not _misma_hora(b, t.su_hora)
+                and not _habla_evento(b, t)]
         if otra:
             notas.append(f"Pidió las {booking._fmt_hour12(t.su_hora.hour, t.su_hora.minute)} y está libre: agéndala "
                          f"(reservar) en vez de ofrecer otra hora: {otra}.")
@@ -1105,6 +1118,9 @@ def _sin_hora_evento(x: str, t: Turno) -> str:
     return re.sub(rx, " ", x, flags=re.IGNORECASE)
 
 
+_CAMBIO_RE = re.compile(r"\bya\s+qued|\bcambi|\bmov(?:í|i|emos)|\breagend|\bnueva\s+hora", re.IGNORECASE)
+
+
 def _misma_hora(b: str, dt: datetime) -> bool:
     nb = antirepeticion.normalizar(b)
     h12 = str(dt.hour % 12 or 12)
@@ -1136,6 +1152,8 @@ def _casi(b: str, s: str) -> bool:
 _PREF_RE = re.compile(r"\bte\s+gustar[ií]a\b|\bimportante\s+para\s+ti\b|\blo\s+m[aá]s\s+importante\b|\bqu[eé]\s+buscas\b|"
                       r"\bprefieres\b|\btienes\s+hijos\b|\bqu[eé]\s+edad\b|\bqu[eé]\s+tipo\b|\bte\s+imaginas\b|\bbuscas\b",
                       re.IGNORECASE)
+_INVITA_LLAMADA_RE = re.compile(r"\b(?:llamada|videollamada)\b[^?]{0,40}\?|\b(?:agendamos|hacemos|tienes\s+tiempo|te\s+parece)"
+                                r"\b[^?]{0,40}\b(?:llamada|videollamada)\b", re.IGNORECASE)
 _PASOS_TEXTO = ("anketa", "anketa_evento", "fotos", "invitacion", "invitacion_corta", "invitacion_evento",
                 "invitacion_precio", "nombre_email", "pregunta_preferencia", "link_luego")
 
@@ -1144,18 +1162,28 @@ def tiene_paso(t: "Turno", burbujas: list[str]) -> bool:
     """В ответе есть следующий шаг: её текст шага, предложение часа, вопрос о недостающем (данные, фото, почта), вопрос
     о том, что ему важно, звонок, ссылка."""
     pasos = {x for n in _PASOS_TEXTO for x in _textos()[n]}
+    lead = t._lead_q()
+    faltan = set(agente.faltan_datos(lead)) | ({"photo"} if not lead.get("photo_received") else set()) \
+        | ({"email"} if not lead.get("email") else set()) | ({"name"} if not lead.get("name") else set())
     for b in burbujas:
-        if b in pasos or _es_oferta(b, t) or antirepeticion.slots_preguntados(b) or rag.pide_foto(b) \
-                or ("?" in b and _PIDE_DIA_RE.search(b)) \
-                or rag._URL_RE.search(b) or ("?" in b and (_PREF_RE.search(b) or re.search(r"\bllamada\b", b, re.I))):
+        if b in pasos or _es_oferta(b, t) or antirepeticion.slots_preguntados(b) & faltan or rag.pide_foto(b) \
+                or ("?" in b and _PIDE_DIA_RE.search(b)) or rag._URL_RE.search(b) \
+                or ("?" in b and (_PREF_RE.search(b) or _INVITA_LLAMADA_RE.search(b))):
             return True
     return False
 
 
+_DESPIDE_RE = re.compile(r"^\W*(?:bye|adi[oó]s|hasta\s+luego|nos\s+vemos|no\s+gracias|gracias,?\s+(?:bye|adi[oó]s))\W*$|\bno\s+me\s+interesa\b|\bya\s+no\s+(?:me\s+)?interesa", re.IGNORECASE)
+_OBJECION_RE = re.compile(r"\bcaro\b|\bno\s+s[eé]\s+si\b|\blo\s+(?:voy\s+a\s+)?pens|\bno\s+tengo\s+tiempo\b|"
+                          r"\bahorita\s+no\b|\bm[aá]s\s+adelante\b|\bno\s+estoy\s+seguro\b", re.IGNORECASE)
+
+
 def paso_exento(t: "Turno") -> bool:
-    """Шаг не нужен: звонок записан и данные звонка отправлены, или ответ — её тексты кодом (запись по его «да»)."""
+    """Шаг не нужен: звонок записан и данные звонка отправлены, ответ — её тексты кодом (запись по его «да»), или он
+    прощается / не интересуется (ревью 2026-11-03)."""
     lead = t._lead_q()
-    return bool(t.link or t.respuesta_lista or (lead.get("videocall_event_id") and lead.get("email")))
+    return bool(t.link or t.respuesta_lista or (lead.get("videocall_event_id") and lead.get("email"))
+                or _DESPIDE_RE.search(t.texto or ""))
 
 
 async def paso_que_falta(t: "Turno", burbujas: list[str]) -> str | None:
@@ -1166,6 +1194,8 @@ async def paso_que_falta(t: "Turno", burbujas: list[str]) -> str | None:
     paso = [b for b in await _paso_respaldo(t) if b not in burbujas]
     if not paso:
         return None
+    if _OBJECION_RE.search(t.texto or "") and (paso[0] in t.textos_slot or _es_oferta(paso[0], t)):
+        return None                                  # на возражение — не час звонка кодом (модель даёт лёгкий шаг)
     recientes = [x for turno in (_turnos_bot(t.mem) or [])[:2] for x in turno]
     nrec = " ".join(antirepeticion.normalizar(x) for x in recientes)
     if antirepeticion.normalizar(paso[0])[:40] in nrec and not antirepeticion.slots_preguntados(paso[0]) & set(_DATOS):
@@ -1374,7 +1404,9 @@ async def preparar(t: Turno) -> dict:
                                            "agendada: no se la confirmes; dile la razón y ofrécele otra hora."}
     tipo_h, su_dt = agenda.interpretar(t.texto or "", agenda.ahora())
     rango = re.search(r"\b(?:despu[eé]s|antes|entre|a\s+partir|desde)\b", t.texto or "", re.IGNORECASE)
-    if tipo_h == "exacta" and su_dt and not rango and not hora_si and agenda.falta_calificacion(lead) is None \
+    duda = "?" in (t.texto or "") or agenda._RECHAZO_RE.search(t.texto or "") or agenda._DUDA_RE.search(t.texto or "") \
+        or re.search(r"\btengo\s+(?:junta|cita|trabajo|reuni)", t.texto or "", re.IGNORECASE)
+    if tipo_h == "exacta" and su_dt and not rango and not duda and not hora_si and agenda.falta_calificacion(lead) is None \
             and not lead.get("videocall_event_id") and not t.reserva:
         # он назвал свой час (C18: «hoy a las 3» → бот предлагал 13:00): свободен — его, занят — честно и ближайший
         try:
@@ -1667,8 +1699,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     seguidos = (int(prev.get("sin_dato_seguidos") or 0) + 1) if (out.get("sin_dato") or []) else 0
     if seguidos or prev.get("sin_dato_seguidos"):
         extra["rag_estado"] = {**prev, "sin_dato_seguidos": seguidos}
-    if seguidos >= 3:
-        extra["muchas_sin_respuesta"] = seguidos
+    if seguidos == 3:
+        extra["muchas_sin_respuesta"] = seguidos                # один раз на серию, не каждый ход
     if not mensajes:
         return {**rag._result([], extracted=extracted, **extra), "sin_envio": True, "rag_meta": meta}
     result = rag._result(mensajes, extracted=extracted, rag_meta=meta, **extra)

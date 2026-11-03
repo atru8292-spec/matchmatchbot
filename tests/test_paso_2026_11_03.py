@@ -249,3 +249,45 @@ def test_short_missing_question_is_step_not_repeat():
     falta = {"is_single", "age", "profession"}
     assert at.pregunta_corta("jaja gracias 😊 yo aqui solo hago el match 😉 platicame de ti, eres soltero?", falta)
     assert not at.pregunta_corta(servicio.ANKETA, falta)
+
+
+# ── по ревью 2026-11-03 ──
+
+def test_farewell_no_step_and_objection_no_call_by_code():
+    assert at.paso_exento(_t("no gracias")) and at.paso_exento(_t("ya no me interesa"))
+    assert not at.paso_exento(_t("ok gracias"))
+
+
+@pytest.mark.asyncio
+async def test_his_hour_refused_or_asked_not_forced(monkeypatch):
+    for texto in ("no puedo hoy a las 3", "¿puedo hoy a las 3?", "hoy a las 3 tengo junta"):
+        d, g = dialogo(monkeypatch, CALIF, {"a las 3": [fin(["ok, te propongo otra: Estás disponible lunes 26 de octubre a las 11:00 AM, hora de Ciudad de México?"])]})
+        monkeypatch.setattr(db, "get_settings", AsyncMock(return_value={**AJ, **VENTANAS}))
+        agencia(d)
+        d._add("anna", servicio.INVITACION)
+        await d.say(texto)
+        assert "su_hora" not in g.contextos[0], texto
+
+
+@pytest.mark.asyncio
+async def test_many_unanswered_alert_once(monkeypatch):
+    preguntas = ["tienen hijos?", "son religiosas?", "son altas?", "cocinan?", "bailan?"]
+    d, g = dialogo(monkeypatch, SIN_FOTO, {p[:6]: [fin([CONTRA], sin_dato=[p])] for p in preguntas})
+    _prep(d, "sin_foto")
+    alerts = [bool((await d.say(p)).get("muchas_sin_respuesta")) for p in preguntas]
+    assert alerts == [False, False, True, False, False]
+
+
+def test_rebooking_without_reservar_still_flagged():
+    t = _t("podemos moverla a las 5?", lead={**CALIF, "videocall_event_id": "ev1"})
+    assert any("NO está agendada" in n or "sin reservar" in n for n in at.revisar(t, ["listo, ya quedó a las 5 pm 😊"], {}))
+    assert not any("NO está agendada" in n or "sin reservar" in n for n in at.revisar(t, ["nos vemos el martes 😊"], {}))
+
+
+def test_data_question_ceiling():
+    prior = []
+    for _ in range(3):
+        prior += [{"sender": "lead", "text": "ok", "meta": {}}, {"sender": "anna", "text": "eres soltero?", "meta": {}},
+                  {"sender": "lead", "text": "jaja", "meta": {}}, {"sender": "anna", "text": "claro 😊", "meta": {}}]
+    t = _t("ya", prior=prior)
+    assert at.insiste_datos(t, {"is_single"})
