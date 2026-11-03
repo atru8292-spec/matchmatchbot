@@ -300,12 +300,19 @@ def test_double_thanks_dropped():
     assert at.quitar_repetido(t, ["muchas gracias!", servicio.FOTOS]) == [servicio.FOTOS]
 
 
-@pytest.mark.parametrize("b", ["algunas chicas si tienen hijos y otras no, depende de lo que tu busques 😊",
-                               "algunas si son religiosas y otras no 😊",
-                               "la estatura varía mucho, hay chicas altas y otras no tanto",
-                               "algunas chicas si cocinan y otras no, depende de cada una"])
-def test_generalizations_about_women_flagged(b):
-    assert any("generalices" in n or "religión" in n for n in at.revisar(_t("las chicas tienen hijos?"), [b], {}))
+@pytest.mark.parametrize("b", ["la mayoría de las chicas tienen hijos 😊", "todas son católicas",
+                               "casi todas cocinan muy bien", "muchas miden más de 1.70"])
+def test_concrete_claims_about_women_flagged(b):
+    notas = at.revisar(_t("las chicas tienen hijos?"), [b], {})
+    assert any("cómo son las chicas" in n or "religión" in n or "cifras" in n for n in notas), notas
+
+
+@pytest.mark.parametrize("b", ["algunas chicas si tienen hijos y otras no, depende de lo que tu busques 😊 y tu que prefieres?",
+                               "puede haber chicas religiosas, depende de cada una 😊 y tu que prefieres?",
+                               "depende de cada chica 😊 para ti es importante la estatura?"])
+def test_hedges_with_question_allowed(b):
+    notas = at.revisar(_t("las chicas tienen hijos?"), [b], {})
+    assert not any("cómo son las chicas" in n or "religión" in n for n in notas), notas
 
 
 def test_registro_and_call_on_objection_and_how_it_works():

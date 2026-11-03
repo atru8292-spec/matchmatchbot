@@ -51,7 +51,8 @@ async def test_no_step_after_two_data_asks_in_a_row(monkeypatch):
 
 def test_generalization_and_find_phrase_frequency():
     t = _t("son religiosas?")
-    assert any("generalices" in n or "religión" in n for n in at.revisar(t, ["algunas si son religiosas y otras no"], {}))
+    assert any("religión" in n for n in at.revisar(t, ["la mayoría son católicas"], {}))
+    assert not any("religión" in n for n in at.revisar(t, ["algunas si son religiosas y otras no, y tu que prefieres?"], {}))
     prior = [{"sender": "lead", "text": "tienen hijos?", "meta": {}},
              {"sender": "anna", "text": "podemos encontrarte una chica que cumpla con todo lo que buscas 😊", "meta": {}}]
     t2 = _t("son altas?", prior=prior)
@@ -60,10 +61,10 @@ def test_generalization_and_find_phrase_frequency():
 
 # ── по живому прогону 2026-11-03 (r2) ──
 
-@pytest.mark.parametrize("b", ["puede haber chicas que ya tengan hijos, o que no tengan 😊",
-                               "la estatura depende mucho de cada chica, hay de todo 😊"])
-def test_more_generalizations_flagged(b):
-    assert any("generalices" in n for n in at.revisar(_t("tienen hijos?"), [b], {}))
+@pytest.mark.parametrize("b", ["puede haber chicas que ya tengan hijos, o que no tengan 😊 y tu que prefieres?",
+                               "la estatura depende mucho de cada chica 😊 y tu que prefieres?"])
+def test_hedges_allowed_owner_final(b):
+    assert not any("cómo son las chicas" in n for n in at.revisar(_t("tienen hijos?"), [b], {}))
 
 
 def test_call_twice_in_three_is_hard_check():

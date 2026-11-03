@@ -539,13 +539,22 @@ _HORA_EVENTO_Q_RE = re.compile(r"\ba\s+qu[eé]\s+hora\s+(?:empieza|comienza|inic
                                r"\bqu[eé]\s+hora\s+(?:empieza|es\s+el\s+evento|comienza)", re.IGNORECASE)
 
 
-# «algunas sí tienen hijos y otras no», «la estatura varía mucho» — обобщение о девушках без факта = выдумка (D1 2026-11-03)
+# О девушках без факта (решение владелицы 2026-11-03, итог): выдумка — только конкретное утверждение: сколько их, что
+# большинство или все такие. «puede haber chicas que…», «depende de cada chica», «algunas sí, otras no» с вопросом о
+# нём — можно.
 _GENERALIZA_RE = re.compile(
-    r"\balgun[oa]s\b[^.?!]{0,50}\by\s+otr[oa]s\s+no\b|\bhay\s+(?:chicas|mujeres)\s+[^.?!]{0,30}\by\s+otras\b|"
-    r"\b(?:la\s+estatura|la\s+edad|la\s+religi[oó]n|el\s+f[ií]sico)\s+(?:var[ií]a|depende)\b|"
-    r"\bdepende\s+(?:mucho\s+)?de\s+cada\s+(?:chica|una|mujer)\b|\bpuede\s+haber\s+(?:chicas|mujeres)\s+que\b|"
-    r"\bhay\s+de\s+todo\b|\bcada\s+chica\s+es\s+diferente\b",
+    r"\b(?:la\s+mayor[ií]a|casi\s+todas|todas|ninguna|muchas|pocas)\s+(?:de\s+(?:las|nuestras)\s+(?:chicas|mujeres)\s+)?"
+    r"(?:son|es|tienen|tiene|hablan|habla|cocinan|cocina|miden|mide|quieren|quiere|buscan|busca|est[aá]n|est[aá]|van|"
+    r"creen|cree|practican|practica|viven|vive|no\s+tienen|no\s+tiene)\b|"
+    r"\b(?:las|nuestras)\s+(?:chicas|mujeres)\s+(?:son|tienen|miden|cocinan|practican)\s+(?:muy|bastante|todas|siempre)\b",
     re.IGNORECASE)
+_RESERVA_RE = re.compile(r"\bpuede\s+haber\b|\bdepende\b|\balgun[oa]s\b|\bcada\s+(?:chica|una)\b", re.IGNORECASE)
+
+
+def _sin_reserva(b: str) -> str:
+    """Без предложений-оговорок («puede haber chicas religiosas, depende de cada una») без «большинства» и «всех»."""
+    partes = re.split(r"(?<=[.!?])\s+", b or "")
+    return " ".join(x for x in partes if not (_RESERVA_RE.search(x) and not _GENERALIZA_RE.search(x)))
 
 
 def _sin_aplazar(b: str) -> str:
@@ -595,8 +604,8 @@ LLAMADA_DIFIERE_RE = re.compile(
     r"\bllamada\b|\bte\s+lo\s+(?:platico|cuento|explico)\s+en\s+(?:la|nuestra)\s+llamada\b|"
     r"\ben\s+(?:la|nuestra)\s+llamada\s+(?:te\s+)?(?:platico|platicamos|vemos|cuento|explico|lo\s+vemos)\b|"
     r"\bdetalles?\s+(?:te\s+los\s+)?(?:platico|vemos)\s+en\s+la\s+llamada\b|"
-    # «podemos encontrarte una chica que cumpla con lo que buscas» — та же отговорка, та же частота (решение 2026-11-03)
-    r"\bpodemos\s+encontrarte\s+(?:a\s+)?una\s+chica\s+que\s+cumpla", re.IGNORECASE)
+    # «podemos encontrarte una chica que cumpla…», «todos los criterios… en la llamada» — та же отговорка, та же частота
+    r"\bpodemos\s+encontrarte\s+(?:a\s+)?una\s+chica\s+que\s+cumpla|\btodos\s+los\s+criterios\b", re.IGNORECASE)
 _STOP = set("de la el en y a que los las un una es te tu mi por para con lo se no si mas muy o como del al su".split())
 
 
@@ -972,7 +981,7 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
                 no = t._paso_no_toca(n, [b])
                 if no:
                     notas.append(f"«{b[:60]}»: {no}")
-    sin_ficha = [b for b in propios if (m := _SIN_FICHA_RE.search(_sin_aplazar(b)))
+    sin_ficha = [b for b in propios if (m := _SIN_FICHA_RE.search(_sin_aplazar(_sin_reserva(b))))
                  and not any(antirepeticion.normalizar(m.group(0)) in antirepeticion.normalizar(f) for f in fichas)
                  and not _idioma_de_ficha(b, {f.get("id") for f in t.fichas})]
     if any(difiere_a_llamada(b) for b in propios) and any(
@@ -981,9 +990,8 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
                      "pregúntale qué es importante para él, corto.")
     gen = [b for b in propios if _GENERALIZA_RE.search(b) and not any(_GENERALIZA_RE.search(f) for f in fichas)]
     if gen:
-        notas.append(f"No generalices sobre las chicas sin ficha («algunas sí y otras no»): {gen}. Pregúntale qué es "
-                     "importante para él (por ejemplo «y para ti es importante que no tenga hijos?») o, si no lo dijiste "
-                     "hace poco, «podemos encontrarte una chica que cumpla con lo que buscas»; corto.")
+        notas.append(f"No afirmes cómo son las chicas sin ficha (cuántas, la mayoría, todas): {gen}. Puedes decir que "
+                     "depende de cada chica y preguntarle qué prefiere él («y tu que prefieres?»), corto.")
     # онлайн, визы, переезд — без факта не утверждать (п. 15 владелицы, прогон 2026-11-03 S15b: «todo se puede en línea»)
     proceso = [b for b in propios if _PROCESO_RE.search(_sin_aplazar(b))
                and not any(_PROCESO_RE.search(f) for f in fichas)]
@@ -1314,10 +1322,10 @@ async def conversar(t: Turno, ctx: dict) -> dict:
                                                     "completa (puedes usar herramientas). Mismo formato JSON."})
 
 
-NO_SE = "eso lo vemos en la llamada 😊"            # запасной ответ без факта (правило владелицы 2026-11-03, п. 15)
+NO_SE = "eso lo platicamos en la llamada, todos los criterios que son importantes para ti 😊"   # решение 2026-11-03
 NO_SE_AGENDADA = "eso lo platicamos en nuestra llamada 😊"
 NO_SE_EVENTO = "dejame confirmarlo y te digo 😊"
-NO_SE_PREGUNTA = "depende de lo que busques 😊 y para ti que es lo mas importante?"
+NO_SE_PREGUNTA = "y tu que prefieres? 😊"
 
 
 def no_se(t: "Turno") -> str:
