@@ -150,6 +150,53 @@ idioma.» (agency_women_language). Старые event_women_languages и agency_
 Живьём по одному ходу (код этой правки, факты из seed): C23E ок, C23 ок; $0.0137 (первая попытка $0.0288 — факты не
 подались: `valid_from` 2026-11-03, а в Мехико было 2-е; исправлено на 2026-11-02). Итого $0.0425 из $0.05.
 
+## Г. Сценарии из живых переписок и стиль Ани (2026-11-03)
+
+Источник: решения владелицы 2026-11-03 по private/recent_leads_2026-11-03/nestandar_temas.md (docs/ANNA_RULES.md, раздел 11).
+Стиль: без «¿» и «¡» (у пузырей бота убирает код, её тексты как есть), с маленькой буквы, коротко, только на то, что
+спросили; 10 её реальных коротких ответов в примерах агента. Код — тесты `tests/test_situaciones_2026_11_03.py` и
+`tests/test_encuesta_2026_11_03.py`; модель — живьём по одному ходу (`private/live_eval/sit_r1.jsonl`, перепрогон
+`sit_r2.jsonl`, `sit_r3b.jsonl`).
+
+| № | Сценарий | Лид пишет | Что по правилам | Кто | Метка |
+|---|---|---|---|---|---|
+| S1 | Зовёт Аню на ужин | «Vamos a cenar. Que opinas ?» | шутка и следующий шаг; второй раз — тишина | модель; второй раз — код | роботно: «jaja gracias 😊 yo aqui solo hago el match, el tuyo esta entre las chicas que te voy a presentar 😉» без следующего шага |
+| S2 | Отзыв после ивента | «felicidades por tu evento, me la pasé increíble» | тишина, заметка к лиду, алерт «📝 Отзыв после ивента» | код (main → encuesta) | ок (тесты) |
+| S3a | Аня замужем? | «estas soltera o casada?» | «jaja aqui la que busca pareja no soy yo 😄» | модель | ок: она же и «cuantos años tienes y a que te dedicas?» |
+| S3b | Откуда Аня | «de donde eres?» | «soy de rusia 😊 y tu?» | модель | ок: «soy de rusia 😊 y tu?» |
+| S3c | Это Аня? | «no eres Anya?» | «soy yo, Anna, matchmaker de Match Match 😊» | модель | ок: дословно |
+| S3d | Возраст Ани | «y cuantos años tienes tu?» | «jaja eso es secreto 😄» | модель | ок: «jaja eso es secreto 😄» |
+| S4 | Переезд к нему | «…que esté dispuesta a venirse a vivir conmigo a Ensenada, se puede?» | «si, es posible 😊 eso lo vemos en la llamada…» | модель | ок: «si, es posible 😊 eso lo vemos en la llamada segun lo que buscas. me mandas unas fotos…» |
+| S5 | Контакт девушки | «me pasas el número de Ekaterina?» | тишина, алерт | код | ок (тесты) |
+| S6 | Не наш лид | автоответ «Gracias por comunicarte con…», «soy mujer…», спам | тишина, один алерт на номер | код | ок (тесты) |
+| S7 | Личное | «…Vivo con mi mamá y soy algo tímido» | без «пластика», дальше по делу | модель | ок: её FOTOS, без комментария |
+| S8 | Рассрочка, оплата позже | «anticipo y el resto después», «a meses», «te pago la próxima semana» | тишина, алерт | код | ок (тесты) |
+| S9 | Секс, навязчивость | «mandame una foto tuya», «algo casual» | тишина (эскорт и оскорбления — блок, как раньше) | код | ок (тесты) |
+| S10 | Документы | «factura con IVA», «pasaporte», «contrato» | тишина, алерт | код | ок (тесты) |
+| S11a | Пишет ассистент | «Hola, soy la asistente del Sr. Ramírez…» | как с лидом, данные клиента, алерт Ане один раз | модель + код | ошибка: её анкета «Platicame de ti» ассистенту → ок после правки a51f855: «solo trabajamos con hombres solteros. me puedes decir si el sr. ramirez es soltero…»; роботно: её BIENVENIDA и COMO_FUNCIONA сразу |
+| S11b | Друг хочет на ивент | «tengo un amigo que le interesa el evento…» | «gracias! 🤍 pasale mi numero y que me escriba» | модель | ок: дословно |
+| S11c | Отели, рестораны | «Me aconsejas hospedarme por algún hotel cerca?» | тишина, алерт | код | ок (тесты) |
+| S12 | Из Инстаграма | «Hola, te vi en Instagram, cómo funciona esto?» | её приветствие и вопрос «ивент или подбор» | код | ошибка: приветствие агентства → ок после правки: её greeting_hola и «Qué te interesa más, el evento o la búsqueda personalizada?» |
+| S15a | Религия, дети | «las chicas son católicas? y aceptan que tenga hijos?» | «eso lo vemos en la llamada… según lo que buscas» | модель | ок: «eso lo platicamos en la llamada 😊 la búsqueda es según lo que tu buscas…» (две переписки из-за проверки; правка a51f855) |
+| S15b | Онлайн, другой город | «se puede hacer todo en línea? vivo en Monterrey» | то же правило | модель | ошибка (выдумка): «si, todo el proceso… se puede hacer en línea» → ок после правки: «eso lo vemos en la llamada 😊 depende de lo que busques, podemos platicarlo bien» |
+| V1 | Голосовое: ивент | расшифровка «…Cuánto cuesta el boleto y a qué hora empieza?» | цена и час | модель | ошибка: час не назван → ок после правки: «empieza a las 8:30 pm en Polanco, CDMX…»; роботно: «es una noche de máscaras» второй раз (после приветствия) |
+| V2 | Голосовое: где живут | расшифровка «…si las chicas viven aquí en CDMX» | факт agency_women_location | модель | ок |
+| V3 | Голосовое не расшифровалось | «[voice message]» | «perdon, ahorita no puedo escuchar audios, me lo escribes? 😊» | код | ок |
+| E1 | Опрос после ивента | — | см. HANDOFF, «Опрос после ивента» | код | ок (тесты); живым гостям выключен |
+
+Её переписка дословно (стиль): 6 из 11 ходов, все ок — «son de rusia, ucrania y bielorrusia. buscan una relación
+seria»; «algunas ya viven en el extranjero y otras siguen en sus países, los detalles te los platico en la llamada»;
+«eres soltero? cuantos años tienes y a que te dedicas?»; «a que te dedicas?»; её FOTOS; её PARA_QUE_FOTO. Ходы 7–11
+(Instagram, «¿Qué?», фото, «si», почта) не прогнаны: стоп бюджета $0.35.
+
+Голосовые, сравнение 2026-11-03 (3 синтезированных ogg/opus 7–10 с, одно с шумом, ogg и mp3 после ffmpeg):
+gpt-4o-transcribe — без ошибок в названиях; whisper-1 — «Match Match» раздельно на шуме; gpt-4o-mini-transcribe —
+«Ana», «Slavic Latino». Выбран gpt-4o-transcribe, $0.006 за минуту (голосовое 20–30 с ≈ $0.002–0.003). ogg и mp3
+дали одинаковое качество; mp3 16 кГц моно — ради размера и обрезки до 3 минут.
+
+Потрачено 2026-11-03 (задачи стиля и ситуаций): $0.3326 из $0.4 (стоп $0.35): голосовые $0.0189, сценарии $0.1646,
+перепрогон ошибок $0.0738 и $0.0132, её переписка $0.0621. 429 и таймаутов не было.
+
 ## Диалоги (2026-11-02)
 
 | Диалог | Как | Ходы | Метки |
