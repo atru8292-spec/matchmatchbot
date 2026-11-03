@@ -159,14 +159,15 @@ async def test_anketa_not_repeated_right_after_greeting(monkeypatch):
         fin(["Algunas viven en sus países y otras ya en el extranjero 😊"])]})
     agencia(d)
     res = await d.say("¿Y dónde viven?")
-    assert all_text(res) == ["Algunas viven en sus países y otras ya en el extranjero 😊"]
-    assert "hace poco" in g.correcciones[0]
+    # решение владелицы 2026-11-03: один короткий вопрос о недостающем — следующий шаг, не повтор анкеты
+    assert all_text(res) == ["Algunas viven en sus países 😊", "Platícame un poco de ti, eres soltero? cuántos años tienes?"]
+    assert not g.correcciones
 
 
 @pytest.mark.asyncio
 async def test_anketa_second_time_allowed_after_three_turns_third_not(monkeypatch):
     d, g = dialogo(monkeypatch, {"interest": "agency"}, {"x": [fin(["Claro 😊 ¿Eres soltero?"]), fin(["Claro 😊 ¿Eres soltero?"]),
-                                                                   fin(["Claro 😊"])]})
+                                                                   fin(["Claro 😊 ¿Eres soltero?"]), fin(["Claro 😊"])]})
     agencia(d)
     for q, a in (("¿y de dónde son?", "De Rusia, Ucrania y Bielorrusia 😊"), ("¿y viven aquí?", "Muchas sí 😊"),
                  ("¿y hablan español?", "Algunas sí 😊")):
@@ -175,7 +176,9 @@ async def test_anketa_second_time_allowed_after_three_turns_third_not(monkeypatc
     res = await d.say("x ¿y cómo eligen?")
     assert all_text(res) == ["Claro 😊 Eres soltero?"]                 # второй раз — через три ответа, можно
     res = await d.say("x ok, interesante")
-    assert all_text(res)[-1] == "Claro 😊" and "dos veces" in g.correcciones[-1]
+    assert all_text(res) == ["Claro 😊 Eres soltero?"]                 # короткий вопрос — шаг (2026-11-03)
+    res = await d.say("x ya veo")
+    assert all_text(res)[-1] == "Claro 😊" and "dos veces" in g.correcciones[-1]   # третий раз подряд — нет
 
 
 @pytest.mark.asyncio
@@ -262,7 +265,7 @@ def test_selfcheck_skipped_without_question_facts_or_step():
 
 def test_prompt_shorter_keeps_examples():
     prompt = at.PROMPT_PATH.read_text(encoding="utf-8")
-    assert len(prompt) < 12500        # + стиль Ани и ситуации владелицы 2026-11-03
+    assert len(prompt) < 14500        # + стиль Ани, ситуации, шаг и «на звонке» (решения владелицы 2026-11-03)
     for x in ("«2 o 3»", "«Jaja gracias 😊»", "«perdon, me explique mal 😊 …»", "«puedes viernes a las 9am ?»",
               "llamar_a_anya", "horarios_libres", "reservar", "enviar_link", "perfil", "separado"):
         assert x in prompt

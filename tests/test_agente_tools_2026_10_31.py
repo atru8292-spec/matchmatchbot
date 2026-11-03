@@ -198,7 +198,7 @@ async def test_invented_number_rewritten(monkeypatch):
     d, g = dialogo(monkeypatch, {"interest": "agency"}, {"parejas": [fin(["Ya formamos 500 parejas."]),
                                                                     fin(["Eso te lo platico en la llamada 😊"])]})
     agencia(d)
-    assert all_text(await d.say("cuántas parejas han formado?")) == ["Eso te lo platico en la llamada 😊"]
+    assert all_text(await d.say("cuántas parejas han formado?"))[0] == "Eso te lo platico en la llamada 😊"
 
 
 
@@ -208,7 +208,7 @@ async def test_lead_nick_not_cut(monkeypatch):
     d, g = dialogo(monkeypatch, {**CALIF, "photo_received": False}, {"@juan": [
         ("tool", "guardar_dato", {"campo": "instagram", "valor": "@juan.abogado36"}), fin(["¡Gracias! Ya vi @juan.abogado36 😊"])]})
     agencia(d)
-    assert all_text(await d.say("@juan.abogado36")) == ["Gracias! Ya vi @juan.abogado36 😊"]
+    assert all_text(await d.say("@juan.abogado36"))[0] == "Gracias! Ya vi @juan.abogado36 😊"
 
 
 @pytest.mark.asyncio
@@ -251,7 +251,7 @@ async def test_her_text_not_repeated_within_three_turns(monkeypatch):
     d._add("anna", servicio.PARA_QUE_FOTO)
     d._add("lead", "¿Puedo enviarte mi Instagram?")
     d._add("anna", "Claro, pásamelo 😊")
-    assert all_text(await d.say("Qué?")) == [nuevo]
+    assert all_text(await d.say("Qué?"))[0] == nuevo                     # шаг (фото) — кодом следом
 
 
 @pytest.mark.asyncio
@@ -316,21 +316,21 @@ def revision(monkeypatch, *respuestas):
 async def test_selfcheck_finds_claim_and_model_rewrites(monkeypatch):
     mentira = "Sí, en la base hay varias doctoras, como tú buscas."
     vistos = revision(monkeypatch, ["afirma algo sin ficha → di que se lo platicas en la llamada"], [])
-    d, g = dialogo(monkeypatch, {"interest": "agency"}, {"doctoras": [fin([mentira]), fin(["Eso te lo platico en la llamada 😊"])]})
+    d, g = dialogo(monkeypatch, {"interest": "agency"}, {"doctoras": [fin([mentira]), fin(["Eso te lo platico en la llamada 😊", "eres soltero?"])]})
     agencia(d)
     res = await d.say("¿Tienen mujeres doctoras?")
-    assert all_text(res) == ["Eso te lo platico en la llamada 😊"] and len(vistos) == 2 and "sin ficha" in g.correcciones[0]
+    assert all_text(res)[0] == "Eso te lo platico en la llamada 😊" and len(vistos) == 2 and "sin ficha" in g.correcciones[0]
     assert res["rag_meta"]["reescrituras"] == 1 and res["rag_meta"]["revisiones"] == 2
 
 
 @pytest.mark.asyncio
 async def test_selfcheck_never_silence_best_variant_sent(monkeypatch):
     revision(monkeypatch, ["suena a oficina"], ["suena a oficina", "repite"], ["suena a oficina", "repite", "x"])
-    d, g = dialogo(monkeypatch, {"interest": "agency"}, {"abogado": [fin(["Respuesta uno con varias palabras"]), fin(["Respuesta dos con varias palabras"]),
-                                                                        fin(["Respuesta tres con varias palabras"])]})
+    d, g = dialogo(monkeypatch, {"interest": "agency"}, {"abogado": [fin(["Respuesta uno con varias palabras, eres soltero?"]), fin(["Respuesta dos con varias palabras, eres soltero?"]),
+                                                                        fin(["Respuesta tres con varias palabras, eres soltero?"])]})
     agencia(d)
     res = await d.say("soy abogado")
-    assert res["action"] == "respond" and all_text(res) == ["Respuesta uno con varias palabras"]   # меньше всего замечаний
+    assert res["action"] == "respond" and all_text(res) == ["Respuesta uno con varias palabras, eres soltero?"]   # меньше всего замечаний
 
 
 @pytest.mark.asyncio
@@ -354,7 +354,7 @@ async def test_selfcheck_repeat_by_meaning(monkeypatch):
     d._add("anna", servicio.FOTOS)
     d._add("lead", "¿Puedo enviarte mi Instagram?")
     d._add("anna", "Solo es para uso interno, no se comparte con nadie.")
-    assert all_text(await d.say("Qué?")) == [nuevo]
+    assert all_text(await d.say("Qué?"))[0] == nuevo                     # шаг (фото) — кодом следом
 
 
 @pytest.mark.asyncio
@@ -365,7 +365,7 @@ async def test_hard_check_not_trusted_to_model(monkeypatch):
     d, g = dialogo(monkeypatch, {"interest": "agency"}, {"parejas": [fin(["Ya formamos 500 parejas.", "¿Y tú a qué te dedicas?"])]})
     agencia(d)
     res = await d.say("¿cuántas parejas han formado?")
-    assert all_text(res) == [at.NO_SE] and len(g.correcciones) == 2 and res.get("sin_respuesta")
+    assert all_text(res) == [at.NO_SE, "Y tú a qué te dedicas?"] and len(g.correcciones) == 2 and res.get("sin_respuesta")
 
 
 @pytest.mark.asyncio

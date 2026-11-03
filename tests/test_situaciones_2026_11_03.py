@@ -127,7 +127,7 @@ async def test_friend_recommendation_reaches_model_not_companion(monkeypatch):
     d, g = dialogo(monkeypatch, {"interest": "agency"}, {"amigo": [fin(["gracias! 🤍 pasale mi numero y que me escriba"])]})
     agencia(d)
     res = await d.say("tengo un amigo que le interesa")
-    assert "recomienda_a_un_amigo" in g.contextos[0] and all_text(res) == ["gracias! 🤍 pasale mi numero y que me escriba"]
+    assert "recomienda_a_un_amigo" in g.contextos[0] and all_text(res)[0] == "gracias! 🤍 pasale mi numero y que me escriba"
 
 
 @pytest.mark.asyncio
@@ -146,7 +146,7 @@ async def test_inverted_marks_removed_from_bot_bubbles_not_hers(monkeypatch):
     d, g = dialogo(monkeypatch, {**CALIF, "photo_received": False}, {"dónde": [fin(["¡Claro! Viven en sus países, ¿y tú?"])]})
     agencia(d)
     res = await d.say("¿y dónde viven?")
-    assert all_text(res) == ["Claro! Viven en sus países, y tú?"]
+    assert all_text(res)[0] == "Claro! Viven en sus países, y tú?"
     t = at.Turno({"interest": "agency"}, {"prior": []}, "x", "servicio", {}, [], None)
     con = [b for ts in at._textos().values() for b in ts if "¿" in b or "¡" in b]
     assert con and at.sin_invertidos(t, con[:3]) == con[:3]          # её тексты — как есть

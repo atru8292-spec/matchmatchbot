@@ -968,6 +968,12 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
             await escalation.notify_red_social(lead, result["aviso_red_social"])
         except Exception:
             logger.exception("алерт «соцсеть вместо фото» не ушёл [%s]", phone)
+    if result.get("muchas_sin_respuesta") and sent:
+        # три вопроса подряд без ответа в фактах — Ане «подключись» (2026-11-03)
+        try:
+            await escalation.notify_muchas_sin_respuesta(lead, combined, int(result["muchas_sin_respuesta"]))
+        except Exception:
+            logger.exception("алерт «много вопросов без ответа» не ушёл [%s]", phone)
     if result.get("aviso_tercero") and sent:
         # пишет ассистент или родственник клиента — бот общается как с лидом, Ане пометка (2026-11-03)
         try:

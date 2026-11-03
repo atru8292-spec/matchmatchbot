@@ -280,4 +280,4 @@ async def test_tone_rewrite_then_best_variant_not_fallback(monkeypatch):
     d, g = dialogo(monkeypatch, CALIF, {"luego": [fin([cola])]})
     agencia(d)
     res = await d.say("luego te escribo")
-    assert all_text(res) == [cola] and "colas" in g.correcciones[0]      # не вышло — уходит лучший вариант, не тишина
+    assert all_text(res)[0] == cola and "colas" in g.correcciones[0]      # не вышло — уходит лучший вариант, не тишина

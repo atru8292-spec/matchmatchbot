@@ -429,6 +429,17 @@ async def notify_separado(lead: dict, estado: str) -> None:
     await _send_business_alert("\n".join(lines), lead_action_kb(phone) if phone else None, phone=phone)
 
 
+async def notify_muchas_sin_respuesta(lead: dict, last_msg: str, n: int) -> None:
+    """Лид подряд задал несколько вопросов без ответа в фактах (решение владелицы 2026-11-03): бот отвечает коротко,
+    Ане — подключиться. Без тишины."""
+    phone = (lead or {}).get("phone", "")
+    lines = [f"🙋 Много вопросов без ответа подряд ({n}), подключись", _lead_name(lead),
+             f"Последний: «{(last_msg or '').strip()[:300]}»", "Бот ответил коротко и продолжает"]
+    if phone:
+        lines.append(f"👉 {_wa_link(phone)}")
+    await _send_business_alert("\n".join(lines), lead_action_kb(phone) if phone else None, phone=phone)
+
+
 async def notify_tercero(lead: dict, last_msg: str) -> None:
     """За клиента пишет ассистент или родственник (решение владелицы 2026-11-03): бот общается как с лидом, Ане — пометка."""
     phone = (lead or {}).get("phone", "")
