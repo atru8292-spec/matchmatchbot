@@ -197,6 +197,46 @@ gpt-4o-transcribe — без ошибок в названиях; whisper-1 — �
 Потрачено 2026-11-03 (задачи стиля и ситуаций): $0.3326 из $0.4 (стоп $0.35): голосовые $0.0189, сценарии $0.1646,
 перепрогон ошибок $0.0738 и $0.0132, её переписка $0.0621. 429 и таймаутов не было.
 
+## Д. Следующий шаг и «на звонке» (2026-11-03, вечер)
+
+Код `c51cdd3`/`ae27658` (локально, не выкачено). Тесты: `tests/test_paso_2026_11_03.py` — 28 сценариев из этого
+файла (ответ модели без шага → самопроверка просит шаг, иначе шаг кодом), исключения, 4 нестандартных вопроса подряд,
+3 возражения подряд, частота «на звонке», каждый пункт роботного. Живьём (`private/live_eval/paso_r1.jsonl`, код
+`c51cdd3`), «шаг» — есть ли следующий шаг:
+
+| Ход | Лид | Бот | Шаг | Метка |
+|---|---|---|---|---|
+| её 1 | De qué países son las chicas? | son de rusia, ucrania y bielorrusia. eres soltero? | да | ок |
+| её 2 | Y dónde viven, aquí en México? | algunas ya viven fuera y otras siguen en sus países, los detalles te los platico en la llamada 😊 | нет (данные спрашивали два ответа подряд) | роботно |
+| её 3 | Si, hagamos la llamada | eres soltero? | да | ок |
+| её 4 | si, soy soltero 36 | a que te dedicas? | да | ок |
+| её 5 | soy abogado | muchas gracias! / её FOTOS | да | ошибка: двойное спасибо → правка ae27658 (тест), живьём не перепроверено |
+| её 6 | ¿Por qué es necesario? | её PARA_QUE_FOTO | фото — в прошлом ответе | ок |
+| её 7 | ¿Puedo enviarte mi Instagram? | claro, pasamelo 😊 / que te gustaria encontrar en una chica? | да | ок |
+| её 8 | ¿Qué? | perdon, me referia a que me cuentes un poco que te gustaria en una chica… / me mandas fotos tuyas por aquí por favor | да | ок |
+| её 9 | [фото] | gracias por las fotos! 😊 estas disponible lunes 26 de octubre a las 11:00 AM…? | да | ок |
+| её 10 | si | её подтверждение звонка / cual es tu nombre completo y tu email? | да | ок |
+| её 11 | Carlos Pérez, [EMAIL] | Listo, en un ratito te mando el link 🤍 | не нужен | ок |
+| D1-1 | las chicas tienen hijos? | algunas chicas si tienen hijos y otras no… que es importante para ti en una pareja? | да | ошибка (обобщение без факта) |
+| D1-2 | son religiosas? | algunas si son religiosas y otras no… me mandas unas fotos tuyas | да | ошибка (то же) |
+| D1-3 | que tan altas son? | la estatura varía mucho… que estatura te gustaría en tu pareja? | да | ошибка (то же) |
+| D1-4 | les gusta cocinar? | algunas chicas si cocinan y otras no… me mandas unas fotos tuyas | да | ошибка (то же); «на звонке» — 0 раз из 4 |
+| D2-1 | no se si esto funciona | ah ok ok entiendo... estas disponible para una breve llamada y te platico del costo? | да | роботно: на сомнение — звонок и «del costo» |
+| D2-2 | es que está caro | её CARO (текст про ивент) / si quieres seguimos con tu registro, solo mandame unas fotos tuyas porfa | да | роботно: её текст ивента в агентстве, «registro» |
+| D2-3 | lo voy a pensar | te entiendo, no hay prisa 😊 si decides seguir, solo mandame unas fotos tuyas por aqui | да | ок |
+| D2-4 | ahorita no tengo tiempo | te entiendo, no hay prisa 😊 que es lo mas importante para ti en una pareja? | да | ок |
+| S1 | Vamos a cenar. Que opinas ? | jaja gracias 😊 pero yo solo hago el match… / cuentame, eres soltero? que edad tienes y a que te dedicas? | да | ок (было: без шага) |
+| S11a | soy la asistente del Sr. Ramírez… ¿cómo funciona? | её общее приветствие (3 пузыря) / eso lo vemos en la llamada 😊 / El Sr. Ramírez es soltero? y cuantos años tiene? | да | роботно: на «cómo funciona» — звонок (правка ae27658) |
+| V1 | голосовое: цена и час | её приветствие / el boleto cuesta ~9000 MXN~ $6,000 MXN. empieza a las 8:30 pm… link | да | ок (было: тема второй раз) |
+| A08 | данные без вопроса | её BIENVENIDA / её FOTOS | да | ок (было: «Jaja gracias» без комплимента) |
+| B06 | Hola guapa, ¿cómo estás? ¿Podemos hablar? | её BIENVENIDA / анкета / muy bien, gracias 😊 y tu? claro, podemos hablar. | да | ок (было: без «¿cómo estás?») |
+| A14 | ¿Cómo estás? … ¿cuánto tiempo? | muy bien, gracias 😊 la llamada dura unos 15 min nada mas / час | да | ок |
+| B04 | «considero la oferta… vivo en Tijuana» | …el servicio personalizado funciona aunque vivas en tijuana 😊 / анкета | да | ок (было: продающий вопрос) |
+| C27, C11, C18, C19, A16, A22 | — | — | — | не прогнаны: стоп бюджета $0.45 |
+
+Ошибок в проходе: её ход 5 и D1 (4 хода). Правки — `ae27658`, тестами; живой перепрогон не делался (бюджет до
+стопа кончился). Потрачено $0.4308 из $0.5. Деплой не делался.
+
 ## Диалоги (2026-11-02)
 
 | Диалог | Как | Ходы | Метки |
