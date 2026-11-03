@@ -505,9 +505,26 @@ _PIDE_DIA_RE = re.compile(r"\bqu[eé]\s+d[ií]a\b|\ba\s+qu[eé]\s+hora\b|\bhoy\s
                           r"\bcu[aá]ndo\s+te\s+(?:queda|acomoda|va)\b|\bqu[eé]\s+horario\b", re.IGNORECASE)
 
 _NO_ENTENDIO_RE = re.compile(r"\W*(?:qu[eé]|c[oó]mo|mande|perd[oó]n|no\s+entend[ií](?:\s+nada)?)\W*", re.IGNORECASE)
-# религия и язык девушек: фактов нет, ждёт ответа Ани (ANNA_RULES 5, 2026-10-26) — не утверждать (B01, C23)
+# религия и язык девушек без факта (ANNA_RULES 5, 2026-10-26) — не утверждать (B01, C23); язык ивента — ниже
 _SIN_FICHA_RE = re.compile(r"\bcat[oó]lic\w*|\breligi[oó]n\w*|\bortodox\w*|\bcristian\w*|"
                            r"\bhablan?\b[^.?!]{0,30}\b(?:espa[nñ]ol|ingl[eé]s|ruso)\b", re.IGNORECASE)
+# язык девушек ивента — факт владелицы 2026-11-03 (event_women_language): пересказ своими словами проходит, если факт
+# найден в этом ходе, сказано «la mayoría» (или «muchas», «casi», «varias») и нет новых подробностей («todas»,
+# «perfecto», «nativo», другие языки). Факт агентства языков не называет — «hablan español» в агентстве по-прежнему
+# без опоры
+_IDIOMA_FICHA = "event_women_language"
+_IDIOMA_RE = re.compile(r"\bhablan?\b[^.?!]{0,30}\b(?:espa[nñ]ol|ingl[eé]s|ruso)\b", re.IGNORECASE)
+_IDIOMA_CUANTAS_RE = re.compile(r"\b(?:la\s+)?mayor[ií]a\b|\bmuchas\b|\bcasi\s+todas\b|\bvarias\b", re.IGNORECASE)
+_IDIOMA_DE_MAS_RE = re.compile(r"(?<!casi\s)\btod[ao]s\b|\bperfect\w*|\bfluid\w*|\bnativ\w*|\bmuy\s+bien\b|"
+                               r"\bsin\s+problema|\bfranc[eé]s\b|\balem[aá]n\b|\bitalian\w*|\bportugu[eé]s\b|"
+                               r"\bchino\b|\bjapon[eé]s\b|\bucranian\w*", re.IGNORECASE)
+
+
+def _idioma_de_ficha(b: str, fichas_ids: set[str]) -> bool:
+    """Всё, что поймал _SIN_FICHA_RE, — про язык девушек ивента и опирается на найденный факт."""
+    if _IDIOMA_FICHA not in fichas_ids or _IDIOMA_DE_MAS_RE.search(b) or not _IDIOMA_CUANTAS_RE.search(b):
+        return False
+    return all(_IDIOMA_RE.fullmatch(m.group(0)) for m in _SIN_FICHA_RE.finditer(b))
 
 # «роботно» из прогона сценариев 2026-11-01 — замечание и переписать; не вышло — лучший вариант уходит (не тишина)
 _TONO = [
@@ -823,7 +840,8 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
                 if no:
                     notas.append(f"«{b[:60]}»: {no}")
     sin_ficha = [b for b in propios if (m := _SIN_FICHA_RE.search(b))
-                 and not any(antirepeticion.normalizar(m.group(0)) in antirepeticion.normalizar(f) for f in fichas)]
+                 and not any(antirepeticion.normalizar(m.group(0)) in antirepeticion.normalizar(f) for f in fichas)
+                 and not _idioma_de_ficha(b, {f.get("id") for f in t.fichas})]
     if sin_ficha:
         notas.append(f"No hay ficha sobre religión o idioma de las mujeres: {sin_ficha}. No lo afirmes; di «{NO_SE}» "
                      "y ponlo en sin_dato. Lo demás que preguntó contéstalo igual.")

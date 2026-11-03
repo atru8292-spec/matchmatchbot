@@ -274,8 +274,8 @@
       "evento_id": "2026-11-18-slavic-latino-night",
       "valid_from": "2026-10-21",
       "valid_to": "2026-11-18",
-      "activo": true,
-      "fuente": "автоответ владелицы 2026-10-22 (подтверждено, приоритет над сайтом)",
+      "activo": false,
+      "fuente": "автоответ владелицы 2026-10-22 (подтверждено, приоритет над сайтом); выключено 2026-11-03: заменено event_women_language (решение владелицы)",
       "ru": "Женщины говорят по-испански и по-английски."
     },
     {
@@ -1299,8 +1299,8 @@
       "evento_id": null,
       "valid_from": "2026-10-21",
       "valid_to": null,
-      "activo": true,
-      "fuente": "со слов Арины, 24 октября",
+      "activo": false,
+      "fuente": "со слов Арины, 24 октября; выключено 2026-11-03: заменено agency_women_language (решение владелицы)",
       "ru": "Большинство говорит по-английски, некоторые по-испански; подбираем под запрос."
     },
     {
@@ -3056,6 +3056,56 @@
       "activo": true,
       "fuente": "задание 2026-10-21",
       "ru": "Прошедший ивент. Плохо: цена и дата старого ивента из переписки. Хорошо: «Тот ивент уже прошёл. Следующий [дата], стоит [цена].»"
+    },
+    {
+      "id": "event_women_language",
+      "tipo": "event",
+      "titulo": "Qué idiomas hablan las chicas del evento",
+      "contenido_es": "La mayoría de las chicas que van al evento habla otros idiomas además del ruso, como inglés o español.",
+      "cuando_usar": "¿las chicas del evento hablan español?, ¿hablan inglés?, ¿en qué idioma hablan?, no hablo ruso, ¿cómo me voy a comunicar con ellas?, ¿necesito saber ruso?",
+      "como_responder": "Solo cuando se habla del evento. Con tus palabras, corto: la mayoría habla otros idiomas además del ruso, como inglés o español. Sin prometer que todas hablan español ni agregar detalles.",
+      "notas_tono": null,
+      "frases_ejemplo": [],
+      "malo": null,
+      "bueno": null,
+      "por_que": null,
+      "situacion": null,
+      "literal": false,
+      "accion": "respond",
+      "escalar_despues": false,
+      "escenario_literal": null,
+      "confirmado": true,
+      "evento_id": null,
+      "valid_from": "2026-11-02",
+      "valid_to": null,
+      "activo": true,
+      "fuente": "решение владелицы 2026-11-03",
+      "ru": "Большинство девушек на ивенте говорит не только по-русски, но и, например, по-английски или по-испански."
+    },
+    {
+      "id": "agency_women_language",
+      "tipo": "service",
+      "titulo": "El idioma en la búsqueda personalizada",
+      "contenido_es": "Podemos encontrarte a una chica que te quede bien en todo, también en el idioma.",
+      "cuando_usar": "¿las mujeres hablan español?, ¿hablan inglés?, ¿qué idioma hablan?, no hablo ruso, ¿cómo nos vamos a comunicar?, ¿necesito aprender ruso?",
+      "como_responder": "Solo sobre la búsqueda personalizada. Con tus palabras, en una frase: le buscamos a alguien que le quede bien en todo, también en el idioma. Sin decir qué idiomas hablan ni cuántas.",
+      "notas_tono": null,
+      "frases_ejemplo": [],
+      "malo": null,
+      "bueno": null,
+      "por_que": null,
+      "situacion": null,
+      "literal": false,
+      "accion": "respond",
+      "escalar_despues": false,
+      "escenario_literal": null,
+      "confirmado": true,
+      "evento_id": null,
+      "valid_from": "2026-11-02",
+      "valid_to": null,
+      "activo": true,
+      "fuente": "решение владелицы 2026-11-03",
+      "ru": "Подберём девушку, которая подойдёт во всём, в том числе по языку."
     }
   ]
 }

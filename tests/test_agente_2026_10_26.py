@@ -623,7 +623,7 @@ def test_owner_facts_in_seed():
         assert BY[rid]["activo"] and BY[rid]["confirmado"] and txt in BY[rid]["contenido_es"], rid
     assert not BY["service_women_location"]["activo"] and not BY["agency_clients_countries"]["activo"]
     for rid in ("agency_languages", "event_women_languages"):
-        assert BY[rid]["activo"] and rid in agente.EXCLUIDOS, "язык ждёт Аню: не удаляем, но агенту не даём"
+        assert not BY[rid]["activo"] and rid in agente.EXCLUIDOS, "заменены фактами владелицы 2026-11-03"
 
 
 def test_owner_facts_script(monkeypatch):

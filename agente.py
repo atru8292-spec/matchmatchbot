@@ -46,14 +46,14 @@ HISTORIAL = 20                 # сообщений истории модели 
 MAX_BURBUJAS = 3
 MODELO: str | None = None      # модель агента; None — rag.MODEL (gpt-4.1). Для сравнения моделей в прогоне
 # Не даём агенту (решения владелицы 2026-10-26): ждут ответа Ани — язык девушек (факты агентства и ивента
-# противоречат друг другу) и их возраст; «где живут» (старая) заменена agency_women_location и выключена.
+# противоречат друг другу; с 2026-11-03 вместо них event_women_language и agency_women_language) и их возраст; «где живут» (старая) заменена agency_women_location и выключена.
 EXCLUIDOS = {"agency_languages", "event_women_languages", "service_women_ages", "service_women_location"}
 # Факты одной ветки (решение владелицы 2026-10-26): ивентовый — только когда речь про ивент, агентский — про агентство.
 # Возраст девушек (2026-10-27): ивент — от 29 до 50, агентство — под его возраст, база около 6000 (agency_about):
 # числа только в своей ветке.
 SOLO_AGENCIA = {"agency_women_origin", "agency_women_location", "agency_clients_main", "agency_call_duration",
-                "agency_women_ages", "agency_about"}
-SOLO_EVENTO = {"event_women_location", "event_women_profile", "event_women_ages"}
+                "agency_women_ages", "agency_about", "agency_women_language"}
+SOLO_EVENTO = {"event_women_location", "event_women_profile", "event_women_ages", "event_women_language"}
 GRACIAS_FOTOS = "¡Gracias por las fotos! 😊"
 # (7) деловое предложение — тишина, ручной режим и алерт Ане (решение владелицы 2026-10-26)
 _NEGOCIO_RE = re.compile(r"colabora(?:r|ci[oó]n)|alianza|asociarnos|\bsocios?\b|partnership|patrocin|publicidad|"

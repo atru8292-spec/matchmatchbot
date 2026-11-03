@@ -1,6 +1,6 @@
 # База знаний режима rag: ревью
 
-Источник: `knowledge/seed.json`, версия 2026-10-22b. Записей: 120, ждут Аню: 9.
+Источник: `knowledge/seed.json`, версия 2026-10-22b. Записей: 122, ждут Аню: 9.
 Документ собран скриптом `scripts/knowledge_review.py`, руками не править.
 
 - Записи с `confirmado=false` в ответы не подаются, пока Аня не подтвердит.
@@ -159,7 +159,7 @@
 
 - **Когда:** ¿hablan español?, ¿en qué idioma?, no hablo ruso, ¿hablan inglés?
 - **Флаги:** действие: ответить; действует до 2026-11-18
-- **Источник:** автоответ владелицы 2026-10-22 (подтверждено, приоритет над сайтом)
+- **Источник:** автоответ владелицы 2026-10-22 (подтверждено, приоритет над сайтом); выключено 2026-11-03: заменено event_women_language (решение владелицы)
 
 ### `event_women_profile` · Quiénes son las mujeres del evento · ✅ подтверждено
 
@@ -406,6 +406,19 @@
 - **Как отвечать (для модели):** Solo si el lead pregunta por esto. Sin testimonios inventados.
 - **Флаги:** действие: ответить
 - **Источник:** владелица 2026-10-23
+
+### `event_women_language` · Qué idiomas hablan las chicas del evento · ✅ подтверждено
+
+**Текст (es):**
+
+> La mayoría de las chicas que van al evento habla otros idiomas además del ruso, como inglés o español.
+
+**Перевод:** Большинство девушек на ивенте говорит не только по-русски, но и, например, по-английски или по-испански.
+
+- **Когда:** ¿las chicas del evento hablan español?, ¿hablan inglés?, ¿en qué idioma hablan?, no hablo ruso, ¿cómo me voy a comunicar con ellas?, ¿necesito saber ruso?
+- **Как отвечать (для модели):** Solo cuando se habla del evento. Con tus palabras, corto: la mayoría habla otros idiomas además del ruso, como inglés o español. Sin prometer que todas hablan español ni agregar detalles.
+- **Флаги:** действие: ответить
+- **Источник:** решение владелицы 2026-11-03
 
 
 ## Частые вопросы
@@ -706,7 +719,7 @@
 - **Когда:** ¿hablan español?, ¿hablan inglés?, ¿qué idioma hablan?
 - **Как отвечать (для модели):** Tal cual. No prometas encontrar a cualquier mujer que pida.
 - **Флаги:** действие: ответить
-- **Источник:** со слов Арины, 24 октября
+- **Источник:** со слов Арины, 24 октября; выключено 2026-11-03: заменено agency_women_language (решение владелицы)
 
 ### `service_women_3000` · Mujeres registradas · ✅ подтверждено
 
@@ -805,6 +818,19 @@
 - **Когда:** ¿cuántos seguidores tienes?, ¿eres famosa?
 - **Флаги:** действие: ответить
 - **Источник:** №22
+
+### `agency_women_language` · El idioma en la búsqueda personalizada · ✅ подтверждено
+
+**Текст (es):**
+
+> Podemos encontrarte a una chica que te quede bien en todo, también en el idioma.
+
+**Перевод:** Подберём девушку, которая подойдёт во всём, в том числе по языку.
+
+- **Когда:** ¿las mujeres hablan español?, ¿hablan inglés?, ¿qué idioma hablan?, no hablo ruso, ¿cómo nos vamos a comunicar?, ¿necesito aprender ruso?
+- **Как отвечать (для модели):** Solo sobre la búsqueda personalizada. Con tus palabras, en una frase: le buscamos a alguien que le quede bien en todo, también en el idioma. Sin decir qué idiomas hablan ni cuántas.
+- **Флаги:** действие: ответить
+- **Источник:** решение владелицы 2026-11-03
 
 
 ## Заготовки (base_script)
