@@ -181,6 +181,8 @@ class Turno:
                 agente.NOMBRE_FALTA[k] for k in agenda.falta_calificacion(lead)) + "."
         if n in ("invitacion", "invitacion_corta") and agente.quiso_llamada(self.mem, self.texto):
             return "Él ya pidió la llamada: no lo invites, ofrécele una hora de horarios_libres."
+        if n in ("anketa", "anketa_evento") and getattr(self, "escribe_otro", False):
+            return "Escribe otra persona por el cliente: pregunta por el cliente con tus palabras (¿él es soltero?…)."
         if n in ("anketa", "anketa_evento") and not datos_faltan:
             return "Ya tienes sus datos: no se los pidas."
         if n in ("anketa", "anketa_evento") and agente.anketa_pedida(self.mem):
@@ -521,6 +523,23 @@ _IDIOMA_DE_MAS_RE = re.compile(r"(?<!casi\s)\btod[ao]s\b|\bperfect\w*|\bfluid\w*
                                r"\bchino\b|\bjapon[eé]s\b|\bucranian\w*", re.IGNORECASE)
 
 
+_PROCESO_RE = re.compile(
+    r"\b(?:se\s+puede|puedes|podemos|es|hacemos|se\s+hace|todo)\b[^.?!]{0,40}\b(?:en\s+l[ií]nea|online|a\s+distancia|"
+    r"virtual(?:mente)?)\b|\bvisas?\b[^.?!]{0,40}\b(?:te\s+ayudamos|nosotros|se\s+tramita|no\s+hay\s+problema|incluid)|"
+    r"\b(?:te\s+ayudamos|nos\s+encargamos)\b[^.?!]{0,30}\b(?:visa|mudanza|traerla|papeles)\b", re.IGNORECASE)
+_APLAZA_RE = re.compile(r"\b(?:lo\s+vemos|lo\s+platicamos|te\s+lo\s+platico|lo\s+hablamos|vemos)\b[^.?!]{0,30}"
+                        r"\bllamada\b|\ben\s+(?:la|nuestra)\s+llamada\b", re.IGNORECASE)
+_HORA_EVENTO_Q_RE = re.compile(r"\ba\s+qu[eé]\s+hora\s+(?:empieza|comienza|inicia|es|arranca)|\bhora\s+de\s+(?:inicio|entrada)|"
+                               r"\bqu[eé]\s+hora\s+(?:empieza|es\s+el\s+evento|comienza)", re.IGNORECASE)
+
+
+def _sin_aplazar(b: str) -> str:
+    """Без предложений «eso lo vemos en la llamada…»: упоминание темы, отложенное на звонок, — не утверждение
+    (прогон 2026-11-03 S15a: «…incluyendo si para ti es importante la religión» резалось дважды)."""
+    partes = re.split(r"(?<=[.!?])\s+", b or "")
+    return " ".join(x for x in partes if not _APLAZA_RE.search(x))
+
+
 def _idioma_de_ficha(b: str, fichas_ids: set[str]) -> bool:
     """Всё, что поймал _SIN_FICHA_RE, — про язык девушек ивента и опирается на найденный факт."""
     if _IDIOMA_FICHA not in fichas_ids or _IDIOMA_DE_MAS_RE.search(b) or not _IDIOMA_CUANTAS_RE.search(b):
@@ -845,9 +864,19 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
                 no = t._paso_no_toca(n, [b])
                 if no:
                     notas.append(f"«{b[:60]}»: {no}")
-    sin_ficha = [b for b in propios if (m := _SIN_FICHA_RE.search(b))
+    sin_ficha = [b for b in propios if (m := _SIN_FICHA_RE.search(_sin_aplazar(b)))
                  and not any(antirepeticion.normalizar(m.group(0)) in antirepeticion.normalizar(f) for f in fichas)
                  and not _idioma_de_ficha(b, {f.get("id") for f in t.fichas})]
+    # онлайн, визы, переезд — без факта не утверждать (п. 15 владелицы, прогон 2026-11-03 S15b: «todo se puede en línea»)
+    proceso = [b for b in propios if _PROCESO_RE.search(_sin_aplazar(b))
+               and not any(_PROCESO_RE.search(f) for f in fichas)]
+    if proceso:
+        notas.append(f"No hay ficha sobre eso (en línea, visas, mudanza): {proceso}. No lo afirmes: dile que eso lo ven en "
+                     f"la llamada según lo que busca (por ejemplo «{no_se(t)}»), con tus palabras.")
+    if _HORA_EVENTO_Q_RE.search(t.texto or "") and (t.tipo() == "evento" or interes.pregunta_evento(t.texto or "")):
+        inicio = (t.settings.get("event_start") or t.settings.get("event_time") or "").strip()
+        if inicio and not any(_HORA_TXT_RE.search(b) or inicio.lower() in b.lower() for b in burbujas + list(t.saludo)):
+            notas.append(f"Te preguntó a qué hora empieza el evento: contéstale la hora ({inicio}), corto.")
     if sin_ficha:
         notas.append(f"No hay ficha sobre religión o idioma de las mujeres: {sin_ficha}. No lo afirmes: dale a entender "
                      f"que eso lo ven en la llamada y que la búsqueda es según lo que él busca (por ejemplo «{no_se(t)}»), "
@@ -1230,6 +1259,8 @@ def _lead_dijo_antes(mem: dict, pred) -> bool:
     return any(pred(m.get("text") or "") for m in prior if memory.autor(m) == "lead")
 
 
+_DE_INSTAGRAM_RE = re.compile(r"\binstagram\b|\bte\s+vi\s+en\b|\bvi\s+tu\s+(?:publicaci|video|anuncio|perfil)",
+                              re.IGNORECASE)
 AUDIO_FALLO = "perdon, ahorita no puedo escuchar audios, me lo escribes? 😊"   # решение владелицы 2026-11-03
 
 
@@ -1266,8 +1297,7 @@ def situacion_pistas(t: "Turno") -> dict:
                                          "cliente; si dice su nombre, guardar_dato nombre.")
     if situaciones.recomienda_amigo(texto):
         extra["recomienda_a_un_amigo"] = "Quiere recomendarte a un amigo o darle el boleto: «gracias! 🤍 pasale mi numero y que me escriba»."
-    if re.search(r"\binstagram\b|\bte\s+vi\s+en\b|\bvi\s+tu\s+(?:publicaci|video|anuncio)", texto, re.IGNORECASE) \
-            and not t.lead.get("interest"):
+    if _DE_INSTAGRAM_RE.search(texto) and not t.lead.get("interest"):
         extra["no_sabe_que_busca"] = "Viene de Instagram sin decir qué busca: pregunta_preferencia."
     return extra
 
@@ -1363,6 +1393,12 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     mem["by_id"] = {r["id"]: r for r in recs}
     # первое приветствие — её текст дословно; на голое «hola» — только оно
     saludo = agente.saludo_inicial(lead_turno, mem, mem["by_id"], settings, texto)
+    if saludo and _DE_INSTAGRAM_RE.search(texto) and not lead.get("interest") and not interes.pregunta_evento(texto) \
+            and not rag.interes_de(texto) == "event" and not re.search(r"\bbusco\s+pareja\b", texto, re.IGNORECASE):
+        # пришёл из Инстаграма и не сказал, что ищет: её общее приветствие и её вопрос «ивент или подбор» (2026-11-03)
+        base = rag.greeting_hola_bubbles(mem["by_id"].get("greeting_hola"), settings)
+        return rag._result(base + [interes.PREGUNTA_PREFERENCIA.replace("¿", "")], extracted=rag.con_datos({}, mem),
+                           rag_meta={**meta, "fuentes": ["saludo", "pregunta_preferencia"], "literal": True})
     if saludo and (rag.is_bare_greeting(texto) or (not agente.has_q(texto) and not mem["datos_turno"]
                                                   and not agente.responde_auto(texto, mem))):
         return rag._result(saludo, extracted=rag.con_datos({}, mem),
@@ -1372,6 +1408,9 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         # он уже дал все данные в этом сообщении — анкету из приветствия не спрашивать (A08, 2026-11-01)
         saludo = [b for b in saludo if not _pide_datos(b, set(_DATOS))]
     t = Turno(lead_turno, mem, texto, ruta, settings, recs, cost)
+    t.escribe_otro = situaciones.asistente(texto) or _lead_dijo_antes(mem, situaciones.asistente)
+    if saludo and t.escribe_otro:
+        saludo = [b for b in saludo if not _pide_datos(b, set(_DATOS))]   # её анкета — про клиента, не ассистенту
     t.saludo = list(saludo or [])
     t.separado = sep
     t.email_nuevo = bool((mem.get("datos_turno") or {}).get("email")) and not lead.get("email")

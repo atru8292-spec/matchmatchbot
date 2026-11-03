@@ -200,3 +200,35 @@ def test_review_false_positives(fn, t):
 
 def test_crypto_trader_is_a_lead():
     assert S.no_es_lead("soy soltero, 40, invierto en criptomonedas y soy trader de forex") is None
+
+
+# ── по живому прогону 2026-11-03 ──
+
+@pytest.mark.asyncio
+async def test_assistant_first_contact_no_anketa_to_assistant(monkeypatch):
+    d, g = dialogo(monkeypatch, {}, {"asistente": [fin(["el es soltero? cuantos años tiene y a que se dedica?"])]})
+    res = await d.say("Hola, soy la asistente del Sr. Ramírez. Él busca pareja, ¿cómo funciona?")
+    t = all_text(res)
+    assert servicio.ANKETA not in t and "Platicame de ti - eres soltero? tu edad? a que te dedicas?" not in t
+    assert t[-1] == "el es soltero? cuantos años tiene y a que se dedica?"
+
+
+@pytest.mark.asyncio
+async def test_instagram_first_contact_greeting_and_preference(monkeypatch):
+    d, g = dialogo(monkeypatch, {})
+    res = await d.say("Hola, te vi en Instagram, cómo funciona esto?")
+    t = all_text(res)
+    assert t[-1].startswith("Qué te interesa más") and not g.contextos and servicio.BIENVENIDA not in t
+
+
+def test_online_claim_needs_fact_and_deferral_ok():
+    t = at.Turno({"interest": "agency"}, {"prior": []}, "se puede todo en línea?", "servicio", {}, [], None)
+    assert any("en línea, visas" in n for n in at.revisar(t, ["si, todo el proceso se puede hacer en línea 😊"], {}))
+    assert not any("en línea, visas" in n or "religión" in n for n in at.revisar(
+        t, ["eso lo vemos en la llamada 😊 la idea es buscar justo lo que quieres, incluyendo la religión."], {}))
+
+
+def test_event_start_question_must_be_answered():
+    t = at.Turno({"interest": "event"}, {"prior": []}, "a qué hora empieza?", "evento", {"event_start": "8:30 PM"}, [], None)
+    assert any("a qué hora empieza" in n for n in at.revisar(t, ["el boleto cuesta $6,000 MXN."], {}))
+    assert not any("a qué hora empieza" in n for n in at.revisar(t, ["empieza a las 8:30 PM 😊"], {}))
