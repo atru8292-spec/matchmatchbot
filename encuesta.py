@@ -34,8 +34,8 @@ DIGEST_KEY = "post_event_feedback_digest_at"          # последняя св�
 K_EXCLUIDO, K_ENVIADA, K_RESPUESTA = "encuesta_excluido", "encuesta_enviada", "encuesta_respuesta"
 HORA_LISTA, HORA_ENVIO, HORA_FIN_ENVIO, HORA_DIGEST = 18, 12, 20, 19
 VENTANA = timedelta(days=7)                           # ответы на опрос — отзывы ещё неделю
-POR_TICK = 15                                         # не больше за тик (антибан: порциями)
-PAUSA_SEG = (20.0, 45.0)                              # между гостями
+POR_TICK = 10                                         # не больше за тик (антибан: порциями; тик раз в час)
+PAUSA_SEG = (8.0, 20.0)                               # между гостями (тик не блокируется надолго)
 PRUEBA = "prueba"                                     # event_date маркера для ручного теста на номер разработки
 
 
@@ -88,8 +88,8 @@ async def excluir(phone: str, fecha: str) -> None:
 
 
 async def confirmar(fecha: str) -> bool:
-    """Аня подтвердила список. True — впервые."""
-    return await db.claim_setting(OK_KEY.format(fecha=fecha), datetime.now(timezone.utc).isoformat())
+    """Аня подтвердила список. True — впервые (значение постоянное: claim_setting сравнивает значения)."""
+    return await db.claim_setting(OK_KEY.format(fecha=fecha), "1")
 
 
 async def _enviar(g: dict, fecha: str) -> bool:
@@ -98,9 +98,11 @@ async def _enviar(g: dict, fecha: str) -> bool:
         return False
     if g["phone"] in await db.phones_with_event(K_ENVIADA, fecha):
         return False                                     # никому повторно
+    # маркер до отправки: сбой записи после отправки дал бы повтор на следующем тике (лучше не дойти, чем дважды)
+    await db.log_event_meta(g["phone"], K_ENVIADA, {"event_date": fecha})
     ok = await sender.send(g["phone"], [texto(lead)])
-    if ok:
-        await db.log_event_meta(g["phone"], K_ENVIADA, {"event_date": fecha})
+    if not ok:
+        logger.warning("опрос %s: Wazzup не принял [%s] — повтора не будет", fecha, g["phone"])
     return bool(ok)
 
 
@@ -114,10 +116,12 @@ async def run(now: datetime | None = None) -> int:
     if (s.get(KEY) or "0") == "1" and fecha:
         f = fecha.isoformat()
         if local.date() == fecha - timedelta(days=1) and local.hour >= HORA_LISTA:
-            if await db.claim_setting(LISTA_KEY.format(fecha=f), now.isoformat()):
+            clave = LISTA_KEY.format(fecha=f)
+            if not (await db.get_settings([clave])).get(clave):
                 gs = await invitados(s)
-                await escalation.notify_encuesta_lista(f, gs)
-                logger.info("опрос %s: список Ане, гостей %d", f, len(gs))
+                if await escalation.notify_encuesta_lista(f, gs):      # не дошло — повторим на следующем тике
+                    await db.set_setting(clave, "1")
+                    logger.info("опрос %s: список Ане, гостей %d", f, len(gs))
         if local.date() == fecha + timedelta(days=1) and HORA_ENVIO <= local.hour < HORA_FIN_ENVIO:
             if (await db.get_settings([OK_KEY.format(fecha=f)])).get(OK_KEY.format(fecha=f)):
                 for g in (await lista_final(s))[:POR_TICK * 4]:
@@ -148,9 +152,9 @@ async def resumen_diario(now: datetime, ultimo: str | None) -> int:
     items = [{"phone": r["phone"], "nombre": nombre_corto(r) or (r.get("whatsapp_name") or ""),
               "texto": (r["meta"] or {}).get("texto")}
              for r in await db.events_since(K_RESPUESTA, desde) if not (r["meta"] or {}).get("urgente")]
+    if items and not await escalation.notify_feedback_digest(items):
+        return 0                                         # не дошло — повторим на следующем тике
     await db.set_setting(DIGEST_KEY, now.isoformat())
-    if items:
-        await escalation.notify_feedback_digest(items)
     return len(items)
 
 
@@ -168,6 +172,11 @@ async def tomar_opinion(phone: str, lead: dict, text: str, now: datetime | None 
     guest = (lead or {}).get("funnel_stage") == "event_attended"
     # опрос уходит только гостям (и ручной тест — номеру разработки): остальным БД не трогаем
     puede = guest or canonical_phone(phone) in canonical_set(escalation.DEV_TEST_PHONES)
+    # оплата, билет, цена — обычный путь (оплата за следующий ивент не должна уйти в вечернюю сводку, ревью 2026-11-03)
+    import filters
+    if filters.is_payment_claim(text) or re.search(r"\bboleto|\bpag(?:ar|o|u[eé])\b|\bcu[aá]nto\s+cuesta|\bprecio\b",
+                                                  text, re.IGNORECASE):
+        return False
     reciente = puede and await encuesta_reciente(phone, now)
     invitado = reciente or guest
     if not reciente and not situaciones.opinion_evento(text, invitado):

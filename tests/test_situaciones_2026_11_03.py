@@ -185,3 +185,18 @@ def test_no_fact_fallback_owner_rule():
     assert at.no_se(t2) == "eso lo platicamos en nuestra llamada 😊"
     notas = at.revisar(t, ["Sí, todas son católicas."], {})
     assert any("lo ven en la llamada" in n for n in notas)
+
+
+@pytest.mark.parametrize("fn,t", [
+    (S.cita_con_anna, "quiero agendar una cita contigo"), (S.cita_con_anna, "una cita contigo para hablar del servicio"),
+    (S.cita_con_anna, "vamos a tomar una llamada"), (S.cita_con_anna, "vamos a salir adelante"),
+    (S.contacto_chica, "me pasas el número de WhatsApp?"), (S.contacto_chica, "el instagram de Matchmatch"),
+    (S.contacto_chica, "el teléfono de Anna"), (S.contacto_chica, "me pasas el instagram"),
+    (S.ciudad, "qué me recomiendas hacer?"), (S.opinion_evento, "¿el evento fue ayer?"),
+])
+def test_review_false_positives(fn, t):
+    assert not fn(t)
+
+
+def test_crypto_trader_is_a_lead():
+    assert S.no_es_lead("soy soltero, 40, invierto en criptomonedas y soy trader de forex") is None

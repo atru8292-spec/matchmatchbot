@@ -515,7 +515,10 @@ async def _transcribe_voices(phone: str, msgs: list[dict]) -> None:
             continue
         m["text"] = text
         # в истории — с пометкой [AUDIO]: Аня в мини-CRM видит, что это было голосовое (2026-11-03)
-        await db.update_message_text(m["id"], f"[AUDIO] {text}")
+        try:
+            await db.update_message_text(m["id"], f"[AUDIO] {text}")
+        except Exception:
+            logger.exception("расшифровка не записалась в историю [%s] — ответ всё равно идёт", phone)
         logger.info("голосовое [%s] транскрибировано: %r", phone, text[:80])
 
 

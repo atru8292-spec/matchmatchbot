@@ -40,6 +40,20 @@ MAX_BYTES = 12 * 1024 * 1024        # больше — не отправляем
 _FFMPEG_TIMEOUT = 30.0
 
 
+def _palabras(t: str) -> set[str]:
+    import re
+    import unicodedata
+    t = "".join(c for c in unicodedata.normalize("NFD", (t or "").lower()) if unicodedata.category(c) != "Mn")
+    return set(re.findall(r"[a-z0-9]+", t))
+
+
+def eco_de_prompt(text: str) -> bool:
+    """Расшифровка — это почти только слова подсказки."""
+    w = _palabras(text)
+    extra = len(w - _palabras(PROMPT))
+    return bool(w) and (extra == 0 or (len(w) >= 5 and extra <= len(w) // 5))
+
+
 async def a_mp3(audio_bytes: bytes) -> bytes | None:
     """ogg/opus (.oga) из WhatsApp → mp3 16 кГц моно, до MAX_SEG секунд (ffmpeg). Нет ffmpeg или сбой — None
     (тогда уходит исходный файл)."""
@@ -94,6 +108,10 @@ async def transcribe(audio_bytes: bytes, filename: str = _DEFAULT_FILENAME) -> s
             continue
         r.raise_for_status()
         text = (r.json().get("text") or "").strip()
+        if eco_de_prompt(text):
+            # на тишине и шуме модель иногда возвращает саму подсказку — это не слова лида (ревью 2026-11-03)
+            logger.info("расшифровка = подсказка (тишина или шум) — считаю пустой")
+            return ""
         logger.info("Whisper распознал %d символов", len(text))
         return text
 

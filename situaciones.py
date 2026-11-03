@@ -11,12 +11,14 @@ import re
 _CITA_RE = re.compile(
     r"\bconocerte\s+(?:a\s+ti|mejor|en\s+persona)\b|\bquiero\s+conocerte\b|\bme\s+gustar[ií]a\s+conocerte\b|"
     r"\b(?:vamos|te\s+invito|te\s+puedo\s+invitar|podemos\s+ir|quieres\s+ir|salimos)\s+(?:a\s+)?"
-    r"(?:cenar|comer|desayunar|tomar\s+(?:un|algo|una)|un\s+caf[eé]|salir|bailar|al\s+cine)\b|"
-    r"\binvitar(?:te)?\s+a\s+(?:salir|cenar|comer|un\s+caf[eé])\b|\b(?:una\s+)?cita\s+contigo\b|"
+    r"(?:cenar|comer|desayunar|tomar\s+(?:un\s+caf[eé]|algo|una\s+copa|un\s+trago)|un\s+caf[eé]|bailar|al\s+cine)\b|"
+    r"\binvitar(?:te)?\s+a\s+(?:salir|cenar|comer|un\s+caf[eé])\b|\b(?:una\s+)?cita\s+contigo\b(?![^.?!]{0,30}"
+    r"\b(?:llamada|videollamada|hablar|platicar|agendar))|"
     r"\bsalir\s+conmigo\b|\b(?:quieres|gustas)\s+ser\s+mi\s+(?:amiga|novia)\b|\bverte\s+(?:en\s+persona|nuevamente)\b|"
     r"\bpresencial\w*\s+(?:un\s+)?caf[eé]|\bnos\s+(?:vemos|tomamos)\s+un\s+caf[eé]|"
     r"\b(?:t[uú]|usted)\s+(?:vienes|est[aá]s)\s+incluida\b|\bcomo\s+le\s+hago\s+para\s+conocerte\b",
     re.IGNORECASE)
+_AGENDAR_RE = re.compile(r"\bagendar\b|\bllamada\b|\bvideollamada\b", re.IGNORECASE)
 
 # 2. отзыв или жалоба о прошедшем ивенте: явно про ивент — у любого лида; «me la pasé increíble» без слова «evento» —
 # только у гостя ивента или после опроса (иначе это может быть про его неделю)
@@ -35,11 +37,14 @@ _OPINION_SUELTA_RE = re.compile(
     re.IGNORECASE)
 
 # 5. контакт конкретной девушки
-_CONTACTO_CHICA_RE = re.compile(
+_NO_CHICA = {"whatsapp", "instagram", "facebook", "matchmatch", "match", "anna", "ana", "anya", "mila", "rita", "polanco",
+             "cdmx", "mexico", "méxico", "la", "el", "usted", "ustedes", "la agencia"}
+_CONTACTO_DE_RE = re.compile(
     r"(?i:\b(?:su|el)\s+(?:n[uú]mero|whats(?:app)?|contacto|tel[eé]fono|cel(?:ular)?|instagram|insta|ig)\s+de\s+)"
-    r"(?:(?i:la\s+chica|ella|la\s+rubia|la\s+morena|la\s+de\b)|[A-ZÁÉÍÓÚ][a-záéíóú]{2,})|"
+    r"(?P<quien>(?i:la\s+chica|esa\s+chica|ella|la\s+rubia|la\s+morena)|[A-ZÁÉÍÓÚ]\w{2,})")
+_CONTACTO_CHICA_RE = re.compile(
     r"(?i:\b(?:es\s+posible|puedes?|podr[ií]as?|me\s+(?:pasas|das|compartes))\s+(?:tener\s+|darme\s+|pasarme\s+)?"
-    r"(?:su|el)\s+(?:n[uú]mero|whats(?:app)?|contacto|tel[eé]fono|instagram)\b(?!\s+de\s+(?:cuenta|tarjeta|tel)))|"
+    r"su\s+(?:n[uú]mero|whats(?:app)?|contacto|tel[eé]fono|instagram)\s+(?:de\s+ella|de\s+la\s+chica)\b)|"
     r"(?i:\bnunca\s+tuve\s+su\s+contacto\b|\b(?:darle|pasarle)\s+mis\s+datos\s+a\s+(?:(?:la|las|una|unas)\s+)?chicas?\b)|"
     r"(?i:\bn[uú]mero\s+de\s+)[A-ZÁÉÍÓÚ][a-záéíóú]+(?i:\s+no\s+funciona\b)")
 
@@ -50,10 +55,10 @@ _AUTORESPUESTA_RE = re.compile(
     r"responderemos|contactaremos)\b|\bnuestro\s+horario\s+de\s+atenci[oó]n\b|\bno\s+estoy\s+disponible\s+en\s+este\s+"
     r"momento\b|\bte\s+responder[eé]\s+(?:lo\s+antes\s+posible|a\s+la\s+brevedad)\b",
     re.IGNORECASE)
-_SPAM_RE = re.compile(
-    r"\bgana\s+dinero\b|\binversi[oó]n\s+(?:segura|garantizada)\b|\bcripto\w*|\bbitcoin\b|\bforex\b|"
-    r"\bpromoci[oó]n\s+(?:especial|exclusiva|v[aá]lida)\b|\b(?:descarga|instala)\s+(?:la|nuestra)\s+app\b|"
-    r"\bhaz\s+clic\b|\bpr[eé]stamos?\s+(?:r[aá]pidos?|inmediatos?)\b|\bganaste\b|\bpremio\s+de\b|\bsorteo\b",
+_SPAM_RE = re.compile(          # без «cripto», «forex»: это бывает профессия лида (ревью 2026-11-03)
+    r"\bgana\s+dinero\b|\binversi[oó]n\s+(?:segura|garantizada)\b|\bpromoci[oó]n\s+(?:especial|exclusiva|v[aá]lida)\b|"
+    r"\b(?:descarga|instala)\s+(?:la|nuestra)\s+app\b|\bhaz\s+clic\b|\bpr[eé]stamos?\s+(?:r[aá]pidos?|inmediatos?)\b|"
+    r"\bfelicidades,?\s+(?:has\s+)?ganad[oa]\b|\bparticipa\s+en\s+(?:el|nuestro)\s+sorteo\b",
     re.IGNORECASE)
 _MUJER_RE = re.compile(
     r"\bsoy\s+(?:una\s+)?(?:mujer|chica|se[ñn]ora|muchacha)\b|\bbusco\s+(?:a\s+)?(?:un\s+)?(?:hombre|novio|esposo|"
@@ -103,21 +108,34 @@ _CIUDAD_RE = re.compile(
     r"\b(?:recomiendas|aconsejas)\s+(?:un\s+|alg[uú]n\s+)?(?:hotel|hospedarme|restaurante|bar|lugar)\b|"
     r"\b(?:restaurante|bar|antro)s?\s+(?:cerca|bueno|recomiendas|por\s+la\s+zona)\b|"
     r"\bd[oó]nde\s+(?:comer|cenar|hospedarme|quedarme|dormir|salir\s+de\s+noche)\b|"
-    r"\bqu[eé]\s+(?:me\s+)?recomiendas\s+(?:visitar|hacer|conocer|para\s+comer)\b|\bzona\s+(?:segura|para\s+quedarme)\b",
+    r"\bqu[eé]\s+(?:me\s+)?recomiendas\s+(?:visitar|para\s+comer|conocer\s+en\s+(?:la\s+ciudad|cdmx))\b|"
+    r"\bzona\s+(?:segura|para\s+quedarme)\b",
     re.IGNORECASE)
 
 
 def cita_con_anna(t: str) -> bool:
-    return bool(_CITA_RE.search(t or ""))
+    """Зовёт саму Аню на свидание; «agendar una cita contigo» про звонок — не свидание (ревью 2026-11-03)."""
+    t = t or ""
+    if re.search(r"\bagendar\s+(?:una\s+)?cita\b", t, re.IGNORECASE):
+        return False
+    return bool(_CITA_RE.search(t))
 
 
 def opinion_evento(t: str, invitado: bool = False) -> bool:
-    """Отзыв о прошедшем ивенте. invitado — гость ивента или ему ушёл опрос: тогда и без слова «evento»."""
-    return bool(_OPINION_EVENTO_RE.search(t or "") or (invitado and _OPINION_SUELTA_RE.search(t or "")))
+    """Отзыв о прошедшем ивенте. invitado — гость ивента или ему ушёл опрос: тогда и без слова «evento». Не гость с
+    вопросом («¿el evento fue ayer?») — не отзыв (ревью 2026-11-03)."""
+    t = t or ""
+    if not invitado and "?" in t:
+        return False
+    return bool(_OPINION_EVENTO_RE.search(t) or (invitado and _OPINION_SUELTA_RE.search(t)))
 
 
 def contacto_chica(t: str) -> bool:
-    return bool(_CONTACTO_CHICA_RE.search(t or ""))
+    """Контакт конкретной девушки — не агентства, не Ани, не WhatsApp (ревью 2026-11-03)."""
+    t = t or ""
+    if _CONTACTO_CHICA_RE.search(t):
+        return True
+    return any(m.group("quien").lower() not in _NO_CHICA for m in _CONTACTO_DE_RE.finditer(t))
 
 
 def no_es_lead(t: str) -> str | None:

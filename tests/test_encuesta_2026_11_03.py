@@ -304,3 +304,28 @@ async def test_main_feedback_taken_before_decide(monkeypatch):
     monkeypatch.setattr(realdb, "get_settings", AsyncMock(return_value={"bot_paused": "1"}))
     await main._process_burst(PHONE)
     tomar.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_payment_in_survey_window_goes_normal_path(env):
+    fdb, _, _ = env
+    await fdb.log_event_meta(GUEST["phone"], encuesta.K_ENVIADA, {"event_date": FECHA})
+    assert not await encuesta.tomar_opinion(GUEST["phone"], GUEST, "ya pagué el boleto del próximo")
+    assert not await encuesta.tomar_opinion(GUEST["phone"], GUEST, "cuánto cuesta el siguiente?")
+
+
+@pytest.mark.asyncio
+async def test_list_not_marked_if_alert_failed(env, monkeypatch):
+    fdb, _, _ = env
+    fdb.settings[encuesta.KEY] = "1"
+
+    async def falla(*a, **k):
+        return 0
+    monkeypatch.setattr(encuesta.escalation, "notify_encuesta_lista", falla)
+    await encuesta.run(_cdmx("2026-11-17", 18))
+    assert encuesta.LISTA_KEY.format(fecha=FECHA) not in fdb.settings
+
+
+def test_voice_prompt_echo_is_empty():
+    assert voice.eco_de_prompt(voice.PROMPT)
+    assert not voice.eco_de_prompt("Hola Anna, cuánto cuesta el evento en Polanco?")
