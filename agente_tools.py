@@ -542,7 +542,9 @@ _HORA_EVENTO_Q_RE = re.compile(r"\ba\s+qu[eé]\s+hora\s+(?:empieza|comienza|inic
 # «algunas sí tienen hijos y otras no», «la estatura varía mucho» — обобщение о девушках без факта = выдумка (D1 2026-11-03)
 _GENERALIZA_RE = re.compile(
     r"\balgun[oa]s\b[^.?!]{0,50}\by\s+otr[oa]s\s+no\b|\bhay\s+(?:chicas|mujeres)\s+[^.?!]{0,30}\by\s+otras\b|"
-    r"\b(?:la\s+estatura|la\s+edad|la\s+religi[oó]n|el\s+f[ií]sico)\s+var[ií]a\b|\bdepende\s+de\s+cada\s+(?:chica|una|mujer)\b",
+    r"\b(?:la\s+estatura|la\s+edad|la\s+religi[oó]n|el\s+f[ií]sico)\s+(?:var[ií]a|depende)\b|"
+    r"\bdepende\s+(?:mucho\s+)?de\s+cada\s+(?:chica|una|mujer)\b|\bpuede\s+haber\s+(?:chicas|mujeres)\s+que\b|"
+    r"\bhay\s+de\s+todo\b|\bcada\s+chica\s+es\s+diferente\b",
     re.IGNORECASE)
 
 
@@ -973,6 +975,10 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
     sin_ficha = [b for b in propios if (m := _SIN_FICHA_RE.search(_sin_aplazar(b)))
                  and not any(antirepeticion.normalizar(m.group(0)) in antirepeticion.normalizar(f) for f in fichas)
                  and not _idioma_de_ficha(b, {f.get("id") for f in t.fichas})]
+    if any(difiere_a_llamada(b) for b in propios) and any(
+            difiere_a_llamada(x) for turno in (_turnos_bot(t.mem) or [])[:2] for x in turno):
+        notas.append("Ya lo mandaste a la llamada en uno de tus dos mensajes anteriores: ahora no. Di lo que sí sabes o "
+                     "pregúntale qué es importante para él, corto.")
     gen = [b for b in propios if _GENERALIZA_RE.search(b) and not any(_GENERALIZA_RE.search(f) for f in fichas)]
     if gen:
         notas.append(f"No generalices sobre las chicas sin ficha («algunas sí y otras no»): {gen}. Pregúntale qué es "
@@ -1175,6 +1181,7 @@ _PREF_RE = re.compile(r"\bte\s+gustar[ií]a\b|\bimportante\s+para\s+ti\b|\blo\s+
                       re.IGNORECASE)
 _INVITA_LLAMADA_RE = re.compile(r"\b(?:llamada|videollamada)\b[^?]{0,40}\?|\b(?:agendamos|hacemos|tienes\s+tiempo|te\s+parece)"
                                 r"\b[^?]{0,40}\b(?:llamada|videollamada)\b", re.IGNORECASE)
+PREGUNTA_LIGERA = "y para ti que es lo mas importante en una pareja?"
 _DUDA_AGENCIA_RE = re.compile(r"\bcaro\b|\bno\s+s[eé]\s+si\s+(?:esto\s+)?funciona|\bfunciona\s+de\s+verdad|\bes\s+real\b|"
                               r"\bno\s+estoy\s+seguro|\bvale\s+la\s+pena", re.IGNORECASE)
 _PASOS_TEXTO = ("anketa", "anketa_evento", "fotos", "invitacion", "invitacion_corta", "invitacion_evento",
@@ -1197,7 +1204,7 @@ def tiene_paso(t: "Turno", burbujas: list[str]) -> bool:
 
 
 _DESPIDE_RE = re.compile(r"^\W*(?:bye|adi[oó]s|hasta\s+luego|nos\s+vemos|no\s+gracias|gracias,?\s+(?:bye|adi[oó]s))\W*$|\bno\s+me\s+interesa\b|\bya\s+no\s+(?:me\s+)?interesa", re.IGNORECASE)
-_OBJECION_RE = re.compile(r"\bcaro\b|\bno\s+s[eé]\s+si\b|\blo\s+(?:voy\s+a\s+)?pens|\bno\s+tengo\s+tiempo\b|"
+_OBJECION_RE = re.compile(r"\bcaro\b|\bno\s+s[eé]\s+si\b|\bfunciona\b|\blo\s+(?:voy\s+a\s+)?pens|\bno\s+tengo\s+tiempo\b|"
                           r"\bahorita\s+no\b|\bm[aá]s\s+adelante\b|\bno\s+estoy\s+seguro\b", re.IGNORECASE)
 
 
@@ -1215,14 +1222,16 @@ async def paso_que_falta(t: "Turno", burbujas: list[str]) -> str | None:
     if paso_exento(t) or tiene_paso(t, burbujas):
         return None
     paso = [b for b in await _paso_respaldo(t) if b not in burbujas]
-    if not paso:
-        return None
-    if _OBJECION_RE.search(t.texto or "") and (paso[0] in t.textos_slot or _es_oferta(paso[0], t)):
-        return None                                  # на возражение — не час звонка кодом (модель даёт лёгкий шаг)
     recientes = [x for turno in (_turnos_bot(t.mem) or [])[:2] for x in turno]
     nrec = " ".join(antirepeticion.normalizar(x) for x in recientes)
+    ligera = PREGUNTA_LIGERA if (_OBJECION_RE.search(t.texto or "")
+                                 and antirepeticion.normalizar(PREGUNTA_LIGERA)[:30] not in nrec) else None
+    if not paso:
+        return ligera                                # на возражение — лёгкий вопрос о нём (D2 2026-11-03)
+    if _OBJECION_RE.search(t.texto or "") and (paso[0] in t.textos_slot or _es_oferta(paso[0], t)):
+        return None                                  # на возражение — не час звонка кодом (модель даёт лёгкий шаг)
     if antirepeticion.normalizar(paso[0])[:40] in nrec and not antirepeticion.slots_preguntados(paso[0]) & set(_DATOS):
-        return None                                  # тот же текст шага (час, фото) только что был — не повторять
+        return ligera                                # тот же текст шага (час, фото) только что был — не повторять
     falta = antirepeticion.slots_preguntados(paso[0]) & set(_DATOS)
     if falta and insiste_datos(t, falta):
         return None

@@ -56,3 +56,30 @@ def test_generalization_and_find_phrase_frequency():
              {"sender": "anna", "text": "podemos encontrarte una chica que cumpla con todo lo que buscas 😊", "meta": {}}]
     t2 = _t("son altas?", prior=prior)
     assert any("Ya lo mandaste" in n for n in at.tono(t2, ["podemos encontrarte una chica que cumpla con lo que buscas 😊"]))
+
+
+# ── по живому прогону 2026-11-03 (r2) ──
+
+@pytest.mark.parametrize("b", ["puede haber chicas que ya tengan hijos, o que no tengan 😊",
+                               "la estatura depende mucho de cada chica, hay de todo 😊"])
+def test_more_generalizations_flagged(b):
+    assert any("generalices" in n for n in at.revisar(_t("tienen hijos?"), [b], {}))
+
+
+def test_call_twice_in_three_is_hard_check():
+    prior = [{"sender": "lead", "text": "son religiosas?", "meta": {}},
+             {"sender": "anna", "text": "eso lo vemos en la llamada 😊", "meta": {}},
+             {"sender": "lead", "text": "son altas?", "meta": {}},
+             {"sender": "anna", "text": "y tu que prefieres?", "meta": {}}]
+    assert any("Ya lo mandaste a la llamada" in n for n in at.revisar(_t("cocinan?", prior=prior),
+                                                                       ["eso lo vemos en la llamada 😊"], {}))
+
+
+@pytest.mark.asyncio
+async def test_objection_without_step_gets_light_question(monkeypatch):
+    d, g = dialogo(monkeypatch, SIN_FOTO, {"pensar": [fin(["claro, piénsalo con calma 😊"])]})
+    _prep(d, "sin_foto")
+    d._add("lead", "ok")
+    d._add("anna", servicio.FOTOS)
+    res = await d.say("lo voy a pensar")
+    assert res["messages"][-1] == at.PREGUNTA_LIGERA
