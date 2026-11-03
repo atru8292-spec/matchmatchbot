@@ -1,0 +1,275 @@
+{
+ "lead": {
+  "id": "fc583e5e-346a-433c-9833-b5d83580ab1b",
+  "phone": "wa_79635708880",
+  "name": null,
+  "whatsapp_name": "Арина",
+  "source": "whatsapp",
+  "status": "new",
+  "interest": "event",
+  "age": null,
+  "profession": null,
+  "is_single": null,
+  "city": null,
+  "country": null,
+  "tags": [],
+  "mode": "auto",
+  "do_not_contact": false,
+  "escalate_reason": null,
+  "next_followup_at": "2026-10-23 20:57:53.888975+00:00",
+  "followup_sent_count": 0,
+  "manual_until": null,
+  "last_inbound_at": "2026-10-22 20:56:23.813490+00:00",
+  "last_ai_message_at": null,
+  "last_human_message_at": null,
+  "last_message_at": null,
+  "last_intent": null,
+  "calendar_link": null,
+  "notes": null,
+  "created_at": "2026-10-22 16:05:04.378039+00:00",
+  "updated_at": "2026-10-22 20:57:53.888975+00:00",
+  "budget_signal": null,
+  "objection_count": 0,
+  "last_objection_type": null,
+  "source_campaign": null,
+  "funnel_stage": "qualifying",
+  "imported_at": null,
+  "import_batch_id": null,
+  "extra_data": {},
+  "photo_received": false,
+  "escort_mention_count": 0,
+  "last_name": null,
+  "email": null,
+  "date_of_birth": null,
+  "marital_status": null,
+  "business_link": null,
+  "desired_partner_age": null,
+  "selected_service": "event",
+  "invitation_sent_at": null,
+  "videocall_at": null,
+  "videocall_reminded_at": null,
+  "videocall_event_id": null,
+  "memoria_resumen": null,
+  "memoria_hasta_message_id": null,
+  "memoria_mensajes": null,
+  "memoria_updated_at": null,
+  "rag_estado": {}
+ },
+ "messages": [
+  {
+   "id": "4313fad3-9e39-4faa-9d6a-995c17e2c501",
+   "lead_phone": "wa_79635708880",
+   "direction": "inbound",
+   "sender": "lead",
+   "text": "Hola, me interesa el evento",
+   "message_uid": null,
+   "processed": true,
+   "processed_at": "2026-10-22 20:57:24.562241+00:00",
+   "grouped_in_run": null,
+   "meta": {
+    "received_at": "2026-10-22T20:56:00.001Z",
+    "content_type": "text"
+   },
+   "created_at": "2026-10-22 20:56:23.883187+00:00",
+   "external_message_id": "wa_dc0b985d-2523-4160-a5e6-e0056df4bcee"
+  },
+  {
+   "id": "4df09744-5378-44b0-a6fd-d6d51ce3cf74",
+   "lead_phone": "wa_79635708880",
+   "direction": "outbound",
+   "sender": "anna",
+   "text": "Hola, soy Anna, fundadora de Match Match Agency 🤍",
+   "message_uid": null,
+   "processed": true,
+   "processed_at": "2026-10-22 20:57:32.761378+00:00",
+   "grouped_in_run": null,
+   "meta": {},
+   "created_at": "2026-10-22 20:57:32.761378+00:00",
+   "external_message_id": null
+  },
+  {
+   "id": "dc70efbe-a5a6-43e1-b266-adfd53c0a394",
+   "lead_phone": "wa_79635708880",
+   "direction": "outbound",
+   "sender": "anna",
+   "text": "El 18 de noviembre tenemos Slavic-Latino Connect Night en Roma Norte, CDMX: una noche para conocer en persona a mujeres eslavas solteras que buscan una relación seria. Esta vez es temática de Halloween 🎃",
+   "message_uid": null,
+   "processed": true,
+   "processed_at": "2026-10-22 20:57:43.256163+00:00",
+   "grouped_in_run": null,
+   "meta": {},
+   "created_at": "2026-10-22 20:57:43.256163+00:00",
+   "external_message_id": null
+  },
+  {
+   "id": "293f3cd8-7bc4-4c28-8e09-c834b3e39a8a",
+   "lead_phone": "wa_79635708880",
+   "direction": "outbound",
+   "sender": "anna",
+   "text": "Platícame de ti: ¿eres soltero y buscas una relación seria con una mujer de Rusia, Ucrania o Bielorrusia que viva en CDMX? ¿Cómo te llamas, cuántos años tienes y a qué te dedicas? Y por último, mándame 2 o 3 fotos tuyas, por favor 🤍",
+   "message_uid": null,
+   "processed": true,
+   "processed_at": "2026-10-22 20:57:53.841169+00:00",
+   "grouped_in_run": null,
+   "meta": {},
+   "created_at": "2026-10-22 20:57:53.841169+00:00",
+   "external_message_id": null
+  }
+ ],
+ "funnel_events": [
+  {
+   "id": 108,
+   "lead_phone": "wa_79635708880",
+   "from_stage": "new",
+   "to_stage": "qualifying",
+   "changed_at": "2026-10-22 16:06:39.735245+00:00",
+   "meta": {
+    "scenario_id": 15
+   }
+  },
+  {
+   "id": 109,
+   "lead_phone": "wa_79635708880",
+   "from_stage": "new",
+   "to_stage": "qualifying",
+   "changed_at": "2026-10-22 19:01:28.653968+00:00",
+   "meta": {
+    "scenario_id": null
+   }
+  },
+  {
+   "id": 110,
+   "lead_phone": "wa_79635708880",
+   "from_stage": "qualifying",
+   "to_stage": "qualified",
+   "changed_at": "2026-10-22 19:11:15.230981+00:00",
+   "meta": {
+    "photo": "ok"
+   }
+  },
+  {
+   "id": 112,
+   "lead_phone": "wa_79635708880",
+   "from_stage": "new",
+   "to_stage": "qualifying",
+   "changed_at": "2026-10-22 20:57:26.983477+00:00",
+   "meta": {
+    "scenario_id": null
+   }
+  }
+ ],
+ "lead_photos": [
+  {
+   "id": 68,
+   "lead_phone": "wa_79635708880",
+   "channel": "whatsapp",
+   "external_file_id": null,
+   "storage_url": "https://xbcynfwbsyufxaqtoror.supabase.co/storage/v1/object/public/lead-photos/wa_79635708880/67f72f7e4667ccc6.jpg",
+   "storage_path": "wa_79635708880/67f72f7e4667ccc6.jpg",
+   "file_size_bytes": null,
+   "mime_type": null,
+   "vision_analyzed": true,
+   "vision_analysis": {
+    "reason": "Четкое фото мужчины, лицо видно, приличная одежда и ухоженный вид, нормальный фон в автомобиле.",
+    "verdict": "ok"
+   },
+   "vision_verdict": "ok",
+   "vision_reasons": [
+    "Четкое фото мужчины, лицо видно, приличная одежда и ухоженный вид, нормальный фон в автомобиле."
+   ],
+   "received_at": "2026-10-22 19:11:14.957979+00:00",
+   "analyzed_at": "2026-10-22 19:11:14.957979+00:00",
+   "is_primary": true
+  }
+ ],
+ "manager_actions": [
+  {
+   "id": 27,
+   "lead_phone": "wa_79635708880",
+   "action": "test_number_add",
+   "performed_by": "@arinashrr",
+   "manager_chat_id": null,
+   "meta": {
+    "label": "Арина"
+   },
+   "created_at": "2026-08-20 07:43:53.617944+00:00"
+  },
+  {
+   "id": 30,
+   "lead_phone": "wa_79635708880",
+   "action": "test_number_reset",
+   "performed_by": "@arinashrr",
+   "manager_chat_id": null,
+   "meta": {
+    "had_history": true
+   },
+   "created_at": "2026-09-13 07:14:36.077754+00:00"
+  },
+  {
+   "id": 32,
+   "lead_phone": "wa_79635708880",
+   "action": "test_number_reset",
+   "performed_by": "@arinashrr",
+   "manager_chat_id": null,
+   "meta": {
+    "had_history": true
+   },
+   "created_at": "2026-09-14 09:49:16.464416+00:00"
+  },
+  {
+   "id": 33,
+   "lead_phone": "wa_79635708880",
+   "action": "test_number_reset",
+   "performed_by": "@arinashrr",
+   "manager_chat_id": null,
+   "meta": {
+    "had_history": true
+   },
+   "created_at": "2026-09-14 10:52:58.865266+00:00"
+  },
+  {
+   "id": 35,
+   "lead_phone": "wa_79635708880",
+   "action": "test_number_reset",
+   "performed_by": "@arinashrr",
+   "manager_chat_id": null,
+   "meta": {
+    "had_history": true
+   },
+   "created_at": "2026-10-22 15:02:03.586358+00:00"
+  },
+  {
+   "id": 36,
+   "lead_phone": "wa_79635708880",
+   "action": "test_number_reset",
+   "performed_by": "@arinashrr",
+   "manager_chat_id": null,
+   "meta": {
+    "had_history": true
+   },
+   "created_at": "2026-10-22 15:56:56.447496+00:00"
+  },
+  {
+   "id": 37,
+   "lead_phone": "wa_79635708880",
+   "action": "test_number_reset",
+   "performed_by": "@arinashrr",
+   "manager_chat_id": null,
+   "meta": {
+    "had_history": true
+   },
+   "created_at": "2026-10-22 16:01:28.550063+00:00"
+  },
+  {
+   "id": 38,
+   "lead_phone": "wa_79635708880",
+   "action": "test_number_reset",
+   "performed_by": "@arinashrr",
+   "manager_chat_id": null,
+   "meta": {
+    "had_history": false
+   },
+   "created_at": "2026-10-22 16:01:30.373585+00:00"
+  }
+ ]
+}

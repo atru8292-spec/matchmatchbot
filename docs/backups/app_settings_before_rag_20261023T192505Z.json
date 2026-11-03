@@ -1,0 +1,182 @@
+[
+ {
+  "key": "assignee_anya_end",
+  "value": "16:00",
+  "updated_at": "2026-09-21T10:51:34.712258+00:00"
+ },
+ {
+  "key": "assignee_anya_start",
+  "value": "07:00",
+  "updated_at": "2026-08-15T10:01:52.831031+00:00"
+ },
+ {
+  "key": "assignee_anya_tz",
+  "value": "America/Mexico_City",
+  "updated_at": "2026-08-15T10:01:52.740003+00:00"
+ },
+ {
+  "key": "assignee_mila_end",
+  "value": "14:00",
+  "updated_at": "2026-08-15T10:01:53.060833+00:00"
+ },
+ {
+  "key": "assignee_mila_start",
+  "value": "07:00",
+  "updated_at": "2026-08-15T10:01:53.004428+00:00"
+ },
+ {
+  "key": "assignee_mila_tz",
+  "value": "America/Mexico_City",
+  "updated_at": "2026-08-15T10:01:52.948298+00:00"
+ },
+ {
+  "key": "assignee_rita_end",
+  "value": "14:00",
+  "updated_at": "2026-08-15T10:01:53.228315+00:00"
+ },
+ {
+  "key": "assignee_rita_start",
+  "value": "07:00",
+  "updated_at": "2026-08-15T10:01:53.172120+00:00"
+ },
+ {
+  "key": "assignee_rita_tz",
+  "value": "America/Mexico_City",
+  "updated_at": "2026-08-15T10:01:53.116512+00:00"
+ },
+ {
+  "key": "auto_greeting_texts",
+  "value": "[\"¡Bienvenido a Match Match Agency!\"]",
+  "updated_at": "2026-10-22T04:13:15.275227+00:00"
+ },
+ {
+  "key": "bot_paused",
+  "value": "1",
+  "updated_at": "2026-08-01T18:29:35.111981+00:00"
+ },
+ {
+  "key": "counter:rag_cost_usd:2026-10-22",
+  "value": "0.141575",
+  "updated_at": "2026-10-22T20:57:26.753476+00:00"
+ },
+ {
+  "key": "counter:rag_cost_usd:2026-10-23",
+  "value": "0.000001",
+  "updated_at": "2026-10-23T15:35:47.469982+00:00"
+ },
+ {
+  "key": "course_link",
+  "value": "https://www.rusaencdmx.com/curso",
+  "updated_at": "2026-09-21T02:53:08.857815+00:00"
+ },
+ {
+  "key": "event_active",
+  "value": "1",
+  "updated_at": "2026-10-22T16:02:12.061967+00:00"
+ },
+ {
+  "key": "event_address",
+  "value": "Roma Norte, CDMX",
+  "updated_at": "2026-10-22T04:13:15.275227+00:00"
+ },
+ {
+  "key": "event_announced_at",
+  "value": "2026-10-20T17:45:22+00:00",
+  "updated_at": "2026-10-22T04:09:56.198874+00:00"
+ },
+ {
+  "key": "event_date",
+  "value": "2026-11-18",
+  "updated_at": "2026-10-20T03:52:19.606710+00:00"
+ },
+ {
+  "key": "event_end",
+  "value": "12:00 AM",
+  "updated_at": "2026-09-21T02:53:08.482803+00:00"
+ },
+ {
+  "key": "event_guest_tab",
+  "value": "",
+  "updated_at": "2026-09-21T02:53:09.018240+00:00"
+ },
+ {
+  "key": "event_link",
+  "value": "https://www.rusaencdmx.com/18-11-26-slavic-latino-night-halloween",
+  "updated_at": "2026-10-20T17:45:22.704963+00:00"
+ },
+ {
+  "key": "event_price_member",
+  "value": "",
+  "updated_at": "2026-09-21T02:53:08.643751+00:00"
+ },
+ {
+  "key": "event_price_next",
+  "value": "",
+  "updated_at": "2026-10-22T14:29:19.196368+00:00"
+ },
+ {
+  "key": "event_price_nonmember",
+  "value": "6000",
+  "updated_at": "2026-10-22T14:29:19.196368+00:00"
+ },
+ {
+  "key": "event_price_old",
+  "value": "9,000",
+  "updated_at": "2026-10-22T16:02:12.061967+00:00"
+ },
+ {
+  "key": "event_start",
+  "value": "8:30 PM",
+  "updated_at": "2026-09-21T02:53:08.429456+00:00"
+ },
+ {
+  "key": "event_theme_phrase",
+  "value": "Esta vez es temática de Halloween 🎃",
+  "updated_at": "2026-10-22T16:36:05.576994+00:00"
+ },
+ {
+  "key": "event_time",
+  "value": "8:30 PM",
+  "updated_at": "2026-09-21T02:53:08.536235+00:00"
+ },
+ {
+  "key": "invitation_ready",
+  "value": "0",
+  "updated_at": "2026-09-21T02:53:08.964580+00:00"
+ },
+ {
+  "key": "invitation_url",
+  "value": "",
+  "updated_at": "2026-09-21T02:53:08.911327+00:00"
+ },
+ {
+  "key": "pause_digest_last_at",
+  "value": "2026-10-23T17:55:29.319275+00:00",
+  "updated_at": "2026-10-23T17:55:29.880798+00:00"
+ },
+ {
+  "key": "rag_daily_hard_limit_usd",
+  "value": "15",
+  "updated_at": "2026-10-22T04:13:15.275227+00:00"
+ },
+ {
+  "key": "reply_mode",
+  "value": "rag_test",
+  "updated_at": "2026-10-22T18:54:34.756331+00:00"
+ },
+ {
+  "key": "scheduler_enabled",
+  "value": "0",
+  "updated_at": "2026-10-15T15:54:00.979990+00:00"
+ },
+ {
+  "key": "stale_inbound_hours",
+  "value": "12",
+  "updated_at": "2026-10-15T15:54:00.979990+00:00"
+ },
+ {
+  "key": "test_bypass_phones",
+  "value": "[{\"phone\": \"wa_5215525098289\", \"label\": \"Аня\"}, {\"phone\": \"wa_79150981866\", \"label\": \"Мила\"}, {\"phone\": \"wa_79635708880\", \"label\": \"Арина\"}]",
+  "updated_at": "2026-08-24T17:25:21.226351+00:00"
+ }
+]

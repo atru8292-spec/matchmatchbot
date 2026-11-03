@@ -237,6 +237,28 @@ gpt-4o-transcribe — без ошибок в названиях; whisper-1 — �
 Ошибок в проходе: её ход 5 и D1 (4 хода). Правки — `ae27658`, тестами; живой перепрогон не делался (бюджет до
 стопа кончился). Потрачено $0.4308 из $0.5. Деплой не делался.
 
+## Д2. Перепрогон после решений владелицы (2026-11-03, поздно)
+
+Решения: её «está muy caro» — только ивент; «es caro» и сомнения в агентстве — подбор и около 180 пар, один шаг, без
+«te platico del costo»; ход без шага после двух вопросов о данных подряд — как есть; о девушках без факта — не
+обобщать, вопрос о нём или «podemos encontrarte…» не чаще звонка. Код `6572992`, живьём (`private/live_eval/paso_r2.jsonl`):
+
+| Ход | Лид | Бот | Шаг | Метка |
+|---|---|---|---|---|
+| её 5 | soy abogado | её FOTOS | да | ок (двойного спасибо нет) |
+| D1-1 | las chicas tienen hijos? | puede haber chicas que ya tengan hijos, o que no tengan 😊… / te gustaria que tenga hijos o prefieres que no? | да | ошибка: обобщение без факта → правка, тест |
+| D1-2 | son religiosas? | eso lo vemos en la llamada 😊 podemos buscar una chica que cumpla con lo que para ti es importante / фото | да | ок |
+| D1-3 | que tan altas son? | la estatura depende mucho de cada chica, hay de todo 😊 si para ti es importante, dime que prefieres… / фото | да | ошибка: обобщение → правка, тест |
+| D1-4 | les gusta cocinar? | eso lo vemos en la llamada 😊… / фото | да | ошибка: «на звонке» второй раз за три ответа → жёсткая проверка, тест |
+| D2-1 | no se si esto funciona | gracias por decirlo, es normal dudar al principio. la búsqueda es personalizada y hemos tenido buenos resultados. | нет | роботно: без шага и без «180 пар» → лёгкий вопрос кодом, тест |
+| D2-2 | es que está caro | te entiendo, no es un servicio barato. la búsqueda es personalizada y ya hemos formado más de 180 parejas. si quieres seguir, mándame 2 o 3 fotos… | да | ок (её текст ивента не ушёл) |
+| D2-3 | lo voy a pensar | claro, piénsalo con calma 😊 | нет | роботно → лёгкий вопрос кодом, тест |
+| D2-4 | ahorita no tengo tiempo | te entiendo, no es para todos y está bien pensarlo. que es lo más importante para ti en una pareja? | да | ок |
+| C27 | ¿Tienen fotos de las chicas para escoger? | no tenemos catálogo de fotos para escoger, es un servicio personalizado, yo selecciono a las chicas según lo que buscas 😊 / eres soltero? | да | роботно: своими словами вместо её CATALOGO |
+| C11, C18, C19, A16, A22 | — | — | — | не прогнаны: стоп $0.18 |
+
+Потрачено $0.1632 из $0.2. Правки — `5b23dfb`, тестами; живьём не перепроверены. Деплой не делался.
+
 ## Диалоги (2026-11-02)
 
 | Диалог | Как | Ходы | Метки |
