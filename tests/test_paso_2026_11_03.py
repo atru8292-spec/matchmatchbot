@@ -291,3 +291,24 @@ def test_data_question_ceiling():
                   {"sender": "lead", "text": "jaja", "meta": {}}, {"sender": "anna", "text": "claro 😊", "meta": {}}]
     t = _t("ya", prior=prior)
     assert at.insiste_datos(t, {"is_single"})
+
+
+# ── по живому прогону 2026-11-03 (вечер) ──
+
+def test_double_thanks_dropped():
+    t = _t("soy abogado")
+    assert at.quitar_repetido(t, ["muchas gracias!", servicio.FOTOS]) == [servicio.FOTOS]
+
+
+@pytest.mark.parametrize("b", ["algunas chicas si tienen hijos y otras no, depende de lo que tu busques 😊",
+                               "algunas si son religiosas y otras no 😊",
+                               "la estatura varía mucho, hay chicas altas y otras no tanto",
+                               "algunas chicas si cocinan y otras no, depende de cada una"])
+def test_generalizations_about_women_flagged(b):
+    assert any("generalices" in n or "religión" in n for n in at.revisar(_t("las chicas tienen hijos?"), [b], {}))
+
+
+def test_registro_and_call_on_objection_and_how_it_works():
+    assert at.tono(_t("ok"), ["si quieres seguimos con tu registro, mandame tus fotos"])
+    assert any("duda" in n for n in at.tono(_t("no se si esto funciona"), ["ah ok, podemos platicarlo en una llamada mañana?"]))
+    assert any("cómo funciona" in n for n in at.tono(_t("cómo funciona?"), ["eso lo vemos en la llamada 😊"]))

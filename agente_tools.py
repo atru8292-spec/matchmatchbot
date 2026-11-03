@@ -514,7 +514,7 @@ _PIDE_DIA_RE = re.compile(r"\bqu[eé]\s+d[ií]a\b|\ba\s+qu[eé]\s+hora\b|\bhoy\s
 
 _NO_ENTENDIO_RE = re.compile(r"\W*(?:qu[eé]|c[oó]mo|mande|perd[oó]n|no\s+entend[ií](?:\s+nada)?)\W*", re.IGNORECASE)
 # религия и язык девушек без факта (ANNA_RULES 5, 2026-10-26) — не утверждать (B01, C23); язык ивента — ниже
-_SIN_FICHA_RE = re.compile(r"\bcat[oó]lic\w*|\breligi[oó]n\w*|\bortodox\w*|\bcristian\w*|"
+_SIN_FICHA_RE = re.compile(r"\bcat[oó]lic\w*|\breligi[oó]n\w*|\breligios[oa]s?\b|\bortodox\w*|\bcristian\w*|"
                            r"\bhablan?\b[^.?!]{0,30}\b(?:espa[nñ]ol|ingl[eé]s|ruso)\b", re.IGNORECASE)
 # язык девушек ивента — факт владелицы 2026-11-03 (event_women_language): пересказ своими словами проходит, если факт
 # найден в этом ходе, сказано «la mayoría» (или «muchas», «casi», «varias») и нет новых подробностей («todas»,
@@ -536,6 +536,13 @@ _APLAZA_RE = re.compile(r"\b(?:lo\s+vemos|lo\s+platicamos|te\s+lo\s+platico|lo\s
                         r"\bllamada\b|\ben\s+(?:la|nuestra)\s+llamada\b", re.IGNORECASE)
 _HORA_EVENTO_Q_RE = re.compile(r"\ba\s+qu[eé]\s+hora\s+(?:empieza|comienza|inicia|es|arranca)|\bhora\s+de\s+(?:inicio|entrada)|"
                                r"\bqu[eé]\s+hora\s+(?:empieza|es\s+el\s+evento|comienza)", re.IGNORECASE)
+
+
+# «algunas sí tienen hijos y otras no», «la estatura varía mucho» — обобщение о девушках без факта = выдумка (D1 2026-11-03)
+_GENERALIZA_RE = re.compile(
+    r"\balgun[oa]s\b[^.?!]{0,50}\by\s+otr[oa]s\s+no\b|\bhay\s+(?:chicas|mujeres)\s+[^.?!]{0,30}\by\s+otras\b|"
+    r"\b(?:la\s+estatura|la\s+edad|la\s+religi[oó]n|el\s+f[ií]sico)\s+var[ií]a\b|\bdepende\s+de\s+cada\s+(?:chica|una|mujer)\b",
+    re.IGNORECASE)
 
 
 def _sin_aplazar(b: str) -> str:
@@ -560,7 +567,7 @@ _TONO = [
                 r"\bqu[eé]\s+te\s+(?:har[ií]a|ayudar[ií]a\s+a)\s+decidir|\bquieres\s+que\s+te\s+(?:cuente|platique|explique)|"
                 r"\bprefieres\s+que\s+te\s+(?:cuente|platique)|\bte\s+animas\b", re.IGNORECASE),
      "sin vender («¿te gustaría saber…?», «¿qué te haría decidirte?»): contesta y, si viene al caso, una pregunta ligera sobre él"),
-    (re.compile(r"\b(?:seguir|continuar)\s+con\s+el\s+proceso|\bcomo\s+siguiente\s+paso|\bentiendo\s+tu\s+duda|"
+    (re.compile(r"\b(?:seguir|continuar|seguimos|continuamos)\s+con\s+(?:el\s+proceso|tu\s+registro)|\btu\s+registro\b|\bcomo\s+siguiente\s+paso|\bentiendo\s+tu\s+duda|"
                 r"^\W*perfecto\b", re.IGNORECASE), "sin frases de oficina («seguir con el proceso», «¡Perfecto!»)"),
     (re.compile(r"\bme\s+avisas\b|\bav[ií]same\b", re.IGNORECASE), "sin «me avisas»: corto y cálido"),
     (re.compile(r"\bte\s+aviso\s+(?:del|de\s+los|cuando|con\s+tiempo|en\s+cuanto)\b", re.IGNORECASE),
@@ -615,6 +622,10 @@ def _tono_turno(t: "Turno", propios: list[str]) -> list[str]:
             notas.append(f"Ya te presentaste (agencia, mujeres de Rusia, Ucrania y Bielorrusia…): no lo repitas con otras "
                          f"palabras: «{b[:80]}». Contesta lo que preguntó.")
             break
+    if _OBJECION_RE.search(texto) and any(re.search(r"\bllamada\b", b, re.IGNORECASE) for b in propios):
+        notas.append("Ante una duda no lo mandes a la llamada: reconócelo corto, un dato si lo hay y un paso ligero.")
+    if re.search(r"\bc[oó]mo\s+funciona", texto, re.IGNORECASE) and any(difiere_a_llamada(b) for b in propios):
+        notas.append("Te preguntó cómo funciona: contéstalo (texto como_funciona o con tus palabras), no lo mandes a la llamada.")
     if any(difiere_a_llamada(b) for b in propios):
         antes = [x for turno in (_turnos_bot(t.mem) or [])[:2] for x in turno]
         if any(difiere_a_llamada(x) for x in antes):
@@ -710,6 +721,8 @@ def quitar_repetido(t: "Turno", burbujas: list[str]) -> list[str]:
         resto = [norm(x) for x in out + saludo + [y for y in burbujas[i + 1:] if y in suyos]]
         if len(norm(b)) >= 20 and any(norm(b) in r for r in resto):
             continue
+        if norm(b) and any(norm(y).startswith(norm(b)) for y in burbujas[i + 1:] if y in suyos):
+            continue          # «muchas gracias!» и её «Muchas gracias! Y por último…» — двойное спасибо (прогон 2026-11-03)
         frases: list[str] = []
         repetidas = 0
         for f in rag._sentences(b) or [b]:
@@ -957,6 +970,10 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
     sin_ficha = [b for b in propios if (m := _SIN_FICHA_RE.search(_sin_aplazar(b)))
                  and not any(antirepeticion.normalizar(m.group(0)) in antirepeticion.normalizar(f) for f in fichas)
                  and not _idioma_de_ficha(b, {f.get("id") for f in t.fichas})]
+    gen = [b for b in propios if _GENERALIZA_RE.search(b) and not any(_GENERALIZA_RE.search(f) for f in fichas)]
+    if gen:
+        notas.append(f"No generalices sobre las chicas sin ficha («algunas sí y otras no»): {gen}. Pregúntale qué es "
+                     "importante para él (por ejemplo «y para ti es importante que no tenga hijos?»), corto.")
     # онлайн, визы, переезд — без факта не утверждать (п. 15 владелицы, прогон 2026-11-03 S15b: «todo se puede en línea»)
     proceso = [b for b in propios if _PROCESO_RE.search(_sin_aplazar(b))
                and not any(_PROCESO_RE.search(f) for f in fichas)]
