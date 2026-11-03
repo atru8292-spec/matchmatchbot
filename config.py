@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     openai_embedding_model: str = "text-embedding-3-small"
     openai_temperature: float = 0.3
     openai_vision_model: str = "gpt-4o-mini"  # фото-модерация (блок 9)
-    openai_whisper_model: str = "whisper-1"  # транскрибация голосовых (voice.py)
+    openai_whisper_model: str = "gpt-4o-transcribe"  # голосовые (voice.py): лучше whisper-1 на шуме и «MatchMatch», $0.006/мин (сравнение 2026-11-03)
 
     # ===== Supabase Storage (блок 9) =====
     supabase_url: str = ""
