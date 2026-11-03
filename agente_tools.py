@@ -64,7 +64,8 @@ def _textos() -> dict[str, list[str]]:
         "para_que_llamada": list(servicio.PARA_QUE_LLAMADA),
         "como_funciona": list(servicio.COMO_FUNCIONA),
         "precio": [servicio.PRECIO],
-        "caro": [servicio.CARO],
+        # «caro» (servicio.CARO, «…te platico del costo?») агенту не даём: на сомнение и «es caro» в агентстве — факт про
+        # подбор и около 180 пар и один шаг, без звонка о цене (решение владелицы 2026-11-03)
         "catalogo": [servicio.CATALOGO],
         "no_puede_evento": [agente.NO_PUEDE_EVENTO],
         "fuera_ciudad": [servicio.FUERA_SIN_CIUDAD],
@@ -591,7 +592,9 @@ LLAMADA_DIFIERE_RE = re.compile(
     r"\b(?:lo|eso\s+lo|los\s+detalles\s+(?:te\s+)?los)\s+(?:vemos|platicamos|hablamos|revisamos|vemos\s+bien)\b[^.?!]{0,25}"
     r"\bllamada\b|\bte\s+lo\s+(?:platico|cuento|explico)\s+en\s+(?:la|nuestra)\s+llamada\b|"
     r"\ben\s+(?:la|nuestra)\s+llamada\s+(?:te\s+)?(?:platico|platicamos|vemos|cuento|explico|lo\s+vemos)\b|"
-    r"\bdetalles?\s+(?:te\s+los\s+)?(?:platico|vemos)\s+en\s+la\s+llamada\b", re.IGNORECASE)
+    r"\bdetalles?\s+(?:te\s+los\s+)?(?:platico|vemos)\s+en\s+la\s+llamada\b|"
+    # «podemos encontrarte una chica que cumpla con lo que buscas» — та же отговорка, та же частота (решение 2026-11-03)
+    r"\bpodemos\s+encontrarte\s+(?:a\s+)?una\s+chica\s+que\s+cumpla", re.IGNORECASE)
 _STOP = set("de la el en y a que los las un una es te tu mi por para con lo se no si mas muy o como del al su".split())
 
 
@@ -973,7 +976,8 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
     gen = [b for b in propios if _GENERALIZA_RE.search(b) and not any(_GENERALIZA_RE.search(f) for f in fichas)]
     if gen:
         notas.append(f"No generalices sobre las chicas sin ficha («algunas sí y otras no»): {gen}. Pregúntale qué es "
-                     "importante para él (por ejemplo «y para ti es importante que no tenga hijos?»), corto.")
+                     "importante para él (por ejemplo «y para ti es importante que no tenga hijos?») o, si no lo dijiste "
+                     "hace poco, «podemos encontrarte una chica que cumpla con lo que buscas»; corto.")
     # онлайн, визы, переезд — без факта не утверждать (п. 15 владелицы, прогон 2026-11-03 S15b: «todo se puede en línea»)
     proceso = [b for b in propios if _PROCESO_RE.search(_sin_aplazar(b))
                and not any(_PROCESO_RE.search(f) for f in fichas)]
@@ -1171,6 +1175,8 @@ _PREF_RE = re.compile(r"\bte\s+gustar[ií]a\b|\bimportante\s+para\s+ti\b|\blo\s+
                       re.IGNORECASE)
 _INVITA_LLAMADA_RE = re.compile(r"\b(?:llamada|videollamada)\b[^?]{0,40}\?|\b(?:agendamos|hacemos|tienes\s+tiempo|te\s+parece)"
                                 r"\b[^?]{0,40}\b(?:llamada|videollamada)\b", re.IGNORECASE)
+_DUDA_AGENCIA_RE = re.compile(r"\bcaro\b|\bno\s+s[eé]\s+si\s+(?:esto\s+)?funciona|\bfunciona\s+de\s+verdad|\bes\s+real\b|"
+                              r"\bno\s+estoy\s+seguro|\bvale\s+la\s+pena", re.IGNORECASE)
 _PASOS_TEXTO = ("anketa", "anketa_evento", "fotos", "invitacion", "invitacion_corta", "invitacion_evento",
                 "invitacion_precio", "nombre_email", "pregunta_preferencia", "link_luego")
 
@@ -1384,6 +1390,14 @@ async def preparar(t: Turno) -> dict:
                 extra["fichas_para_su_mensaje"] = r["fichas"]
         except Exception:
             logger.exception("agent: поиск фактов заранее упал — модель поищет сама")
+    if _DUDA_AGENCIA_RE.search(t.texto or "") and t.ruta != "evento" and not interes.pregunta_evento(t.texto or ""):
+        # сомнение или «es caro» в агентстве — её факты про подбор и около 180 пар под рукой (решение владелицы 2026-11-03)
+        ya = {f.get("id") for f in extra.get("fichas_para_su_mensaje") or []}
+        add = [{"id": r["id"], "titulo": r.get("titulo"), "texto": agente.render(r.get("contenido_es") or "", t.settings) or ""}
+               for r in t.recs if r["id"] in ("service_couples", "service_what") and r["id"] not in ya]
+        if add:
+            t.fichas += add
+            extra["fichas_para_su_mensaje"] = list(extra.get("fichas_para_su_mensaje") or []) + add
     lead = t._lead_q()
     ultimo = t.mem.get("ultimo_mensaje_anna") or ""
     habla_llamada = agente.quiso_llamada(t.mem, t.texto) or bool(rag._CALL_RE.search(t.texto or "")) or any(

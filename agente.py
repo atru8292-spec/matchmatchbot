@@ -54,6 +54,8 @@ EXCLUIDOS = {"agency_languages", "event_women_languages", "service_women_ages", 
 SOLO_AGENCIA = {"agency_women_origin", "agency_women_location", "agency_clients_main", "agency_call_duration",
                 "agency_women_ages", "agency_about", "agency_women_language"}
 SOLO_EVENTO = {"event_women_location", "event_women_profile", "event_women_ages", "event_women_language"}
+# её «está muy caro» (про ивент) — не в ветке агентства (решение владелицы 2026-11-03)
+NO_AGENCIA = {"obj_event_price"}
 GRACIAS_FOTOS = "¡Gracias por las fotos! 😊"
 # (7) деловое предложение — тишина, ручной режим и алерт Ане (решение владелицы 2026-10-26)
 _NEGOCIO_RE = re.compile(r"colabora(?:r|ci[oó]n)|alianza|asociarnos|\bsocios?\b|partnership|patrocin|publicidad|"
@@ -199,6 +201,8 @@ def _pool(recs: list[dict], ruta: str = "", texto: str = "") -> list[dict]:
         if not evento and (r["id"] in SOLO_EVENTO or r.get("tipo") == "event"):
             continue
         if not agencia and r["id"] in SOLO_AGENCIA:
+            continue
+        if ruta == "servicio" and r["id"] in NO_AGENCIA and not interes.pregunta_evento(texto):
             continue
         out.append(r)
     return out
