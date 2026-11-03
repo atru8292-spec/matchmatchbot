@@ -96,7 +96,7 @@ async def test_refund_and_second_price_silent(monkeypatch):
     d, g = dialogo(monkeypatch, {"interest": "agency"})
     agencia(d)
     d._add("anna", servicio.PRECIO)
-    assert (await d.say("¿y cuánto cuesta el servicio?"))["action"] == "silent"
+    assert (await d.say("y cuánto cuesta el servicio?"))["action"] == "silent"
     res = await d.say("quiero mi reembolso")
     assert rag.REEMBOLSO_FRASE in all_text(res) or res["action"] in ("silent", "respond")
 
@@ -123,7 +123,7 @@ async def test_instagram_counts_as_photo_and_alerts(monkeypatch):
     agencia(d)
     d._add("anna", servicio.FOTOS)
     res = await d.say("@juan.abogado36")
-    assert all_text(res) == ["¡Gracias! 😊", servicio.INVITACION]
+    assert all_text(res) == ["Gracias! 😊", servicio.INVITACION]
     assert res["aviso_red_social"] == "@juan.abogado36" and res["extracted"]["photo_received"] is True
 
 
@@ -134,7 +134,7 @@ async def test_reservar_before_qualification_refused_model_explains(monkeypatch)
         ("tool", "reservar", {"slot": agenda_stub.NOW.replace(hour=11).isoformat()}), fin([puente])]})
     agencia(d)
     res = await d.say("Si, hagamos la llamada")
-    assert all_text(res) == [puente] and not _cal().created
+    assert all_text(res) == [puente.replace('¡', '').replace('¿', '')] and not _cal().created
 
 
 @pytest.mark.asyncio
@@ -163,7 +163,7 @@ async def test_promise_without_reservar_rewritten(monkeypatch):
     agencia(d)
     d._add("anna", servicio.INVITACION)
     t = all_text(await d.say("ok la llamada"))
-    assert t == ["Claro 😊 ¿Qué día te queda mejor?"] and "para después" in g.correcciones[0]
+    assert t == ["Claro 😊 Qué día te queda mejor?"] and "para después" in g.correcciones[0]
 
 
 @pytest.mark.asyncio
@@ -198,7 +198,7 @@ async def test_invented_number_rewritten(monkeypatch):
     d, g = dialogo(monkeypatch, {"interest": "agency"}, {"parejas": [fin(["Ya formamos 500 parejas."]),
                                                                     fin(["Eso te lo platico en la llamada 😊"])]})
     agencia(d)
-    assert all_text(await d.say("¿cuántas parejas han formado?")) == ["Eso te lo platico en la llamada 😊"]
+    assert all_text(await d.say("cuántas parejas han formado?")) == ["Eso te lo platico en la llamada 😊"]
 
 
 
@@ -208,7 +208,7 @@ async def test_lead_nick_not_cut(monkeypatch):
     d, g = dialogo(monkeypatch, {**CALIF, "photo_received": False}, {"@juan": [
         ("tool", "guardar_dato", {"campo": "instagram", "valor": "@juan.abogado36"}), fin(["¡Gracias! Ya vi @juan.abogado36 😊"])]})
     agencia(d)
-    assert all_text(await d.say("@juan.abogado36")) == ["¡Gracias! Ya vi @juan.abogado36 😊"]
+    assert all_text(await d.say("@juan.abogado36")) == ["Gracias! Ya vi @juan.abogado36 😊"]
 
 
 @pytest.mark.asyncio
@@ -229,7 +229,7 @@ async def test_fotos_refused_while_data_missing(monkeypatch):
     agencia(d)
     d._add("lead", "De qué países son las chicas?")
     d._add("anna", "Son de Rusia, Ucrania y Bielorrusia.")
-    assert all_text(await d.say("Si, hagamos la llamada")) == [puente]
+    assert all_text(await d.say("Si, hagamos la llamada")) == [puente.replace('¡', '').replace('¿', '')]
 
 
 @pytest.mark.asyncio
@@ -237,7 +237,7 @@ async def test_her_text_copied_without_tool_also_checked(monkeypatch):
     d, g = dialogo(monkeypatch, {"interest": "agency", "is_single": True, "age": 36},
                    {"36": [fin(["¿A qué te dedicas?", servicio.FOTOS]), fin(["¿A qué te dedicas?"])]})
     agencia(d)
-    assert all_text(await d.say("si, soy soltero 36")) == ["¿A qué te dedicas?"] and "faltan sus datos" in g.correcciones[0]
+    assert all_text(await d.say("si, soy soltero 36")) == ["A qué te dedicas?"] and "faltan sus datos" in g.correcciones[0]
 
 
 @pytest.mark.asyncio
@@ -251,7 +251,7 @@ async def test_her_text_not_repeated_within_three_turns(monkeypatch):
     d._add("anna", servicio.PARA_QUE_FOTO)
     d._add("lead", "¿Puedo enviarte mi Instagram?")
     d._add("anna", "Claro, pásamelo 😊")
-    assert all_text(await d.say("¿Qué?")) == [nuevo]
+    assert all_text(await d.say("Qué?")) == [nuevo]
 
 
 @pytest.mark.asyncio
@@ -272,7 +272,7 @@ async def test_no_hours_before_photo(monkeypatch):
         ("tool", "horarios_libres", {}), fin(["¡Claro! Antes mándame unas fotos tuyas por aquí 😊"])]})
     agencia(d)
     res = await d.say("perfecto, avísame cuando tengas hora")
-    assert all_text(res) == ["¡Claro! Antes mándame unas fotos tuyas por aquí 😊"] and not _cal().created
+    assert all_text(res) == ["Claro! Antes mándame unas fotos tuyas por aquí 😊"] and not _cal().created
 
 
 
@@ -282,7 +282,7 @@ async def test_te_aviso_promise_rewritten(monkeypatch):
     d, g = dialogo(monkeypatch, {**CALIF, "photo_received": False}, {"listo": [
         fin(["En cuanto tenga una opción para la llamada te aviso."]), fin(["¿Me mandas unas fotos tuyas por aquí?"])]})
     agencia(d)
-    assert all_text(await d.say("listo")) == ["¿Me mandas unas fotos tuyas por aquí?"]
+    assert all_text(await d.say("listo")) == ["Me mandas unas fotos tuyas por aquí?"]
 
 
 @pytest.mark.asyncio
@@ -354,7 +354,7 @@ async def test_selfcheck_repeat_by_meaning(monkeypatch):
     d._add("anna", servicio.FOTOS)
     d._add("lead", "¿Puedo enviarte mi Instagram?")
     d._add("anna", "Solo es para uso interno, no se comparte con nadie.")
-    assert all_text(await d.say("¿Qué?")) == [nuevo]
+    assert all_text(await d.say("Qué?")) == [nuevo]
 
 
 @pytest.mark.asyncio

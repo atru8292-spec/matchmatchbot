@@ -74,7 +74,7 @@ async def test_booking_failed_confirmation_never_sent(monkeypatch):
     d._add("anna", OFERTA)
     res = await d.say("Sí, perfecto")
     assert "ocupada" in g.contextos[0]["no_se_pudo_agendar"]["razon"]
-    assert "NO está agendada" in g.correcciones[0] and all_text(res) == [otra] and not res.get("agenda")
+    assert "NO está agendada" in g.correcciones[0] and all_text(res) == [otra.replace('¿', '')] and not res.get("agenda")
 
 
 @pytest.mark.asyncio
@@ -136,7 +136,7 @@ def test_split_thanks_and_her_text():
     pegado = "¡Gracias por las fotos! 😊 ¿Tienes tiempo para una llamada y te platico en más detalles cómo este funciona?"
     assert at.separar_pegados(t, [pegado]) == ["¡Gracias por las fotos! 😊", servicio.INVITACION]
     assert at.separar_pegados(t, [servicio.INVITACION]) == [servicio.INVITACION]
-    assert at.separar_pegados(t, ["Hola, ¿cómo estás? Bien."]) == ["Hola, ¿cómo estás? Bien."]
+    assert at.separar_pegados(t, ["Hola, cómo estás? Bien."]) == ["Hola, cómo estás? Bien."]
 
 
 @pytest.mark.asyncio
@@ -147,7 +147,7 @@ async def test_glued_thanks_not_rewritten(monkeypatch):
     agencia(d)
     d._add("anna", servicio.FOTOS)
     res = await d.say("[фото одобрено] ahí van mis fotos")
-    assert all_text(res) == ["¡Gracias por las fotos! 😊", servicio.INVITACION] and not g.correcciones
+    assert all_text(res) == ["Gracias por las fotos! 😊", servicio.INVITACION] and not g.correcciones
 
 
 def test_greeting_fixture_has_event():

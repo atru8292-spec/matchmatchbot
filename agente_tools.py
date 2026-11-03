@@ -305,7 +305,7 @@ class Turno:
         falta = agenda.falta_calificacion(lead_q)
         if falta:
             return {"ok": False, "razon": "Todavía faltan: " + ", ".join(agente.NOMBRE_FALTA[k] for k in falta) +
-                    ". Dile que sí y que antes necesitas eso («¡Claro! Para eso platícame un poco de ti…»)."}
+                    ". Dile que sí y que antes necesitas eso («claro! para eso platicame un poco de ti…»)."}
         if falta == []:
             return {"ok": False, "razon": "No cumple los requisitos; llama a llamar_a_anya."}
         dt = booking.parse_proposed(slot)
@@ -536,6 +536,11 @@ _TONO = [
     (re.compile(r"\b(?:seguir|continuar)\s+con\s+el\s+proceso|\bcomo\s+siguiente\s+paso|\bentiendo\s+tu\s+duda|"
                 r"^\W*perfecto\b", re.IGNORECASE), "sin frases de oficina («seguir con el proceso», «¡Perfecto!»)"),
     (re.compile(r"\bme\s+avisas\b|\bav[ií]same\b", re.IGNORECASE), "sin «me avisas»: corto y cálido"),
+    # личное лида (мама, дети, застенчивый) — без пластика, как Аня: «ah ok» или без комментария (решение 2026-11-03)
+    (re.compile(r"\bqu[eé]\s+(?:bonito|lindo|padre|tierno)\s+que\b|\bme\s+(?:encanta|alegra)\s+(?:mucho\s+)?(?:que|saber)\b|"
+                r"\bes\s+(?:muy\s+)?normal\s+(?:sentir|ser|estar)|\bno\s+te\s+preocupes\s+por\s+eso\b|"
+                r"\beso\s+(?:habla|dice)\s+(?:muy\s+)?bien\s+de\s+ti\b|\bqu[eé]\s+(?:bonita|linda)\s+relaci[oó]n\b",
+                re.IGNORECASE), "sin frases de plástico ante lo personal: «ah ok» o nada, y sigue con lo que falta"),
 ]
 _HORA_TXT_RE = re.compile(r"\b\d{1,2}(?::\d{2})?\s*(?:a\.?\s?m|p\.?\s?m)\b", re.IGNORECASE)
 
@@ -870,9 +875,13 @@ Revisa solo esto:
    se dedica; una hora solo después de sus datos y fotos (o su Instagram); sin presión; si él quiere saber más, basta
    con contestar. Qué es el evento, su fecha, su lugar y cómo inscribirse se pueden decir siempre, también antes de
    sus datos: eso no es un paso temprano, es contestar.
-5. ¿Suena como Anna en el chat? Corto, cálido, simple, español mexicano neutro, de tú, sin frases de oficina
-   («me falta saber», «para avanzar», «quedo atenta», «cualquier duda»), sin halagos, máximo 2 emojis, máximo una
-   pregunta, 1 a 3 mensajes (más solo si va un texto fijo de Anna).
+5. ¿Suena como Anna en el chat? Muy corto, cálido, simple, español mexicano neutro, de tú; ella escribe casi siempre
+   con minúscula al inicio, sin «¿» ni «¡» y sin cuidar acentos; contesta solo lo que le preguntaron, sin detalles de
+   más ni contar de sí misma si no se lo preguntan; sin frases de oficina («me falta saber», «para avanzar», «quedo
+   atenta», «cualquier duda»), sin halagos ni frases de plástico ante algo personal («que bonito que…», «me encanta
+   que…»), máximo 2 emojis, máximo una pregunta, 1 a 3 mensajes (más solo si va un texto fijo de Anna).
+   «eso lo vemos en la llamada, podemos encontrarte una chica que cumpla con lo que buscas» no es inventar: es la
+   regla de la dueña para lo que busca en una chica.
 Los textos fijos de Anna (vienen en «textos_fijos») están bien tal cual: no los critiques por su ortografía o estilo.
 Marca solo problemas claros que el cliente notaría o que rompen estas reglas. No pidas añadir temas nuevos (el evento,
 más horarios, más detalles) ni cambiar lo que ya está bien: ofrecer una sola hora está bien. Si está bien, ok.
@@ -1189,8 +1198,15 @@ async def preparar(t: Turno) -> dict:
     if _NO_ENTENDIO_RE.fullmatch((t.texto or "").strip()):
         extra["no_te_entendio"] = {"tu_ultimo_mensaje": (_turnos_bot(t.mem) or [[]])[0][-1:],
                                    "nota": "No entendió ESTE mensaje tuyo: dilo otra vez más simple y con otras "
-                                           "palabras (lo mismo, no otro tema), empezando con «Perdón, me expliqué mal 😊»."}
+                                           "palabras (lo mismo, no otro tema), empezando con «perdon, me explique mal 😊»."}
     return extra
+
+
+def sin_invertidos(t: "Turno", burbujas: list[str]) -> list[str]:
+    """Аня пишет без «¿» и «¡» (816 её сообщений, решение владелицы 2026-11-03): у пузырей бота их убираем кодом, её
+    тексты из servicio.py — как есть."""
+    suyos = {x for ts in _textos().values() for x in ts} | set(t.suyos) | {x for ts in t.listos.values() for x in ts}
+    return [b if b in suyos else re.sub(r"[ \t]{2,}", " ", b.replace("¿", "").replace("¡", "")).strip() for b in burbujas]
 
 
 def _burbujas(out: dict) -> list[str]:
@@ -1321,7 +1337,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         return rag._silent(f"низкооплачиваемая профессия ({p_bajo})", kind=rag.FUERA_DE_BASE, bajo_ingreso=p_bajo,
                            extracted=extracted, rag_meta=meta)
 
-    mensajes = list(saludo or []) + _burbujas(out)
+    mensajes = list(saludo or []) + sin_invertidos(t, _burbujas(out))
     extra: dict = {}
     if t.reserva:
         extra.update(agenda=t.reserva, funnel_stage="videocall_set")

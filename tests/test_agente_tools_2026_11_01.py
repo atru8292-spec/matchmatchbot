@@ -146,7 +146,7 @@ async def test_thanks_for_photos_with_real_photo_ok(monkeypatch):
     agencia(d)
     d._add("anna", servicio.FOTOS)
     res = await d.say("", photo=True)
-    assert all_text(res) == ["¡Gracias por las fotos! 😊", servicio.INVITACION] and not g.correcciones
+    assert all_text(res) == ["Gracias por las fotos! 😊", servicio.INVITACION] and not g.correcciones
 
 
 # ── 6. анкета не повторяется ──
@@ -173,7 +173,7 @@ async def test_anketa_second_time_allowed_after_three_turns_third_not(monkeypatc
         d._add("lead", q)
         d._add("anna", a)
     res = await d.say("x ¿y cómo eligen?")
-    assert all_text(res) == ["Claro 😊 ¿Eres soltero?"]                 # второй раз — через три ответа, можно
+    assert all_text(res) == ["Claro 😊 Eres soltero?"]                 # второй раз — через три ответа, можно
     res = await d.say("x ok, interesante")
     assert all_text(res)[-1] == "Claro 😊" and "dos veces" in g.correcciones[-1]
 
@@ -186,7 +186,7 @@ async def test_anketa_bridge_on_call_request_allowed(monkeypatch):
     d._add("lead", "¿y de dónde son?")
     d._add("anna", "De Rusia, Ucrania y Bielorrusia 😊")
     res = await d.say("Si, hagamos la llamada")
-    assert all_text(res) == [puente] and not g.correcciones
+    assert all_text(res) == [puente.replace('¡', '').replace('¿', '')] and not g.correcciones
 
 
 @pytest.mark.asyncio
@@ -262,8 +262,8 @@ def test_selfcheck_skipped_without_question_facts_or_step():
 
 def test_prompt_shorter_keeps_examples():
     prompt = at.PROMPT_PATH.read_text(encoding="utf-8")
-    assert len(prompt) < 8500
-    for x in ("«2 o 3»", "«Jaja gracias 😊»", "«Perdón, me expliqué mal 😊 …»", "«puedes viernes a las 9am ?»",
+    assert len(prompt) < 12500        # + стиль Ани и ситуации владелицы 2026-11-03
+    for x in ("«2 o 3»", "«Jaja gracias 😊»", "«perdon, me explique mal 😊 …»", "«puedes viernes a las 9am ?»",
               "llamar_a_anya", "horarios_libres", "reservar", "enviar_link", "perfil", "separado"):
         assert x in prompt
 
