@@ -437,3 +437,9 @@ def preguntas_de(text: str | None) -> list[str]:
     """Отдельные вопросы сообщения («¿a? ¿b?» → ['a', 'b'])."""
     parts = [p.strip(" ¿?¡!.,") for p in re.split(r"\?", text or "") if p.strip(" ¿?¡!.,")]
     return parts if "?" in (text or "") else ([text.strip()] if (text or "").strip() else [])
+
+
+# Опрос после ивента (решение владелицы 2026-11-03): одно сообщение гостю на следующий день в 12:00 (Мехико), её
+# манера как в её сообщениях гостям («Hola Martin! fue un placer en conocerte!»). {nombre} — « Martin» или пусто.
+ENCUESTA_EVENTO = ("Hola{nombre}! que tal te la pasaste en la Slavic-Latino Night? 😊 "
+                   "me encantaria saber que te gusto y que podriamos mejorar 🤍")

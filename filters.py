@@ -383,8 +383,16 @@ def is_call_request(text: str) -> bool:
     return is_optout(text) and bool(_CALL_VERB_RE.search(text))
 
 
+_JUNTOS_RE = re.compile(r"\bconmigo\b|\bjuntos\b|\blos\s+dos\b|\bcon\s+[eé]l\b|\bcon\s+ella\b|\bdos\s+boletos\b",
+                        re.IGNORECASE)
+
+
 def is_companion_question(text: str) -> bool:
-    """Лид спрашивает про спутника (друг, девушка, пара, группа, цена на двоих)."""
+    """Лид спрашивает про спутника (друг, девушка, пара, группа, цена на двоих). Посоветовать друга или купить билет
+    другу (не вместе) — не спутник: бот отвечает «pasale mi numero y que me escriba» (решение владелицы 2026-11-03)."""
+    import situaciones
+    if situaciones.recomienda_amigo(text) and not _JUNTOS_RE.search(text or ""):
+        return False
     cleaned = _COMPANION_EXCLUDE_RE.sub(" ", text or "")
     return bool(_COMPANION_RE.search(cleaned))
 

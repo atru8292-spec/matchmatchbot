@@ -37,6 +37,7 @@ import interes
 import knowledge
 import memory
 import servicio
+import situaciones
 
 logger = logging.getLogger(__name__)
 
@@ -1195,6 +1196,7 @@ async def preparar(t: Turno) -> dict:
     if no:
         extra["no_pidas_sus_datos_ahora"] = no
     extra["llego_foto"] = foto_llego(t)
+    extra.update(situacion_pistas(t))
     if _NO_ENTENDIO_RE.fullmatch((t.texto or "").strip()):
         extra["no_te_entendio"] = {"tu_ultimo_mensaje": (_turnos_bot(t.mem) or [[]])[0][-1:],
                                    "nota": "No entendió ESTE mensaje tuyo: dilo otra vez más simple y con otras "
@@ -1207,6 +1209,56 @@ def sin_invertidos(t: "Turno", burbujas: list[str]) -> list[str]:
     тексты из servicio.py — как есть."""
     suyos = {x for ts in _textos().values() for x in ts} | set(t.suyos) | {x for ts in t.listos.values() for x in ts}
     return [b if b in suyos else re.sub(r"[ \t]{2,}", " ", b.replace("¿", "").replace("¡", "")).strip() for b in burbujas]
+
+
+def _lead_dijo_antes(mem: dict, pred) -> bool:
+    """Лид писал такое в прошлых ходах (до последнего ответа; текущая пачка в prior — в конце, её не считаем)."""
+    prior = list(mem.get("prior") or [])
+    while prior and memory.autor(prior[-1]) == "lead":
+        prior.pop()
+    return any(pred(m.get("text") or "") for m in prior if memory.autor(m) == "lead")
+
+
+AUDIO_FALLO = "perdon, ahorita no puedo escuchar audios, me lo escribes? 😊"   # решение владелицы 2026-11-03
+
+
+def situacion_silencio(texto: str, mem: dict) -> str | None:
+    """Ситуации из живых переписок, где бот молчит и зовёт Аню (решения владелицы 2026-11-03): причина или None."""
+    no_lead = situaciones.no_es_lead(texto)
+    if no_lead:
+        return f"не наш лид: {no_lead}"
+    if situaciones.sexual(texto):
+        return "сексуальное или навязчивое сообщение"
+    if situaciones.contacto_chica(texto):
+        return "просит контакт конкретной девушки"
+    if situaciones.documentos(texto):
+        return "фактура, IVA, договор или паспорт"
+    if situaciones.pago_partes(texto):
+        return "оплата, способ: частями, депозит или позже"
+    if situaciones.ciudad(texto):
+        return "отели, рестораны или советы по городу"
+    if situaciones.cita_con_anna(texto) and _lead_dijo_antes(mem, situaciones.cita_con_anna):
+        return "второй раз зовёт Аню на свидание или встретиться"
+    return None
+
+
+def situacion_pistas(t: "Turno") -> dict:
+    """Подсказки модели по ситуациям, где она отвечает сама (решения владелицы 2026-11-03)."""
+    texto = t.texto or ""
+    extra: dict = {}
+    if situaciones.cita_con_anna(texto):
+        extra["te_invita_a_salir"] = ("Te invita a salir o a conocerte a ti: broma corta en tu estilo (aqui solo haces el "
+                                      "match, el suyo esta entre las chicas que le vas a presentar) y sigue con lo suyo.")
+    if situaciones.asistente(texto):
+        t.tercero = not _lead_dijo_antes(t.mem, situaciones.asistente)
+        extra["escribe_otra_persona"] = ("Escribe alguien por el cliente: háblale normal; los datos y fotos son del "
+                                         "cliente; si dice su nombre, guardar_dato nombre.")
+    if situaciones.recomienda_amigo(texto):
+        extra["recomienda_a_un_amigo"] = "Quiere recomendarte a un amigo o darle el boleto: «gracias! 🤍 pasale mi numero y que me escriba»."
+    if re.search(r"\binstagram\b|\bte\s+vi\s+en\b|\bvi\s+tu\s+(?:publicaci|video|anuncio)", texto, re.IGNORECASE) \
+            and not t.lead.get("interest"):
+        extra["no_sabe_que_busca"] = "Viene de Instagram sin decir qué busca: pregunta_preferencia."
+    return extra
 
 
 def _burbujas(out: dict) -> list[str]:
@@ -1249,6 +1301,12 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     if ya.get("boleto_comprado") or ya.get("pago_avisado"):
         return {**rag._result([]), "sin_envio": True, "aviso_pagado": True,
                 "rag_meta": {**meta, "fuentes": ["pagado_silencio"]}}
+    if texto.strip() and not re.sub(r"\[voice message\]", "", texto).strip():
+        # голосовое не расшифровалось (или пустое) — её просьба написать (решение владелицы 2026-11-03)
+        return rag._result([AUDIO_FALLO], rag_meta={**meta, "fuentes": ["audio_fallo"], "literal": True})
+    motivo = situacion_silencio(texto, mem)
+    if motivo:
+        return rag._silent(motivo, kind=rag.FUERA_DE_BASE, rag_meta={**meta, "fuentes": ["situacion"]})
     if texto.strip() and "[фото" not in texto:
         try:
             top = await rag._verbatim_scenario((await rag._embed_batch([texto], cost))[0])
@@ -1346,6 +1404,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
                      llamada_evento=bool(t.link.get("evento")), meet_link=t.link.get("meet"))
     if t.red:
         extra["aviso_red_social"] = t.red
+    if getattr(t, "tercero", False):
+        extra["aviso_tercero"] = True                      # Ане: пишет ассистент или родственник клиента
     if t.separado and lead.get("is_single") is not True:
         extra["aviso_separado"] = t.separado               # Ане — пометка, дальше обычный путь
     if estado_resumen:

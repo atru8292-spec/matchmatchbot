@@ -535,6 +535,14 @@ async def tick() -> None:
     except Exception as e:
         logger.exception("run_memory_summaries упал")
         await escalation.notify_error("scheduler.memory_summaries", repr(e))
+    # Опрос после ивента и сводка отзывов (2026-11-03): свой ключ post_event_survey_enabled (по умолчанию 0), от
+    # scheduler_enabled не зависит; сводка отзывов — и при выключенном опросе.
+    try:
+        import encuesta
+        await encuesta.run()
+    except Exception as e:
+        logger.exception("encuesta.run упал")
+        await escalation.notify_error("scheduler.encuesta", repr(e))
     # Отдельный тумблер авто-рассылок: догоны #32/#33/#36/#38/#59, напоминания об ивенте
     # (+FOMO-медиа), напоминания о звонке #49. Пока 0 — ничего не отправляем.
     if not await _scheduler_enabled():

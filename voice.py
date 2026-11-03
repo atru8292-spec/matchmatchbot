@@ -1,4 +1,4 @@
-"""Транскрибация голосовых сообщений лида через OpenAI Whisper.
+"""Транскрибация голосовых сообщений лида через OpenAI (модель — settings.openai_whisper_model).
 
 Лиды иногда шлют голосовые вместо текста. Раньше бот всегда просил написать текстом
 (сценарий №35). Теперь голосовое реально транскрибируется и обрабатывается как обычный
@@ -32,20 +32,51 @@ _BACKOFF_BASE = 1.0  # сек; задержка attempt = base * 2**attempt (1, 
 _TIMEOUT = 60.0  # аудио может качаться/обрабатываться дольше текста
 
 
-async def transcribe(audio_bytes: bytes, filename: str = _DEFAULT_FILENAME) -> str:
-    """Транскрибировать аудио через Whisper. Вернуть распознанный текст (может быть пустым).
+# Подсказка распознаванию — наши слова (решение владелицы 2026-11-03): имена и названия, которые иначе пишутся криво.
+PROMPT = ("MatchMatch, Match Match Agency, Anna, Polanco, CDMX, Slavic-Latino Night, evento, llamada, boleto, "
+          "soltero, videollamada.")
+MAX_SEG = 180                       # до 3 минут: дальше обрезаем (цена и время)
+MAX_BYTES = 12 * 1024 * 1024        # больше — не отправляем (WhatsApp-голосовые 3 мин ≈ 1–2 МБ)
+_FFMPEG_TIMEOUT = 30.0
 
-    Бросает при пустом аудио или после исчерпания ретраев (вызывающий откатится на №35).
+
+async def a_mp3(audio_bytes: bytes) -> bytes | None:
+    """ogg/opus (.oga) из WhatsApp → mp3 16 кГц моно, до MAX_SEG секунд (ffmpeg). Нет ffmpeg или сбой — None
+    (тогда уходит исходный файл)."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-t", str(MAX_SEG), "-vn",
+            "-ac", "1", "-ar", "16000", "-b:a", "32k", "-f", "mp3", "pipe:1",
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        out, err = await asyncio.wait_for(proc.communicate(audio_bytes), timeout=_FFMPEG_TIMEOUT)
+    except (FileNotFoundError, asyncio.TimeoutError, OSError) as e:
+        logger.warning("ffmpeg не сконвертировал голосовое (%r) — отправляю как есть", e)
+        return None
+    if proc.returncode != 0 or not out:
+        logger.warning("ffmpeg: код %s, %s — отправляю как есть", proc.returncode, (err or b"")[:200])
+        return None
+    return out
+
+
+async def transcribe(audio_bytes: bytes, filename: str = _DEFAULT_FILENAME) -> str:
+    """Транскрибировать голосовое. Вернуть распознанный текст (может быть пустым).
+
+    Перед отправкой — mp3 16 кГц моно, до 3 минут (ffmpeg); модель — settings.openai_whisper_model, язык es, подсказка
+    с нашими словами. Бросает при пустом или слишком большом аудио и после исчерпания ретраев (вызывающий попросит
+    написать текстом).
     """
     if not audio_bytes:
         raise ValueError("пустое аудио — нечего транскрибировать")
+    if len(audio_bytes) > MAX_BYTES:
+        raise ValueError(f"голосовое слишком большое: {len(audio_bytes)} байт")
 
     headers = {"Authorization": f"Bearer {settings.openai_api_key}"}
-    files = {"file": (filename, audio_bytes, _DEFAULT_MIME)}
+    mp3 = await a_mp3(audio_bytes)
+    files = {"file": ("voice.mp3", mp3, "audio/mpeg") if mp3 else (filename, audio_bytes, _DEFAULT_MIME)}
     # language='es' закрепляем явно: лиды пишут на испанском. Без подсказки Whisper
     # может неверно определить язык на коротком/шумном аудио и выдать НЕ пустой, а
     # мусорный текст — он обошёл бы проверку на пустоту и ушёл в AI как реальный ввод.
-    data = {"model": settings.openai_whisper_model, "language": "es"}
+    data = {"model": settings.openai_whisper_model, "language": "es", "prompt": PROMPT}
 
     for attempt in range(_MAX_RETRIES + 1):
         try:

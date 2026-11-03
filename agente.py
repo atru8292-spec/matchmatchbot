@@ -498,7 +498,8 @@ def peligro(lead: dict, mem: dict, user_text: str, ruta: str) -> str | None:
 def _historial(mem: dict, user_text: str) -> list[dict]:
     prior = list(mem.get("prior") or [])
     lineas = {x.strip() for x in (user_text or "").split("\n") if x.strip()} | {(user_text or "").strip()}
-    while prior and memory.autor(prior[-1]) == "lead" and (prior[-1].get("text") or "").strip() in lineas:
+    while prior and memory.autor(prior[-1]) == "lead" and \
+            (prior[-1].get("text") or "").strip().removeprefix("[AUDIO] ") in lineas:
         prior.pop()                        # текущая пачка — отдельно, в mensaje_del_cliente
     nombres = {"lead": "cliente", "anna_bot": "anna", "anya_manual": "anya_manual", "auto_saludo": "saludo_automatico"}
     return [{"autor": nombres.get(memory.autor(m), memory.autor(m)), "texto": m.get("text") or ""}

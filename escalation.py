@@ -429,6 +429,58 @@ async def notify_separado(lead: dict, estado: str) -> None:
     await _send_business_alert("\n".join(lines), lead_action_kb(phone) if phone else None, phone=phone)
 
 
+async def notify_tercero(lead: dict, last_msg: str) -> None:
+    """За клиента пишет ассистент или родственник (решение владелицы 2026-11-03): бот общается как с лидом, Ане — пометка."""
+    phone = (lead or {}).get("phone", "")
+    lines = ["👥 Пишет ассистент или родственник клиента: бот общается как с лидом, данные и фото — клиента",
+             _lead_name(lead), f"Сообщение: «{(last_msg or '').strip()[:200]}»"]
+    if phone:
+        lines.append(f"👉 {_wa_link(phone)}")
+    await _send_business_alert("\n".join(lines), lead_action_kb(phone) if phone else None, phone=phone)
+
+
+async def notify_feedback(lead: dict, texto: str, *, encuesta: bool) -> None:
+    """Отзыв после ивента — Ане сразу: без опроса всегда, ответ на опрос — если в нём вопрос, жалоба или просьба
+    (остальное — в сводке раз в день, 2026-11-03). Бот лиду не отвечает."""
+    phone = (lead or {}).get("phone", "")
+    head = ("📝 Отзыв после ивента (ответ на опрос): есть вопрос, жалоба или просьба" if encuesta
+            else "📝 Отзыв после ивента")
+    lines = [f"{head}. Бот не отвечает, записал в заметки лида", _lead_name(lead), f"«{(texto or '').strip()[:500]}»"]
+    if phone:
+        lines.append(f"👉 {_wa_link(phone)}")
+    await _send_business_alert("\n".join(lines), lead_action_kb(phone) if phone else None, phone=phone)
+
+
+async def notify_feedback_digest(items: list[dict]) -> int:
+    """Сводка отзывов после ивента за сутки (2026-11-03): имя и текст, без телефонов; карточки — кнопками."""
+    if not items:
+        return 0
+    lines = [f"📝 Отзывы после ивента за сутки: {len(items)}"]
+    rows = []
+    for i, it in enumerate(items[:30], 1):
+        lines.append(f"{i}. {it.get('nombre') or 'лид'}: «{(it.get('texto') or '').strip()[:300]}»")
+        if len(rows) < 10 and it.get("phone"):
+            rows.append([_btn(f"📇 Карточка {i}", "card", it["phone"])])
+    if len(items) > 30:
+        lines.append(f"… и ещё {len(items) - 30}: в мини-CRM, в заметках лидов")
+    return await _send_business_alert("\n".join(lines), {"inline_keyboard": rows} if rows else None)
+
+
+def encuesta_kb(event_date: str, invitados: list[dict]) -> dict:
+    """Кнопки списка опроса: убрать гостя (не пришёл) и подтвердить всех. callback ≤ 64 байт."""
+    rows = [[_btn(f"❌ {(g.get('nombre') or 'гость')[:20]} не пришёл", "enc_no", g["phone"])] for g in invitados[:40]]
+    rows.append([_btn("✅ Подтвердить список", "enc_ok", event_date)])
+    return {"inline_keyboard": rows}
+
+
+async def notify_encuesta_lista(event_date: str, invitados: list[dict]) -> int:
+    """Накануне ивента в 18:00 (Мехико): кому завтра после ивента уйдёт опрос. Аня убирает не пришедших и подтверждает."""
+    lines = [f"📋 Опрос после ивента {event_date}: уйдёт на следующий день в 12:00 (Мехико) этим гостям ({len(invitados)}).",
+             "Убери тех, кто не пришёл, и нажми «Подтвердить список». Без подтверждения опрос не уйдёт."]
+    lines += [f"{i}. {g.get('nombre') or 'гость'}" for i, g in enumerate(invitados, 1)]
+    return await _send_business_alert("\n".join(lines), encuesta_kb(event_date, invitados))
+
+
 async def notify_agenda_alerta(lead: dict, motivo: str, oferta: str | None = None) -> None:
     """Слот предложен без календаря или по окнам по умолчанию — Ане и Арине проверить вручную
     (решение 2026-10-26)."""

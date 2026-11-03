@@ -21,6 +21,7 @@ import ai
 import ai_conversation
 import booking
 import db
+import encuesta
 import escalation
 import filters
 import funnel
@@ -298,6 +299,18 @@ async def _process_burst_impl(phone: str) -> None:
     except Exception:
         bot_paused = False
 
+    # Ответ на опрос после ивента или отзыв о прошедшем ивенте (решение владелицы 2026-11-03): бот не отвечает, отзыв —
+    # в заметки лида, Ане алерт или сводка. На паузе (кроме тестовых номеров) — как раньше; отказ и «позвони» важнее.
+    if (not whitelisted and not lead.get("do_not_contact")
+            and not (bot_paused and canonical_phone(phone) not in bypass_phones)
+            and not filters.is_optout(combined) and not filters.is_call_request(combined)):
+        try:
+            if await encuesta.tomar_opinion(phone, lead, combined):
+                return
+        except Exception as e:
+            logger.exception("отзыв после ивента [%s] не записался — обычный путь", phone)
+            await escalation.notify_error("main.encuesta", repr(e), phone)
+
     decision = filters.decide(lead, whitelisted, combined, phone,
                               bypass_phones, whitelist_no_alert=wl_no_alert,
                               bot_paused=bot_paused)
@@ -501,7 +514,8 @@ async def _transcribe_voices(phone: str, msgs: list[dict]) -> None:
             logger.info("пустой транскрипт [%s] — плейсхолдер (№35)", phone)
             continue
         m["text"] = text
-        await db.update_message_text(m["id"], text)  # чинит историю (не критично)
+        # в истории — с пометкой [AUDIO]: Аня в мини-CRM видит, что это было голосовое (2026-11-03)
+        await db.update_message_text(m["id"], f"[AUDIO] {text}")
         logger.info("голосовое [%s] транскрибировано: %r", phone, text[:80])
 
 
@@ -951,6 +965,12 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
             await escalation.notify_red_social(lead, result["aviso_red_social"])
         except Exception:
             logger.exception("алерт «соцсеть вместо фото» не ушёл [%s]", phone)
+    if result.get("aviso_tercero") and sent:
+        # пишет ассистент или родственник клиента — бот общается как с лидом, Ане пометка (2026-11-03)
+        try:
+            await escalation.notify_tercero(lead, combined)
+        except Exception:
+            logger.exception("алерт «пишет ассистент» не ушёл [%s]", phone)
     if result.get("aviso_separado") and sent:
         # «separado» / «divorciado» — как холост, Ане пометка (решение владелицы 2026-11-01)
         try:

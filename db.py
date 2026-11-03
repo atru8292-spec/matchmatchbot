@@ -665,6 +665,73 @@ async def log_event_reminder(phone: str, kind: str, event_date: str) -> None:
         raise
 
 
+async def log_event_meta(phone: str, kind: str, meta: dict) -> None:
+    """Маркер в events с произвольной meta (опрос после ивента, отзывы — 2026-11-03)."""
+    try:
+        await _get_pool().execute(
+            "INSERT INTO events (lead_phone, event_type, meta) VALUES ($1, $2, $3::jsonb)",
+            phone, kind, meta)                        # dict: jsonb кодирует кодек пула (_init_connection)
+    except Exception:
+        logger.exception("log_event_meta failed: phone=%s kind=%s", phone, kind)
+        raise
+
+
+async def phones_with_event(kind: str, event_date: str) -> set[str]:
+    """Номера с маркером kind на эту дату ивента."""
+    try:
+        rows = await _get_pool().fetch(
+            "SELECT DISTINCT lead_phone FROM events WHERE event_type = $1 AND meta->>'event_date' = $2",
+            kind, event_date)
+    except Exception:
+        logger.exception("phones_with_event failed: kind=%s", kind)
+        raise
+    return {r["lead_phone"] for r in rows}
+
+
+async def last_event_at(phone: str, kind: str):
+    """Когда последний раз был маркер kind у лида (или None)."""
+    try:
+        return await _get_pool().fetchval(
+            "SELECT max(created_at) FROM events WHERE lead_phone = $1 AND event_type = $2", phone, kind)
+    except Exception:
+        logger.exception("last_event_at failed: phone=%s kind=%s", phone, kind)
+        raise
+
+
+async def events_since(kind: str, since) -> list[dict]:
+    """Маркеры kind после since (сводка отзывов) — с именем лида."""
+    try:
+        rows = await _get_pool().fetch(
+            "SELECT e.lead_phone AS phone, e.meta, e.created_at, l.name, l.whatsapp_name FROM events e "
+            "LEFT JOIN leads l ON l.phone = e.lead_phone WHERE e.event_type = $1 AND e.created_at > $2 "
+            "ORDER BY e.created_at", kind, since)
+    except Exception:
+        logger.exception("events_since failed: kind=%s", kind)
+        raise
+    out = []
+    for r in rows:
+        meta = r["meta"]
+        if isinstance(meta, str):
+            try:
+                meta = json.loads(meta)
+            except ValueError:
+                meta = {}
+        out.append({**dict(r), "meta": meta or {}})
+    return out
+
+
+async def event_guests() -> list[dict]:
+    """Гости ивента: стадия «Гость ивента» (оплату подтвердили кнопкой или в мини-CRM), бот им может писать."""
+    try:
+        rows = await _get_pool().fetch(
+            "SELECT phone, name, whatsapp_name, funnel_stage, do_not_contact FROM leads "
+            "WHERE funnel_stage = 'event_attended' AND COALESCE(do_not_contact, false) = false ORDER BY name")
+    except Exception:
+        logger.exception("event_guests failed")
+        raise
+    return [dict(r) for r in rows]
+
+
 async def event_reminder_sent_at(phone: str, kind: str, event_date: str):
     """Когда слали это напоминание (kind) на эту дату — created_at маркера или None.
 

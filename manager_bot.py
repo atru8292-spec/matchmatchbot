@@ -795,6 +795,8 @@ async def _handle_callback(cq: dict) -> None:
         "payment_ok": _cb_payment_ok,
         "payment_event": _cb_payment_event,
         "payment_client": _cb_payment_client,
+        "enc_no": _cb_encuesta_no,
+        "enc_ok": _cb_encuesta_ok,
     }
     handler = dispatch.get(action)
     if not handler:
@@ -806,6 +808,30 @@ async def _handle_callback(cq: dict) -> None:
         logger.exception("manager_bot: callback %s упал", action)
         await _answer_callback(cb_id, "Ошибка")
         await _reply(chat_id, "⚠️ Что-то пошло не так.")
+
+
+async def _cb_encuesta_no(chat_id, cb_id, phone, message_id=None) -> None:
+    """Опрос после ивента: гость не пришёл — убрать из списка (2026-11-03)."""
+    import encuesta
+    fecha = ((await db.get_settings(["event_date"])).get("event_date") or "").strip()
+    await encuesta.excluir(phone, fecha)
+    await _answer_callback(cb_id, "Убрала")
+    await _reply(chat_id, f"❌ {_digits(phone)} убран из опроса после ивента {fecha}.")
+
+
+async def _cb_encuesta_ok(chat_id, cb_id, fecha, message_id=None) -> None:
+    """Опрос после ивента: Аня подтвердила список (2026-11-03). Уйдёт на следующий день после ивента в 12:00,
+    если включён ключ post_event_survey_enabled."""
+    import encuesta
+    s = await db.get_settings(["event_date", encuesta.KEY])
+    if fecha != (s.get("event_date") or "").strip():
+        await _answer_callback(cb_id, "Это список прошлого ивента")
+        return
+    first = await encuesta.confirmar(fecha)
+    n = len(await encuesta.lista_final(s))
+    await _answer_callback(cb_id, "Подтверждено" if first else "Уже подтверждено")
+    estado = "" if (s.get(encuesta.KEY) or "0") == "1" else " Опрос сейчас выключен (post_event_survey_enabled=0): не уйдёт."
+    await _reply(chat_id, f"✅ Список опроса после ивента {fecha} подтверждён: {n} гостей.{estado}")
 
 
 async def _cb_takeover(chat_id, cb_id, phone, message_id=None) -> None:
