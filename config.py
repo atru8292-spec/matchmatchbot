@@ -59,6 +59,19 @@ class Settings(BaseSettings):
     # не для лидов, не для алертов, только ручное тестирование сценариев.
     tg_test_bot_token: str = ""
 
+    # ===== Бот для лидов в Telegram (2026-11-25, вместо WhatsApp) =====
+    # Лиды пишут боту, ответы идут тем же конвейером, что и в WhatsApp (ключ лида 'tg_<user_id>').
+    # Пустой токен → канал выключен (вебхук отвечает 403, отправка в tg_ не уходит).
+    tg_lead_bot_token: str = ""
+    # Секрет вебхука: в пути /webhook/tglead/<secret> И в заголовке X-Telegram-Bot-Api-Secret-Token
+    # (Telegram шлёт его, если задан в setWebhook). Пусто → эндпоинт отвергает всё.
+    tg_lead_webhook_secret: str = ""
+    # Тестеры (Telegram user_id через запятую): бот отвечает им всегда, даже на общей паузе.
+    tg_lead_testers: str = ""
+    # false (по умолчанию) — бот отвечает ТОЛЬКО тестерам; остальным молчит и ничего не пишет в базу.
+    # true ставится только по явному «пускаем в прод» владелицы.
+    tg_lead_open: bool = False
+
     # ===== Менеджер-бот (блок 11) =====
     # Секрет в пути вебхука Telegram (как у Wazzup): /webhook/telegram/<secret>.
     # Пусто → эндпоинт отвергает любые запросы (fail-safe, команды не принимаются).
@@ -146,7 +159,13 @@ class Settings(BaseSettings):
         """Канонические 'wa_<digits>' номера-исключения silent-фильтра (мексиканские
         приводятся к 'wa_521…' — см. phones.canonical_phone)."""
         from phones import canonical_set
-        return canonical_set(self.silent_bypass_phones.split(","))
+        return canonical_set(self.silent_bypass_phones.split(",")) | self.tg_lead_tester_keys
+
+    @property
+    def tg_lead_tester_keys(self) -> frozenset[str]:
+        """Ключи лидов 'tg_<id>' тестеров Telegram-бота (мусор в списке пропускаем)."""
+        return frozenset("tg_" + x.strip() for x in self.tg_lead_testers.split(",")
+                         if x.strip().isdigit())
 
 
 settings = Settings()

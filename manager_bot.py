@@ -23,6 +23,7 @@ import actions
 import db
 import escalation
 import funnel
+import sender
 from config import settings
 
 logger = logging.getLogger("matchmatch.manager_bot")
@@ -567,6 +568,7 @@ async def _cmd_takeover(chat_id, args, frm) -> None:
     if not phone:
         await _reply(chat_id, "Формат: /takeover и номер")
         return
+    sender.note_human_takeover(phone)   # бот не досылает начатый ответ
     found = await db.set_manual(phone)
     await _reply(chat_id, f"✋ Бот молчит в чате с {_digits(phone)}."
                  if found else f"Не нашла такого человека: {_digits(phone)}")
@@ -595,6 +597,7 @@ async def _cmd_block(chat_id, args, frm) -> None:
         await _reply(chat_id, f"Не нашла такого человека: {_digits(phone)}")
         return
     reason = " ".join(args[1:]) or "прекращено вручную"
+    sender.note_human_takeover(phone)
     await db.block_lead(phone, reason)
     await _reply(chat_id, f"🔕 Бот больше не пишет {_digits(phone)}.")
 
@@ -835,6 +838,7 @@ async def _cb_encuesta_ok(chat_id, cb_id, fecha, message_id=None) -> None:
 
 
 async def _cb_takeover(chat_id, cb_id, phone, message_id=None) -> None:
+    sender.note_human_takeover(phone)   # бот не досылает начатый ответ
     found = await db.set_manual(phone)
     await _answer_callback(cb_id, "Готово" if found else "Не нашла")
     if not found:
@@ -865,6 +869,7 @@ async def _cb_block(chat_id, cb_id, phone, message_id=None) -> None:
         await _answer_callback(cb_id, "Не нашла")
         await _reply(chat_id, f"Не нашла такого человека: {_digits(phone)}")
         return
+    sender.note_human_takeover(phone)
     await db.block_lead(phone, "прекращено кнопкой (менеджер)")
     await _answer_callback(cb_id, "Готово")
     await _reply(chat_id, f"🔕 Бот больше не пишет {_digits(phone)}.")

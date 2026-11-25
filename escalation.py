@@ -17,6 +17,7 @@ import httpx
 
 import funnel
 from config import settings
+from phones import is_tg
 
 logger = logging.getLogger("matchmatch.escalation")
 
@@ -25,10 +26,23 @@ TECH_THROTTLE_SEC = 300  # 5 минут на (where, phone) для technical-а�
 _last_sent: dict[tuple, float] = {}
 
 
+TG_CHAT_HINT = "в мини-CRM (лид из Telegram-бота)"
+
+
 def _wa_link(phone: str) -> str:
-    """Кликабельная ссылка на чат: wa.me/<только цифры> (срезаем префикс wa_)."""
+    """Кликабельная ссылка на чат: wa.me/<только цифры> (срезаем префикс wa_).
+
+    Лид из Telegram-бота: ссылки на чат нет (переписка идёт через бота, писать ему — из
+    мини-CRM, чтобы бот это видел), вместо ссылки — подсказка, где открыть."""
+    if is_tg(phone):
+        return TG_CHAT_HINT
     digits = (phone or "").replace("wa_", "", 1)
     return f"https://wa.me/{digits}"
+
+
+def _chat_row(text: str, phone: str) -> list[list[dict]]:
+    """Строка с кнопкой-ссылкой на чат WhatsApp; у Telegram-лида ссылки нет — пустой список."""
+    return [] if is_tg(phone) else [[{"text": text, "url": _wa_link(phone)}]]
 
 
 def _lead_name(lead: dict) -> str:
@@ -167,7 +181,7 @@ def payment_target_kb(phone: str) -> dict:
 def videocall_action_kb(phone: str) -> dict:
     """Кнопки под алертом «звонок забронирован»: написать лиду (отправить ссылку) / карточка."""
     return {"inline_keyboard": [
-        [{"text": "💬 Написать (отправить ссылку)", "url": _wa_link(phone)}],
+        *_chat_row("💬 Написать (отправить ссылку)", phone),
         [_btn("📇 Карточка", "card", phone)],
     ]}
 
@@ -177,7 +191,7 @@ def card_action_kb(phone: str, is_manual: bool) -> dict:
     toggle = (_btn("↩️ Вернуть боту", "release", phone) if is_manual
               else _btn("✋ Общаться лично", "takeover", phone))
     return {"inline_keyboard": [
-        [{"text": "💬 Открыть переписку в WhatsApp", "url": _wa_link(phone)}],
+        *_chat_row("💬 Открыть переписку в WhatsApp", phone),
         [toggle],
         [_btn("🚫 Бот больше не пишет", "block", phone)],
     ]}
@@ -620,6 +634,21 @@ async def notify_dev(text: str) -> None:
 
 
 # ===== Technical (бот «Ошибки») =====
+
+async def notify_tg_closed(user_id: int, name: str, text: str, skipped: int = 0) -> None:
+    """Telegram-боту для лидов написал не тестер, а бот пока закрыт: ему никто не ответит.
+
+    В чат ошибок (разработке), один раз на человека (дедуп — у вызывающего). Не бросает."""
+    lines = ["🔒 Новому Telegram-боту написал человек не из тестеров — бот ему НЕ отвечает "
+             "(бот пока только для тестеров).",
+             f"Кто: {name or 'без имени'} (id {user_id})"]
+    if text:
+        lines.append(f"Текст: {text[:300]}")
+    if skipped:
+        lines.append(f"(и ещё {skipped} чел. без алерта — лимит алертов в час)")
+    lines.append("Если это тестер — добавь id в TG_LEAD_TESTERS на сервере.")
+    await _send_telegram(settings.tg_alerts_bot_token, settings.tg_alerts_chat_id, "\n".join(lines))
+
 
 async def notify_error(where: str, error: str, phone: str | None = None) -> None:
     """Рантайм-ошибка. Throttle 5 мин на (where, phone) — защита от шторма."""

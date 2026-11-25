@@ -520,6 +520,7 @@ async def send_manual_message(phone: str, body: MessageIn, user: dict = Depends(
                 detail="Este lead pidió no ser contactado (opt-out). Confirma para enviar de todos modos.")
         # авто-takeover: пишем руками → бот не должен отвечать сам
         took_over = False
+        sender.note_human_takeover(p)   # бот не досылает начатый ответ
         if lead.get("mode") == "auto":
             if await db.set_manual(p):
                 await db.log_manager_action(p, "takeover", _actor(user))
@@ -549,6 +550,8 @@ async def _toggle_action(phone: str, user: dict, *, db_call, action: str, result
     """Общий каркас для takeover/release/resume: атомарный db-вызов (возвращает
     'найден ли лид') + лог действия. 404 если лида нет."""
     p = _norm_phone(phone)
+    if action == "takeover":
+        sender.note_human_takeover(p)   # бот не досылает начатый ответ
     try:
         if not await db_call(p):
             raise HTTPException(status_code=404, detail="Lead not found")
@@ -589,6 +592,7 @@ async def stop(phone: str, user: dict = Depends(require_admin)) -> dict:
         lead = await db.get_lead_by_phone(p)
         if not lead:
             raise HTTPException(status_code=404, detail="Lead not found")
+        sender.note_human_takeover(p)
         await db.block_lead(p, "прекращено из мини-CRM")
         await db.log_manager_action(p, "stop", _actor(user))
     except HTTPException:

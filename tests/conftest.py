@@ -18,6 +18,11 @@ os.environ["TG_ALERTS_CHAT_ID"] = ""
 # реальный запрос уйдёт без ключа и упадёт 401 — не тратит деньги и не пишет лидам.
 os.environ["OPENAI_API_KEY"] = ""
 os.environ["WAZZUP_TOKEN"] = ""
+# Бот для лидов в Telegram (2026-11-25): без токена реальные запросы в Telegram не уходят.
+os.environ["TG_LEAD_BOT_TOKEN"] = ""
+os.environ["TG_LEAD_WEBHOOK_SECRET"] = ""
+os.environ["TG_LEAD_TESTERS"] = ""
+os.environ["TG_LEAD_OPEN"] = "false"
 # Секрет-заглушка: поле обязательно (без дефолта). Без этого в CI без .env импорт
 # settings упал бы ValidationError; а локально в URL тестов подставлялся бы реальный
 # прод-секрет. setdefault не перетирает, если переменная уже задана в окружении.

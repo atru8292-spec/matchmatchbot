@@ -16,6 +16,16 @@ import re
 _MX_NO_ONE = re.compile(r"^52([2-9]\d{9})$")  # 52 + 10 цифр (без единицы)
 _MX_WITH_ONE = re.compile(r"^521([2-9]\d{9})$")  # 521 + 10 цифр (формат Wazzup)
 
+# Лид из Telegram-бота (2026-11-25): ключ 'tg_<user_id>' — это не номер телефона,
+# канон = он сам (без него 'tg_7…' стал бы 'wa_7…' и попал под фильтр российских номеров).
+TG_PREFIX = "tg_"
+_TG_KEY = re.compile(r"^tg_(\d+)$")
+
+
+def is_tg(phone) -> bool:
+    """Ключ лида из Telegram ('tg_<user_id>')."""
+    return isinstance(phone, str) and bool(_TG_KEY.match(phone.strip()))
+
 
 def _digits(phone) -> str:
     """Только цифры из любого входа ('wa_', '+', пробелы, дефисы уходят). None → ''."""
@@ -26,7 +36,10 @@ def canonical_phone(phone) -> str:
     """Канонический ключ номера: 'wa_521XXXXXXXXXX' для Мексики, 'wa_<цифры>' для прочих.
 
     Пустой/бесцифровой/None вход → '' (не падает; '' ни с чем не совпадёт).
+    Telegram-ключ 'tg_<id>' возвращается как есть.
     """
+    if is_tg(phone):
+        return phone.strip()
     digits = _digits(phone)
     if not digits:
         return ""
@@ -44,6 +57,8 @@ def phone_variants(phone) -> list[str]:
     canon = canonical_phone(phone)
     if not canon:
         return []
+    if is_tg(canon):
+        return [canon]
     m = _MX_WITH_ONE.match(canon[3:])
     if m:
         return [canon, "wa_52" + m.group(1)]

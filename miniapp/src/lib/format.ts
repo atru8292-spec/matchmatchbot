@@ -15,9 +15,16 @@ export function relativeTime(iso: string | null, now: Date = new Date()): string
   return then.toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
 }
 
+/** Лид пишет через Telegram-бота (ключ 'tg_<user_id>'), а не в WhatsApp. */
+export function isTelegramLead(phone: string | null): boolean {
+  return !!phone && /^tg_\d+$/.test(phone);
+}
+
 /** 'wa_521234567890' / '+52...' → '+52 123 456 7890' (косметика, группами). */
 export function formatPhone(phone: string | null): string {
   if (!phone) return "";
+  // лид из Telegram-бота: ключ 'tg_<id>' — не номер телефона
+  if (isTelegramLead(phone)) return `Telegram · ${phone.slice(3)}`;
   const digits = phone.replace(/\D/g, "");
   if (!digits) return phone;
   // группируем хвост по 3-3-4, префикс страны отдельно

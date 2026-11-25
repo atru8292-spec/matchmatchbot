@@ -1,6 +1,7 @@
 import { Bot, UserCog, MessageCircle, Star, StarOff, Ban, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
+import { isTelegramLead } from "@/lib/format";
 import type { LeadMode } from "@/lib/types";
 
 interface Props {
@@ -19,6 +20,8 @@ interface Props {
 // «Бот больше не пишет». Действия — реальные мутации (см. LeadCard), busy их блокирует.
 export function LeadActions({ phone, mode, isClient, stopped, busy, onMode, onToggleClient, onToggleStop }: Props) {
   const waLink = `https://wa.me/${phone.replace(/\D/g, "")}`;
+  // лид из Telegram-бота: ссылки на WhatsApp нет, писать ему — из этой карточки (через бота)
+  const isTg = isTelegramLead(phone);
 
   return (
     <div className="space-y-2.5">
@@ -50,15 +53,16 @@ export function LeadActions({ phone, mode, isClient, stopped, busy, onMode, onTo
 
       {/* Вторичные действия */}
       <div className="grid grid-cols-2 gap-2">
-        <a
+        {!isTg && <a
           href={waLink}
           target="_blank"
           rel="noreferrer"
           className="inline-flex h-11 items-center justify-center gap-2 rounded-control border border-line bg-surface px-4 text-[15px] font-medium text-ink transition-colors duration-150 ease-standard hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         >
           <MessageCircle size={16} /> WhatsApp
-        </a>
+        </a>}
         <Button
+          className={isTg ? "col-span-2" : undefined}
           variant="secondary"
           size="md"
           disabled={busy}

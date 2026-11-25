@@ -21,7 +21,7 @@ from asyncpg.exceptions import UniqueViolationError
 
 import funnel
 from config import settings
-from phones import canonical_phone, phone_variants, sql_canonical
+from phones import canonical_phone, is_tg, phone_variants, sql_canonical
 
 logger = logging.getLogger("matchmatch.db")
 
@@ -1249,6 +1249,9 @@ def _wa_phone(phone: str) -> str:
     ValueError (иначе в whitelist попадёт мусорный ключ 'wa_', который ни с чем
     не совпадёт — вызывающий код должен узнать об ошибке).
     """
+    # Лид из Telegram ('tg_<user_id>') — ключ как есть, не номер (2026-11-25).
+    if is_tg(phone):
+        return phone.strip()
     digits = re.sub(r"\D", "", phone or "")
     if not digits:
         raise ValueError(f"Невозможно нормализовать телефон: {phone!r}")

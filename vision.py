@@ -16,6 +16,7 @@ import os
 
 import httpx
 
+import tg_channel
 from config import settings
 
 logger = logging.getLogger("matchmatch.vision")
@@ -52,7 +53,11 @@ async def download_media(content_uri: str) -> bytes:
     Защита от OOM: качаем СТРИМОМ с накопительным счётчиком байт и обрываем при
     превышении MAX_MEDIA_BYTES — не грузим в память видео на сотни МБ (Content-Length
     может отсутствовать/врать). follow_redirects=True: CDN Wazzup может отдать 30x.
+
+    'tgfile:<file_id>' — файл лида из Telegram-бота (2026-11-25): качаем через Bot API.
     """
+    if content_uri.startswith(tg_channel.FILE_SCHEME):
+        return await tg_channel.download_file(content_uri[len(tg_channel.FILE_SCHEME):])
     async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
         async with client.stream("GET", content_uri) as r:
             r.raise_for_status()

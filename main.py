@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import hmac
 import logging
 import os
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
@@ -32,6 +34,7 @@ import mini_api
 import pago_recibo
 import scheduler
 import sender
+import tg_channel
 import vision
 import voice
 from config import settings
@@ -1333,6 +1336,86 @@ async def telegram_webhook(secret: str, request: Request):
     return Response(status_code=200)
 
 
+# Кто писал Telegram-боту, пока он закрыт для всех, кроме тестеров: алерт — один раз на человека
+# и не больше TG_CLOSED_ALERTS_PER_HOUR в час (бота может найти кто угодно — не засыпать чат ошибок).
+TG_CLOSED_ALERTS_PER_HOUR = 5
+TG_CLOSED_SEEN_MAX = 5000
+_tg_closed_alerted: set[int] = set()
+_tg_closed_window: list[float] = []      # моменты отправленных алертов за последний час
+_tg_closed_skipped = 0                   # сколько людей не попало в алерты из-за лимита
+
+
+def _tg_closed_alert_allowed(uid: int) -> tuple[bool, int]:
+    """Слать ли алерт о человеке не из тестеров. → (да/нет, сколько пропущено до этого)."""
+    global _tg_closed_skipped
+    if uid in _tg_closed_alerted:
+        return False, 0
+    if len(_tg_closed_alerted) >= TG_CLOSED_SEEN_MAX:
+        _tg_closed_alerted.clear()
+    _tg_closed_alerted.add(uid)
+    now = time.monotonic()
+    _tg_closed_window[:] = [t for t in _tg_closed_window if now - t < 3600]
+    if len(_tg_closed_window) >= TG_CLOSED_ALERTS_PER_HOUR:
+        _tg_closed_skipped += 1
+        return False, 0
+    _tg_closed_window.append(now)
+    skipped, _tg_closed_skipped = _tg_closed_skipped, 0
+    return True, skipped
+
+
+@app.post("/webhook/tglead/{secret}")
+async def tglead_webhook(secret: str, request: Request):
+    """Приём вебхука бота для лидов в Telegram (2026-11-25).
+
+    - Секрет в пути И в заголовке X-Telegram-Bot-Api-Secret-Token (задаётся в setWebhook).
+      Пустой секрет или токен в конфиге → 403 (канал выключен).
+    - Пока TG_LEAD_OPEN=false, отвечаем только тестерам (TG_LEAD_TESTERS); остальных не пишем
+      в базу и не отвечаем им — только алерт в чат ошибок (один раз на человека).
+    - Дальше то же, что у WhatsApp: _ingest → debounce → фильтры, ручной режим, AI.
+    - ВСЕГДА 200 (кроме неверного секрета) — Telegram иначе будет ретраить.
+    """
+    expected = settings.tg_lead_webhook_secret
+    header = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+    # сравнение байтов: str с не-ASCII символами compare_digest не принимает (было бы 500)
+    exp = expected.encode()
+    if (not expected or not settings.tg_lead_bot_token
+            or not hmac.compare_digest(secret.encode(), exp)
+            or not hmac.compare_digest(header.encode(), exp)):
+        logger.warning("tglead webhook: неверный/пустой секрет")
+        raise HTTPException(status_code=403, detail="Forbidden")
+    try:
+        update = await request.json()
+    except Exception:
+        logger.error("tglead webhook: не JSON")
+        return Response(status_code=200)
+    try:
+        await _handle_tg_update(update)
+    except Exception as e:
+        logger.exception("tglead webhook: ошибка обработки update")
+        uid = tg_channel.sender_id(update) if isinstance(update, dict) else None
+        await escalation.notify_error("main.tglead_webhook", repr(e), f"tg_{uid}" if uid else None)
+    return Response(status_code=200)
+
+
+async def _handle_tg_update(update: dict) -> None:
+    """Один Update от бота для лидов: фильтр тестеров → normalize → _ingest."""
+    uid = tg_channel.sender_id(update)
+    if uid is None:
+        return  # не личное сообщение человека (группа, правка, служебное) — игнор
+    if not settings.tg_lead_open and f"tg_{uid}" not in settings.tg_lead_tester_keys:
+        nm = tg_channel.normalize_update(update)
+        logger.info("tglead: %s не тестер, бот закрыт — без ответа и без записи", uid)
+        allowed, skipped = _tg_closed_alert_allowed(uid)
+        if allowed:
+            await escalation.notify_tg_closed(uid, nm.user_name if nm else "",
+                                              nm.user_text if nm else "", skipped)
+        return
+    nm = tg_channel.normalize_update(update)
+    if nm is None:
+        return
+    await _ingest(nm)
+
+
 ECHO_MAX_AGE_MIN = 30  # эхо старше — не судим по нему о ручном ответе Ани
 
 
@@ -1379,6 +1462,7 @@ async def _handle_echo(echo) -> None:
     # иначе его ответ бот принял бы за нового лида.
     await db.upsert_lead(phone)
     lead = await db.get_lead_by_phone(phone) or {}
+    sender.note_human_takeover(phone)   # бот не досылает начатый ответ
     if lead.get("mode") != "manual":
         await db.set_manual(phone)
         logger.warning("эхо [%s]: Аня ответила лично → ручной режим, бот молчит", phone)
@@ -1414,55 +1498,63 @@ async def _handle_incoming(msg) -> None:
         nm = normalize_wazzup_message(msg)
         if nm is None:
             return  # дроп (статус/не-whatsapp/пустой/неизвестный тип)
-
-        if not db.is_ready():
-            logger.warning("Webhook: БД не готова, сообщение %s не сохранено", nm.external_message_id)
-            return
-
-        # Тот же номер мог уже храниться в другой форме (wa_52… vs wa_521…) — пишем в
-        # существующего лида, не плодим дубль. Новый лид — в формате Wazzup как есть.
-        phone = await db.resolve_lead_phone(nm.phone)
-        if phone != nm.phone:
-            logger.info("inbound: номер %s найден у лида как %s", nm.phone, phone)
-            nm = dataclasses.replace(nm, phone=phone)
-
-        # Лид должен существовать ДО вставки сообщения: messages.lead_phone имеет
-        # FK на leads.phone. upsert создаёт лида (или обновляет имя); status/mode/
-        # funnel_stage/source проставятся дефолтами схемы при INSERT.
-        await db.upsert_lead(nm.phone, whatsapp_name=nm.user_name)
-        # Метка времени входящего — для планировщика фоллоу-апов (блок позже).
-        await db.touch_last_inbound(nm.phone)
-
-        # content_uri в meta — чтобы фото-ветка на флаше могла скачать медиа.
-        meta = {"content_type": nm.content_type}
-        # Время сообщения по Wazzup — для защиты от старых входящих после простоя канала.
-        if nm.received_at:
-            meta["received_at"] = nm.received_at
-        if nm.media_info and nm.media_info.get("content_uri"):
-            meta["content_uri"] = nm.media_info["content_uri"]
-        if nm.caption:
-            meta["caption"] = nm.caption
-
-        inserted = await db.insert_message(
-            nm.phone,
-            "inbound",
-            "lead",
-            nm.user_text,
-            external_message_id=nm.external_message_id,
-            meta=meta,
-        )
-        logger.info(
-            "inbound %s: phone=%s type=%s inserted=%s",
-            nm.external_message_id, nm.phone, nm.content_type, inserted,
-        )
-
-        # Время по Wazzup раньше включения бота — без очереди и без ответа (решение 2026-10-26).
-        if inserted and golive.anterior(_parse_dt(nm.received_at), await _live_since_safe()):
-            if await _close_before_live(nm.phone):
-                return
-        if inserted and debouncer is not None:
-            delay, cap = await _debounce_window(nm.content_type)
-            await debouncer.trigger(nm.phone, delay, cap)
-
+        await _ingest(nm)
     except Exception:
         logger.exception("Webhook: ошибка обработки сообщения")
+
+
+async def _ingest(nm) -> None:
+    """Общая часть приёма для WhatsApp и Telegram: persist → debounce. Бросает — ловит вызывающий."""
+    if not db.is_ready():
+        logger.warning("Webhook: БД не готова, сообщение %s не сохранено", nm.external_message_id)
+        return
+
+    # Тот же номер мог уже храниться в другой форме (wa_52… vs wa_521…) — пишем в
+    # существующего лида, не плодим дубль. Новый лид — в формате Wazzup как есть.
+    phone = await db.resolve_lead_phone(nm.phone)
+    if phone != nm.phone:
+        logger.info("inbound: номер %s найден у лида как %s", nm.phone, phone)
+        nm = dataclasses.replace(nm, phone=phone)
+
+    # Лид должен существовать ДО вставки сообщения: messages.lead_phone имеет
+    # FK на leads.phone. upsert создаёт лида (или обновляет имя); status/mode/
+    # funnel_stage/source проставятся дефолтами схемы при INSERT.
+    await db.upsert_lead(nm.phone, whatsapp_name=nm.user_name)
+    # Метка времени входящего — для планировщика фоллоу-апов (блок позже).
+    await db.touch_last_inbound(nm.phone)
+
+    # content_uri в meta — чтобы фото-ветка на флаше могла скачать медиа.
+    meta = {"content_type": nm.content_type}
+    # Время сообщения по Wazzup — для защиты от старых входящих после простоя канала.
+    if nm.received_at:
+        meta["received_at"] = nm.received_at
+    if nm.media_info and nm.media_info.get("content_uri"):
+        meta["content_uri"] = nm.media_info["content_uri"]
+    if nm.caption:
+        meta["caption"] = nm.caption
+    if nm.media_info and nm.media_info.get("start_param"):
+        meta["start_param"] = nm.media_info["start_param"]   # метка из ссылки t.me/…?start=
+    channel = getattr(nm, "channel", "whatsapp")
+    if channel != "whatsapp":
+        meta["channel"] = channel
+
+    inserted = await db.insert_message(
+        nm.phone,
+        "inbound",
+        "lead",
+        nm.user_text,
+        external_message_id=nm.external_message_id,
+        meta=meta,
+    )
+    logger.info(
+        "inbound %s: phone=%s type=%s inserted=%s",
+        nm.external_message_id, nm.phone, nm.content_type, inserted,
+    )
+
+    # Время по Wazzup раньше включения бота — без очереди и без ответа (решение 2026-10-26).
+    if inserted and golive.anterior(_parse_dt(nm.received_at), await _live_since_safe()):
+        if await _close_before_live(nm.phone):
+            return
+    if inserted and debouncer is not None:
+        delay, cap = await _debounce_window(nm.content_type)
+        await debouncer.trigger(nm.phone, delay, cap)

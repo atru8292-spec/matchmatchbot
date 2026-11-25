@@ -26,7 +26,8 @@ import booking
 import db
 import escalation
 from config import settings
-from phones import canonical_phone
+import tg_channel
+from phones import canonical_phone, is_tg
 
 logger = logging.getLogger("matchmatch.sender")
 
@@ -88,12 +89,35 @@ def was_sent_recently(phone: str, text: str) -> bool:
     return any(t == norm and ts >= border for t, ts in q)
 
 
-async def send_one(chat_id: str, text: str) -> bool:
-    """Отправить одно сообщение в Wazzup. True при успехе, False при ошибке (не бросает).
+def _alert_key(chat_id: str) -> str:
+    """Ключ лида для алерта: 'tg_…' как есть, номер WhatsApp — с префиксом wa_."""
+    return chat_id if is_tg(chat_id) else "wa_" + chat_id
 
-    chat_id — номер БЕЗ префикса wa_ (срезает вызывающий send).
+
+async def send_one(chat_id: str, text: str) -> bool:
+    """Отправить одно сообщение лиду. True при успехе, False при ошибке (не бросает).
+
+    chat_id — номер БЕЗ префикса wa_ (срезает вызывающий send) → Wazzup;
+    ключ 'tg_<id>' (Telegram-лид, префикс не срезается) → бот для лидов в Telegram.
     """
     remember_sent(chat_id, text)
+    if is_tg(chat_id):
+        try:
+            await tg_channel.send_text(chat_id, text)
+            return True
+        except Exception as e:
+            if tg_channel.is_unreachable(e):
+                # лид заблокировал бота / удалил аккаунт: снимаем догон, иначе планировщик
+                # пытался бы каждый тик. Напишет снова — таймеры взведутся как обычно.
+                logger.warning("Telegram: лид недоступен [%s]: %s", chat_id, e)
+                try:
+                    await db.update_lead_fields(chat_id, next_followup_at=None)
+                except Exception:
+                    logger.exception("не смогла снять догон недоступному лиду [%s]", chat_id)
+            else:
+                logger.exception("Telegram send_one failed: %s", chat_id)
+            await escalation.notify_error("sender.send_one", repr(e), chat_id)
+            return False
     try:
         async with httpx.AsyncClient(timeout=30) as client:
             r = await client.post(
@@ -114,7 +138,7 @@ async def send_one(chat_id: str, text: str) -> bool:
     except Exception as e:
         logger.exception("Wazzup send_one failed: chat_id=%s", chat_id)
         # technical-алерт (throttled внутри notify_error); не роняем отправку.
-        await escalation.notify_error("sender.send_one", repr(e), "wa_" + chat_id)
+        await escalation.notify_error("sender.send_one", repr(e), _alert_key(chat_id))
         return False
 
 
@@ -326,10 +350,25 @@ async def _send_content_uri(phone: str, url: str, where: str, delay: float,
     if not url:
         return False
     chat_id = phone.replace("wa_", "", 1)
+    since = _reply_started.get()
     await asyncio.sleep(delay)
+    if taken_over_since(phone, since):
+        logger.warning("медиа не отправлено [%s]: чат забрал человек", phone)
+        return False
     if caption:
         await send_one(chat_id, caption)
         await asyncio.sleep(1.0)  # короткая пауза перед самим медиа, как между обычными бабблами
+    if is_tg(phone):
+        # Telegram: фото/видео по публичной ссылке (тип по расширению)
+        try:
+            await tg_channel.send_typing(phone, "upload_video" if tg_channel.media_kind(url) == "video"
+                                         else "upload_photo")
+            await tg_channel.send_media(phone, url)
+        except Exception as e:
+            logger.exception("Telegram %s failed: %s", where, phone)
+            await escalation.notify_error(f"sender.{where}", repr(e), phone)
+            return False
+        return True
     payload = {
         "channelId": settings.wazzup_channel_id,
         "chatType": "whatsapp",
@@ -465,10 +504,41 @@ _interrupt_check: contextvars.ContextVar = contextvars.ContextVar("interrupt_che
 _interrupt_hit: contextvars.ContextVar = contextvars.ContextVar("interrupt_hit", default=None)
 
 
+_reply_started: contextvars.ContextVar = contextvars.ContextVar("reply_started", default=None)
+
+# Когда человек забрал чат (Аня: «Общаюсь лично» / «Бот больше не пишет» в CRM или боте «Лиды»,
+# ручное сообщение из CRM, ответ с телефона). Всё это идёт через этот же процесс, поэтому
+# хватает памяти: ответ бота, начатый раньше, дальше не отправляется — ни текст, ни медиа.
+# Смена режима самим ботом (эскалация, блок) сюда не пишется и его отправку не обрывает.
+_takeover_at: dict[str, float] = {}
+
+
+def note_human_takeover(phone: str) -> None:
+    """Отметить: человек только что забрал чат (бот не досылает начатый ответ)."""
+    key = canonical_phone(phone)
+    if key:
+        _takeover_at[key] = time.monotonic()
+
+
+def taken_over_since(phone: str, since: float | None) -> bool:
+    """Забрал ли человек чат после момента since (начало обработки/отправки)."""
+    if since is None:
+        return False
+    at = _takeover_at.get(canonical_phone(phone))
+    return at is not None and at >= since
+
+
+def _reply_started_at() -> float:
+    """Начало текущей обработки залпа (ставит main), вне её — сейчас."""
+    return _reply_started.get() or time.monotonic()
+
+
 def set_interrupt_check(fn) -> None:
-    """Включить проверку прерывания для текущей обработки (fn() → True: пришло новое)."""
+    """Включить проверку прерывания для текущей обработки (fn() → True: пришло новое).
+    Заодно запоминаем начало обработки — для проверки «чат забрал человек»."""
     _interrupt_check.set(fn)
     _interrupt_hit.set([False])
+    _reply_started.set(time.monotonic())
 
 
 def interrupted() -> bool:
@@ -487,10 +557,27 @@ def interrupted() -> bool:
     return now
 
 
+TYPING_REFRESH_SEC = 4.0   # «печатает» в Telegram гаснет через ~5 с — обновляем чаще
+
+
+async def _pause(phone: str, delay: float) -> None:
+    """Антибан-пауза перед пузырём; лиду из Telegram всё это время видно «печатает…»."""
+    if not is_tg(phone):
+        await asyncio.sleep(delay)
+        return
+    left = delay
+    while left > 0:
+        await tg_channel.send_typing(phone)
+        step = min(TYPING_REFRESH_SEC, left)
+        await asyncio.sleep(step)
+        left -= step
+
+
 async def send(phone: str, messages: list, allow_repeat_links: bool = False) -> int:
     """Отправить бабблы лиду последовательно с задержками. Вернуть число отправленных.
 
-    phone — 'wa_<digits>'; для Wazzup срезаем префикс. Успешные пишем в messages.
+    phone — 'wa_<digits>' (для Wazzup срезаем префикс) или 'tg_<id>' (Telegram, префикс
+    остаётся — по нему send_one выбирает канал). Успешные пишем в messages.
     Одно упавшее сообщение не прерывает остальные и не роняет вызов.
 
     allow_repeat_links — разрешить повтор уже отправленной ссылки (лид явно просит).
@@ -534,13 +621,19 @@ async def send(phone: str, messages: list, allow_repeat_links: bool = False) -> 
             clean = [SAFE_TEXT]          # лиду — безопасный текст без меток
     bubbles = clean
     sent = 0
+    since = _reply_started_at()
     for i, text in enumerate(bubbles):
-        await asyncio.sleep(compute_delay(text))
+        await _pause(phone, compute_delay(text))
         # Лид написал ещё раз, пока бот отвечал: устаревшие пузыри не шлём, уже ушедшие —
         # в истории; новый разбор возьмёт их в память (решение владелицы 2026-10-23).
         if interrupted():
             logger.info("отправка прервана [%s]: пришло новое сообщение лида — не шлю %d из %d",
                         phone, len(bubbles) - i, len(bubbles))
+            break
+        # Аня забрала чат, пока бот готовил/«печатал» ответ — остальное не шлём (2026-11-25).
+        if taken_over_since(phone, since):
+            logger.warning("отправка остановлена [%s]: чат забрал человек — не шлю %d из %d",
+                           phone, len(bubbles) - i, len(bubbles))
             break
         ok = await send_one(chat_id, text)
         if ok:
