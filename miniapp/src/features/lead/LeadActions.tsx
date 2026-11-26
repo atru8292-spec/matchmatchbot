@@ -13,15 +13,16 @@ interface Props {
   onMode: (m: LeadMode) => void;
   onToggleClient: () => void;
   onToggleStop: () => void;
+  telegramUrl?: string | null; // профиль лида из Telegram — написать лично (t.me/… или tg://user?id=…)
 }
 
 // Панель действий с карточки — всё одним тапом (принцип «меньше кликов»).
 // Терминология из блока 11: «Отвечает бот» / «Общаюсь лично», «Клиент из списка»,
 // «Бот больше не пишет». Действия — реальные мутации (см. LeadCard), busy их блокирует.
-export function LeadActions({ phone, mode, isClient, stopped, busy, onMode, onToggleClient, onToggleStop }: Props) {
-  const waLink = `https://wa.me/${phone.replace(/\D/g, "")}`;
-  // лид из Telegram-бота: ссылки на WhatsApp нет, писать ему — из этой карточки (через бота)
+export function LeadActions({ phone, mode, isClient, stopped, busy, onMode, onToggleClient, onToggleStop, telegramUrl }: Props) {
+  // лид из Telegram-бота: вместо WhatsApp — его профиль в Telegram (написать лично)
   const isTg = isTelegramLead(phone);
+  const chatLink = isTg ? telegramUrl ?? null : `https://wa.me/${phone.replace(/\D/g, "")}`;
 
   return (
     <div className="space-y-2.5">
@@ -53,16 +54,17 @@ export function LeadActions({ phone, mode, isClient, stopped, busy, onMode, onTo
 
       {/* Вторичные действия */}
       <div className="grid grid-cols-2 gap-2">
-        {!isTg && <a
-          href={waLink}
+        {chatLink && <a
+          href={chatLink}
           target="_blank"
           rel="noreferrer"
+          title={isTg ? "Сначала «Общаюсь лично» — иначе бот продолжит отвечать ему сам" : undefined}
           className="inline-flex h-11 items-center justify-center gap-2 rounded-control border border-line bg-surface px-4 text-[15px] font-medium text-ink transition-colors duration-150 ease-standard hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         >
-          <MessageCircle size={16} /> WhatsApp
+          <MessageCircle size={16} /> {isTg ? "Telegram" : "WhatsApp"}
         </a>}
         <Button
-          className={isTg ? "col-span-2" : undefined}
+          className={chatLink ? undefined : "col-span-2"}
           variant="secondary"
           size="md"
           disabled={busy}
@@ -72,6 +74,12 @@ export function LeadActions({ phone, mode, isClient, stopped, busy, onMode, onTo
           {isClient ? "Убрать из клиентов" : "В клиенты"}
         </Button>
       </div>
+
+      {isTg && chatLink && mode === "auto" && !stopped && (
+        <p className="px-1 text-xs text-muted">
+          Пишете ему лично в Telegram? Сначала нажмите «Общаюсь лично» — иначе бот продолжит отвечать сам.
+        </p>
+      )}
 
       {/* Стоп-бот / вернуть */}
       {stopped ? (

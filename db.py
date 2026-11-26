@@ -448,6 +448,19 @@ async def set_contact_phone(phone: str, number: str, overwrite: bool) -> None:
         raise
 
 
+async def set_tg_username(phone: str, username: str) -> None:
+    """@username лида из Telegram → extra_data.tg_username (написать ему лично, если номера нет;
+    2026-11-26). Пишем только при изменении — не трогаем updated_at на каждом сообщении."""
+    try:
+        await _get_pool().execute(
+            "UPDATE leads SET extra_data = COALESCE(extra_data, '{}'::jsonb) "
+            "|| jsonb_build_object('tg_username', $2::text), updated_at = now() "
+            "WHERE phone = $1 AND COALESCE(extra_data->>'tg_username', '') <> $2", phone, username)
+    except Exception:
+        logger.exception("set_tg_username failed: phone=%s", phone)
+        raise
+
+
 async def mark_anketa_saved(phone: str) -> None:
     """Пометить, что анкета лида записана в Sheet (extra_data.anketa_saved=true)."""
     try:

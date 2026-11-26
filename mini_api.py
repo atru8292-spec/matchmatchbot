@@ -31,6 +31,8 @@ import gcal
 import media
 import scheduler
 import sender
+import tg_channel
+from phones import is_tg
 import vision
 from mini_auth import require_admin
 
@@ -333,6 +335,16 @@ def _serialize_note(row: dict) -> dict:
     }
 
 
+def _telegram_profile(lead: dict) -> dict:
+    """telegramUsername / telegramUrl для лида из Telegram; WhatsApp-лиду — None."""
+    phone = lead.get("phone") or ""
+    if not is_tg(phone):
+        return {"telegramUsername": None, "telegramUrl": None}
+    extra = lead.get("extra_data") if isinstance(lead.get("extra_data"), dict) else {}
+    username = extra.get("tg_username")
+    return {"telegramUsername": username, "telegramUrl": tg_channel.profile_url(phone, username)}
+
+
 def _serialize_lead_detail(lead: dict, wl: Optional[dict], photos: list) -> dict:
     """Факты лида для карточки (без таймлайна — его отдаёт /history)."""
     stage = lead.get("funnel_stage")
@@ -358,6 +370,8 @@ def _serialize_lead_detail(lead: dict, wl: Optional[dict], photos: list) -> dict
         "contactPhone": (lead.get("extra_data") if isinstance(lead.get("extra_data"), dict)
                          else {}).get("contact_phone"),
         "email": lead.get("email"),
+        # профиль в Telegram — написать лично, если номера нет (2026-11-26)
+        **_telegram_profile(lead),
         "doNotContact": bool(lead.get("do_not_contact")),
         "clientReason": (wl or {}).get("reason"),
         "clientAddedBy": (wl or {}).get("added_by"),

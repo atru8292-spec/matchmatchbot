@@ -40,6 +40,7 @@ export function LeadInfo({ lead }: { lead: LeadDetail }) {
         <Fact label="Профессия" value={lead.profession} />
         <Fact label="Город" value={lead.city} />
         <Fact label="Телефон / WhatsApp" value={lead.contactPhone} />
+        <Fact label="Telegram" value={lead.telegramUsername ? `@${lead.telegramUsername}` : null} />
         <Fact label="Email" value={lead.email} />
         {lead.isClient && lead.clientReason && (
           <Fact label="Причина (клиент)" value={lead.clientReason} />

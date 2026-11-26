@@ -176,6 +176,7 @@ function LeadCardInner({ detail }: { detail: LeadDetail }) {
   const actions = (
     <LeadActions
       phone={phone}
+      telegramUrl={detail.telegramUrl}
       mode={detail.mode}
       isClient={detail.isClient}
       stopped={detail.doNotContact}

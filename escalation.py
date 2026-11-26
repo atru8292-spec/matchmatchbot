@@ -29,13 +29,21 @@ _last_sent: dict[tuple, float] = {}
 TG_CHAT_HINT = "в мини-CRM (лид из Telegram-бота)"
 
 
-def _wa_link(phone: str) -> str:
+def _wa_link(phone: str, lead: dict | None = None) -> str:
     """Кликабельная ссылка на чат: wa.me/<только цифры> (срезаем префикс wa_).
 
-    Лид из Telegram-бота: ссылки на чат нет (переписка идёт через бота, писать ему — из
-    мини-CRM, чтобы бот это видел), вместо ссылки — подсказка, где открыть."""
+    Лид из Telegram-бота: переписка идёт через бота, писать ему — из мини-CRM, чтобы бот это
+    видел. Если известны его @username или номер (2026-11-26) — добавляем, чтобы найти лично:
+    t.me/<username> (только по username: ссылка по id в алерте может не пройти из-за приватности)."""
     if is_tg(phone):
-        return TG_CHAT_HINT
+        extra = (lead or {}).get("extra_data")
+        extra = extra if isinstance(extra, dict) else {}
+        parts = [TG_CHAT_HINT]
+        if extra.get("tg_username"):
+            parts.append(f"лично: t.me/{extra['tg_username']} (сначала «Общаться лично»)")
+        if extra.get("contact_phone"):
+            parts.append(f"тел.: {extra['contact_phone']}")
+        return " · ".join(parts)
     digits = (phone or "").replace("wa_", "", 1)
     return f"https://wa.me/{digits}"
 
@@ -228,7 +236,7 @@ async def notify_escalation(lead: dict, reason: str, last_msg: str) -> None:
         f"{reason_line}\n"
         f'Последнее сообщение: "{last_msg}"\n'
         "⚠️ Бот уже замолчал — просто напиши в WhatsApp\n"
-        f"👉 Написать: {_wa_link((lead or {}).get('phone', ''))}"
+        f"👉 Написать: {_wa_link((lead or {}).get('phone', ''), lead)}"
     )
     phone = (lead or {}).get("phone", "")
     await _send_business_alert(text, lead_action_kb(phone) if phone else None, phone=(lead or {}).get("phone"))
@@ -259,7 +267,7 @@ async def notify_bot_silent(lead: dict, last_msg: str, cause: str,
     if detail:
         lines.append(f"Что не прошло проверку: {detail.strip()[:200]}")
     if phone:
-        lines.append(f"👉 Написать в WhatsApp: {_wa_link(phone)}")
+        lines.append(f"👉 Написать в WhatsApp: {_wa_link(phone, lead)}")
     await _send_business_alert("\n".join(lines), lead_action_kb(phone) if phone else None,
                                phone=phone)
 
@@ -269,7 +277,7 @@ async def notify_vip(lead: dict) -> None:
     text = (
         "🤍 Написал клиент из списка\n"
         f"{_lead_name(lead)}\n"
-        f"👉 Открыть чат: {_wa_link((lead or {}).get('phone', ''))}"
+        f"👉 Открыть чат: {_wa_link((lead or {}).get('phone', ''), lead)}"
     )
     phone = (lead or {}).get("phone", "")
     await _send_business_alert(text, vip_action_kb(phone) if phone else None, phone=(lead or {}).get("phone"))
@@ -320,7 +328,7 @@ async def notify_english_lead(lead: dict, last_msg: str, idioma: str = "англ
              f"{_lead_name(lead)} {number}".strip(),
              f"Сообщение: «{(last_msg or '').strip()[:300]}»"]
     if phone:
-        lines.append(f"👉 Открыть чат: {_wa_link(phone)}")
+        lines.append(f"👉 Открыть чат: {_wa_link(phone, lead)}")
     await _send_business_alert("\n".join(lines), vip_action_kb(phone) if phone else None, phone=phone)
 
 
@@ -338,7 +346,7 @@ async def notify_guest_list_issue(lead: dict, tab: str, reason: str) -> None:
         "📝 Гость не попал в лист ивента\n"
         f"Причина: {why}\n"
         f"Гость: {_lead_name(lead)}\n"
-        f"👉 Впиши вручную: {_wa_link((lead or {}).get('phone', ''))}"
+        f"👉 Впиши вручную: {_wa_link((lead or {}).get('phone', ''), lead)}"
     )
     await _send_business_alert(text, phone=(lead or {}).get("phone"))
 
@@ -349,7 +357,7 @@ async def notify_block(lead: dict, reason: str) -> None:
         "🔕 Бот прекратил диалог\n"
         f"Причина: {reason}\n"
         f"Лид: {_lead_name(lead)}\n"
-        f"👉 Посмотреть переписку: {_wa_link((lead or {}).get('phone', ''))}"
+        f"👉 Посмотреть переписку: {_wa_link((lead or {}).get('phone', ''), lead)}"
     )
     phone = (lead or {}).get("phone", "")
     await _send_business_alert(text, block_action_kb(phone) if phone else None, phone=(lead or {}).get("phone"))
@@ -361,7 +369,7 @@ async def notify_photo_review(lead: dict, reason: str) -> None:
         "📸 Фото на ручной проверке\n"
         f"Лид: {_lead_name(lead)}\n"
         f"Vision: {reason}\n"
-        f"👉 Открыть чат: {_wa_link((lead or {}).get('phone', ''))}"
+        f"👉 Открыть чат: {_wa_link((lead or {}).get('phone', ''), lead)}"
     )
     phone = (lead or {}).get("phone", "")
     await _send_business_alert(text, photo_action_kb(phone) if phone else None, phone=(lead or {}).get("phone"))
@@ -376,7 +384,7 @@ async def notify_payment(lead: dict, posible: bool = False, detalle: str | None 
         f"{head}\n"
         f"{_lead_name(lead)}\n"
         + (f"{detalle}\n" if detalle else "")
-        + f"👉 Проверь и подтверди: {_wa_link((lead or {}).get('phone', ''))}"
+        + f"👉 Проверь и подтверди: {_wa_link((lead or {}).get('phone', ''), lead)}"
     )
     phone = (lead or {}).get("phone", "")
     await _send_business_alert(text, payment_action_kb(phone) if phone else None,
@@ -392,7 +400,7 @@ async def notify_partial_answer(lead: dict, last_msg: str, preguntas: list[str])
         f"{_lead_name(lead)}\n"
         f"Сообщение: «{(last_msg or '')[:200]}»\n"
         f"Без ответа (нет проверенных фактов):\n{lista}\n"
-        f"👉 {_wa_link(phone)}"
+        f"👉 {_wa_link(phone, lead)}"
     )
     await _send_business_alert(text, lead_action_kb(phone) if phone else None, phone=phone)
 
@@ -405,7 +413,7 @@ async def notify_guest_paid(lead: dict, last_msg: str) -> None:
         "ℹ️ Гость ивента (оплатил) написал, бот молчит. Ответь ему сам(а)\n"
         f"{_lead_name(lead)}\n"
         f"Сообщение: «{(last_msg or '').strip()[:200]}»\n"
-        f"👉 {_wa_link(phone)}"
+        f"👉 {_wa_link(phone, lead)}"
     )
     await _send_business_alert(text, lead_action_kb(phone) if phone else None, phone=phone, also_dev=True)
 
@@ -420,7 +428,7 @@ async def notify_reembolso(lead: dict, last_msg: str) -> None:
         f"Стадия: {funnel.stage_label((lead or {}).get('funnel_stage'))}\n"
         f"Сообщение: «{(last_msg or '').strip()[:300]}»\n"
         "⚠️ Бот ответил «Déjame revisar tu caso…» и замолчал: дальше ты\n"
-        f"👉 {_wa_link(phone)}"
+        f"👉 {_wa_link(phone, lead)}"
     )
     await _send_business_alert(text, lead_action_kb(phone) if phone else None, phone=phone, also_dev=True)
 
@@ -430,7 +438,7 @@ async def notify_red_social(lead: dict, red: str) -> None:
     phone = (lead or {}).get("phone", "")
     lines = [f"📸 Вместо фото прислал соцсеть: {red}", _lead_name(lead)]
     if phone:
-        lines.append(f"👉 {_wa_link(phone)}")
+        lines.append(f"👉 {_wa_link(phone, lead)}")
     await _send_business_alert("\n".join(lines), lead_action_kb(phone) if phone else None, phone=phone)
 
 
@@ -439,7 +447,7 @@ async def notify_separado(lead: dict, estado: str) -> None:
     phone = (lead or {}).get("phone", "")
     lines = [f"💍 Написал, что {estado}: бот считает не в браке, разговор идёт дальше", _lead_name(lead)]
     if phone:
-        lines.append(f"👉 {_wa_link(phone)}")
+        lines.append(f"👉 {_wa_link(phone, lead)}")
     await _send_business_alert("\n".join(lines), lead_action_kb(phone) if phone else None, phone=phone)
 
 
@@ -450,7 +458,7 @@ async def notify_muchas_sin_respuesta(lead: dict, last_msg: str, n: int) -> None
     lines = [f"🙋 Много вопросов без ответа подряд ({n}), подключись", _lead_name(lead),
              f"Последний: «{(last_msg or '').strip()[:300]}»", "Бот ответил коротко и продолжает"]
     if phone:
-        lines.append(f"👉 {_wa_link(phone)}")
+        lines.append(f"👉 {_wa_link(phone, lead)}")
     await _send_business_alert("\n".join(lines), lead_action_kb(phone) if phone else None, phone=phone)
 
 
@@ -460,7 +468,7 @@ async def notify_tercero(lead: dict, last_msg: str) -> None:
     lines = ["👥 Пишет ассистент или родственник клиента: бот общается как с лидом, данные и фото — клиента",
              _lead_name(lead), f"Сообщение: «{(last_msg or '').strip()[:200]}»"]
     if phone:
-        lines.append(f"👉 {_wa_link(phone)}")
+        lines.append(f"👉 {_wa_link(phone, lead)}")
     await _send_business_alert("\n".join(lines), lead_action_kb(phone) if phone else None, phone=phone)
 
 
@@ -472,7 +480,7 @@ async def notify_feedback(lead: dict, texto: str, *, encuesta: bool) -> None:
             else "📝 Отзыв после ивента")
     lines = [f"{head}. Бот не отвечает, записал в заметки лида", _lead_name(lead), f"«{(texto or '').strip()[:500]}»"]
     if phone:
-        lines.append(f"👉 {_wa_link(phone)}")
+        lines.append(f"👉 {_wa_link(phone, lead)}")
     await _send_business_alert("\n".join(lines), lead_action_kb(phone) if phone else None, phone=phone)
 
 
@@ -514,7 +522,7 @@ async def notify_agenda_alerta(lead: dict, motivo: str, oferta: str | None = Non
     if oferta:
         lines.append(f"Бот предложил: «{oferta[:160]}»")
     if phone:
-        lines.append(f"👉 {_wa_link(phone)}")
+        lines.append(f"👉 {_wa_link(phone, lead)}")
     await _send_business_alert("\n".join(lines), lead_action_kb(phone) if phone else None,
                                phone=phone, also_dev=True)
 
@@ -531,17 +539,17 @@ async def notify_call_ready(lead: dict, last_msg: str, nombre: str | None = None
         # ссылка Meet уже ушла лиду (2026-10-27)
         head = (f"📞 {'Ивент: л' if evento else 'Л'}ид записан на звонок {cuando}"
                 + (f" (15 мин, ведёт {asignado or 'Рита'})" if evento else "") + f". Ссылка Meet ушла лиду: {meet}\n")
-        tail = f"👉 Открыть чат: {_wa_link(phone)}"
+        tail = f"👉 Открыть чат: {_wa_link(phone, lead)}"
     elif cuando and evento:
         # звонок перед ивентом (2026-10-27): 15 минут, ведёт Рита; в календаре — mm_tipo=evento в приватных свойствах
         head = f"📞 Ивент: лид записан на звонок {cuando} (15 мин, ведёт {asignado or 'Рита'}). Отправь ему ссылку на звонок\n"
-        tail = f"👉 Открыть чат: {_wa_link(phone)}"
+        tail = f"👉 Открыть чат: {_wa_link(phone, lead)}"
     elif cuando:
         head = f"📞 Лид записан на {cuando}. Отправь ему ссылку на звонок\n"
-        tail = f"👉 Открыть чат: {_wa_link(phone)}"
+        tail = f"👉 Открыть чат: {_wa_link(phone, lead)}"
     else:
         head = "📞 Лид готов к созвону\n⏰ Ответь лиду, он ждёт времени звонка\n"
-        tail = f"👉 Назначь время и пришли приглашение: {_wa_link(phone)}"
+        tail = f"👉 Назначь время и пришли приглашение: {_wa_link(phone, lead)}"
     text = (
         head +
         f"Имя: {nombre or _lead_name(lead)}\n"
@@ -563,7 +571,7 @@ async def notify_call_request(lead: dict, last_msg: str, manual_ok: bool = True)
               "❗️ Ручной режим НЕ включился (сбой) — нажми «Общаться лично», иначе бот ответит лиду")
     text = (
         "📞 Лид просит позвонить\n"
-        f"{_lead_name(lead)} · {_wa_link(phone)}\n"
+        f"{_lead_name(lead)} · {_wa_link(phone, lead)}\n"
         f'Последнее сообщение: "{last_msg}"\n'
         f"{status}"
     )
@@ -578,7 +586,7 @@ async def notify_companion_question(lead: dict, last_msg: str, manual_ok: bool =
               "❗️ Ручной режим НЕ включился (сбой) — нажми «Общаться лично», иначе бот ответит лиду")
     text = (
         "👥 Лид спрашивает про спутника (друг, пара, группа)\n"
-        f"{_lead_name(lead)} · {_wa_link(phone)}\n"
+        f"{_lead_name(lead)} · {_wa_link(phone, lead)}\n"
         f'Последнее сообщение: "{last_msg}"\n'
         f"{status}"
     )
@@ -592,7 +600,7 @@ async def notify_optout(lead: dict) -> None:
         "🛑 Лид отписался (opt-out)\n"
         f"{_lead_name(lead)}\n"
         "Больше не пишем этому номеру. Если это ошибка — «Вернуть боту».\n"
-        f"👉 Чат: {_wa_link((lead or {}).get('phone', ''))}"
+        f"👉 Чат: {_wa_link((lead or {}).get('phone', ''), lead)}"
     )
     phone = (lead or {}).get("phone", "")
     await _send_business_alert(text, block_action_kb(phone) if phone else None, phone=(lead or {}).get("phone"))
@@ -608,7 +616,7 @@ async def notify_videocall_booked(lead: dict, when_text: str, assignee: str | No
         f"🕐 {when_text}\n"
         + (f"👤 Ведёт: {assignee}\n" if assignee else "")
         + "⚠️ Отправь лиду ссылку на видеозвонок\n"
-        f"👉 Написать: {_wa_link((lead or {}).get('phone', ''))}"
+        f"👉 Написать: {_wa_link((lead or {}).get('phone', ''), lead)}"
     )
     phone = (lead or {}).get("phone", "")
     await _send_business_alert(text, videocall_action_kb(phone) if phone else None, phone=(lead or {}).get("phone"))

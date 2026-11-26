@@ -1425,6 +1425,17 @@ async def _handle_tg_update(update: dict) -> None:
         return
     await _ingest(nm)
     await _save_tg_phone(nm)
+    await _save_tg_username(nm.phone, tg_channel.username_of(update))
+
+
+async def _save_tg_username(phone: str, username: str | None) -> None:
+    """@username в карточку: если номера нет, Аня всё равно найдёт его в Telegram. Сбой — лог."""
+    if not username:
+        return
+    try:
+        await db.set_tg_username(phone, username)
+    except Exception:
+        logger.exception("tglead [%s]: username не сохранён", phone)
 
 
 async def _tg_keyboard_kw(phone: str, lead: dict, result: dict, messages: list) -> dict:

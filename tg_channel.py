@@ -60,6 +60,24 @@ def _user_name(user: dict) -> str:
     return name or "TG Lead"
 
 
+_USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{4,32}$")
+
+
+def username_of(update: dict) -> str | None:
+    """@username автора (без @) или None — у многих в Telegram его нет."""
+    user = ((update or {}).get("message") or {}).get("from") or {}
+    u = user.get("username")
+    return u if isinstance(u, str) and _USERNAME_RE.match(u) else None
+
+
+def profile_url(phone: str, username: str | None) -> str:
+    """Ссылка на профиль лида (написать ему лично, 2026-11-26): t.me/<username>; без username —
+    tg://user?id=<id> (откроется в приложении Telegram, если его приватность это разрешает)."""
+    if username and _USERNAME_RE.match(username):
+        return f"https://t.me/{username}"
+    return f"tg://user?id={chat_id_of(phone)}"
+
+
 def sender_id(update: dict) -> int | None:
     """user_id автора личного сообщения (None — не личное сообщение/не message)."""
     msg = update.get("message") if isinstance(update, dict) else None

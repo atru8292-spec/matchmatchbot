@@ -460,3 +460,67 @@ class TestAnketaPhone:
     async def test_wa_unchanged(self, monkeypatch):
         lead = {"phone": "wa_5215512345678", "name": "Juan"}
         assert await self._run(monkeypatch, "wa_5215512345678", lead) == "+5215512345678"
+
+
+# ===== найти лида без номера: @username и ссылка на профиль =====
+
+class TestTelegramProfile:
+    def test_username_of(self):
+        assert tg_channel.username_of(_upd(text="hola")) == "juanp"
+
+    def test_username_absent(self):
+        u = _upd(text="hola")
+        u["message"]["from"].pop("username")
+        assert tg_channel.username_of(u) is None
+
+    def test_username_garbage_rejected(self):
+        u = _upd(text="hola")
+        u["message"]["from"]["username"] = "a b<script>"
+        assert tg_channel.username_of(u) is None
+
+    def test_profile_url(self):
+        assert tg_channel.profile_url("tg_777", "juanp") == "https://t.me/juanp"
+        assert tg_channel.profile_url("tg_777", None) == "tg://user?id=777"
+
+    def test_crm_detail_profile(self):
+        d = mini_api._serialize_lead_detail({"phone": "tg_777", "extra_data": {"tg_username": "juanp"}}, None, [])
+        assert d["telegramUsername"] == "juanp" and d["telegramUrl"] == "https://t.me/juanp"
+
+    def test_crm_detail_profile_by_id(self):
+        d = mini_api._serialize_lead_detail({"phone": "tg_777"}, None, [])
+        assert d["telegramUsername"] is None and d["telegramUrl"] == "tg://user?id=777"
+
+    def test_crm_detail_wa_none(self):
+        d = mini_api._serialize_lead_detail({"phone": "wa_5215512345678"}, None, [])
+        assert d["telegramUrl"] is None
+
+    def test_alert_link_with_username_and_phone(self):
+        lead = {"phone": "tg_777", "extra_data": {"tg_username": "juanp", "contact_phone": "+52155"}}
+        t = escalation._wa_link("tg_777", lead)
+        assert "t.me/juanp" in t and "+52155" in t and escalation.TG_CHAT_HINT in t
+
+    def test_alert_link_no_id_link_in_alert(self):
+        # ссылку по id в алерт не ставим (приватность может уронить сообщение)
+        assert "tg://" not in escalation._wa_link("tg_777", {"phone": "tg_777"})
+
+    def test_alert_link_wa_unchanged(self):
+        assert escalation._wa_link("wa_5215512345678", {}) == "https://wa.me/5215512345678"
+
+
+@pytest.mark.asyncio
+class TestSaveUsername:
+    async def test_saved(self, monkeypatch):
+        s = AsyncMock()
+        monkeypatch.setattr(db, "set_tg_username", s)
+        await main._save_tg_username("tg_777", "juanp")
+        s.assert_awaited_once_with("tg_777", "juanp")
+
+    async def test_none_no_write(self, monkeypatch):
+        s = AsyncMock()
+        monkeypatch.setattr(db, "set_tg_username", s)
+        await main._save_tg_username("tg_777", None)
+        s.assert_not_awaited()
+
+    async def test_error_swallowed(self, monkeypatch):
+        monkeypatch.setattr(db, "set_tg_username", AsyncMock(side_effect=RuntimeError("db")))
+        await main._save_tg_username("tg_777", "juanp")   # не бросает

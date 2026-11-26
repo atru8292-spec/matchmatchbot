@@ -53,6 +53,8 @@ export interface LeadDetail extends Lead {
   firstMessageAt: string | null;
   contactPhone: string | null; // номер, который дал лид из Telegram (extra_data.contact_phone)
   email: string | null;
+  telegramUsername: string | null; // @username лида из Telegram (без @), если есть
+  telegramUrl: string | null; // профиль: t.me/<username> или tg://user?id=<id>
   doNotContact: boolean; // «бот больше не пишет» (stop)
   clientReason: string | null; // причина, если в списке клиентов
   clientAddedBy: string | null;
