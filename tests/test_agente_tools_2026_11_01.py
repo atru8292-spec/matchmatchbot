@@ -160,7 +160,9 @@ async def test_anketa_not_repeated_right_after_greeting(monkeypatch):
     agencia(d)
     res = await d.say("¿Y dónde viven?")
     # решение владелицы 2026-11-03: один короткий вопрос о недостающем — следующий шаг, не повтор анкеты
-    assert all_text(res) == ["Algunas viven en sus países 😊", "Platícame un poco de ti, eres soltero? cuántos años tienes?"]
+    # 2026-11-26 (владелица: «не дожимать»): анкета была в приветствии, он спросил своё — вместо повторной анкеты
+    # её лёгкий вопрос о нём
+    assert all_text(res) == ["Algunas viven en sus países 😊", at.PREGUNTA_LIGERA]
     assert not g.correcciones
 
 

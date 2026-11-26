@@ -192,3 +192,33 @@ def test_donde_hint_her_rule():
     s = {**S_EV, "event_address": "Cancún"}
     assert at.textos_por_pregunta("donde es exactamente?", "sin_definir", s)["donde_evento"] == ["Es en Cancún."]
     assert "donde_evento" not in at.textos_por_pregunta("donde vives?", "sin_definir", s)
+
+
+# ───── не дожимать анкетой (стенд 2026-11-26: «me retiro de molestarte» → «eres soltero?») ─────
+
+def _turno(texto, previo):
+    mem = {"prior": [{"direction": "inbound", "sender": "lead", "text": "hola"},
+                     {"direction": "outbound", "sender": "anna", "text": previo},
+                     {"direction": "inbound", "sender": "lead", "text": texto}], "datos_turno": {}}
+    return at.Turno({"phone": "tg_1"}, mem, texto, "sin_definir", {}, [], None)
+
+
+ANK = "Platicame de ti - eres soltero? tu edad? a que te dedicas?"
+
+
+def test_no_reask_after_unanswered(monkeypatch):
+    t = _turno("ok creo que me retiro de molestarte jaja", ANK)
+    out = at.sin_redoblar_datos(t, ["jaja no es molestia, tranquilo", "eres soltero?"])
+    assert out[0] == "jaja no es molestia, tranquilo" and "eres soltero?" not in out
+    assert out[-1] == at.PREGUNTA_LIGERA
+
+
+def test_reask_ok_when_he_asks_for_call():
+    t = _turno("platicamos, no a las 12, como a las 3 la llamada", ANK)
+    out = at.sin_redoblar_datos(t, ["antes de agendar la llamada, eres soltero? y cuantos años tienes?"])
+    assert out == ["antes de agendar la llamada, eres soltero? y cuantos años tienes?"]
+
+
+def test_untouched_when_not_asked_before():
+    t = _turno("ok jaja", "hola, como estas?")
+    assert at.sin_redoblar_datos(t, ["eres soltero?"]) == ["eres soltero?"]

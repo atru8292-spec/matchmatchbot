@@ -649,6 +649,34 @@ def textos_por_pregunta(texto: str, tipo: str, settings: dict) -> dict:
     return out
 
 
+def sin_redoblar_datos(t: "Turno", burbujas: list) -> list:
+    """Данные спросили в прошлом ответе, он на это ничего не дал и звонок не просит (шутит, прощается, спрашивает
+    своё) — вопрос анкеты из ответа модели убираем; если шага не осталось — её лёгкий вопрос о нём (живой стенд
+    2026-11-26: «me retiro de molestarte» → «eres soltero?»). Просит звонок — спросить недостающее можно (её правило)."""
+    falta = set(agente.faltan_datos(t._lead_q())) & set(_DATOS)
+    dio_algo = any(k in (t.mem.get("datos_turno") or {}) or k in t.datos for k in _DATOS)
+    previo = (_turnos_bot(t.mem) or [[]])[0]
+    if not falta or dio_algo or agente.quiso_llamada(t.mem, t.texto) \
+            or not any(_pide_datos(b, falta) for b in previo):
+        return burbujas
+    out = []
+    for b in burbujas:
+        if isinstance(b, str) and _pide_datos(b, falta):
+            # только вопросы-данные; остальной текст пузыря оставляем
+            resto = " ".join(f for f in re.split(r"(?<=[.!?])\s+", b)
+                             if f.strip() and not _pide_datos(f, falta)).strip()
+            if resto:
+                out.append(resto)
+            continue
+        out.append(b)
+    # лёгкий вопрос — только если не было двух вопросов-данных подряд (решение 2026-11-03: после двух — без шага)
+    if out and not tiene_paso(t, out) and not insiste_datos(t, falta):
+        nrec = " ".join(antirepeticion.normalizar(x) for x in previo)
+        if antirepeticion.normalizar(PREGUNTA_LIGERA)[:30] not in nrec:
+            out.append(PREGUNTA_LIGERA)
+    return out or burbujas
+
+
 def descripcion_evento(lead: dict, mem: dict, ruta: str, settings: dict) -> list[str]:
     """Её описание ивента (greeting_event без «Hola, soy Anna» и анкеты), с реальными датой и местом:
     лид после общего приветствия выбрал ивент, ивент впереди, описание ещё не звучало. Иначе []."""
@@ -2063,6 +2091,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
             falta_p = None
         if falta_p and not revisar(t, [falta_p], interes.tarjeta_evento(settings)):
             burb.append(falta_p)                                   # модель так и не добавила шаг — кодом
+    burb = sin_redoblar_datos(t, burb)
     literales = {x for ts in _textos().values() for x in ts} | set(t.suyos)
     mensajes = sin_repetir(sin_pagina_sin_link(list(saludo or []) + sin_emoji_seguido(sin_invertidos(t, burb), mem,
                                                                                          literales)))
