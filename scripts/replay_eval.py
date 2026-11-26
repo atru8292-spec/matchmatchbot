@@ -40,7 +40,7 @@ import db  # noqa: E402
 import gcal  # noqa: E402
 import sender  # noqa: E402
 
-MAX_USD = float(os.environ.get("REPLAY_MAX_USD", "1.5"))
+MAX_USD = float(os.environ.get("REPLAY_MAX_USD", "0.5"))
 # пауза между ходами: ключ OpenAI общий с рабочим ботом, без пауз стенд ловит 429 (2026-11-26)
 PAUSA = float(os.environ.get("REPLAY_PAUSE_SEC", "8"))
 EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF☀-➿]")
@@ -243,6 +243,8 @@ FAQ = [  # частые вопросы и возражения лидов из �
 ]
 
 # владелица 2026-11-26: «не скрывай данные» — имена и ники видны; номера и почты прячем (для оценки ответов не нужны)
+_GASTO = {"traduccion": 0.0, "faq": 0.0}
+
 _MASK = [(re.compile(r"\S+@\S+\.\w+"), "[email]"), (re.compile(r"\+?\d[\d\s\-()]{7,}\d"), "[номер]")]
 
 
@@ -260,6 +262,7 @@ async def traducir(textos: list[str]) -> list[str]:
     """Испанский → русский (gpt-4.1-mini, JSON). Сбой — пустые строки."""
     if not textos:
         return []
+    cost = rag.Cost()
     sistema = ("Traduce cada texto del español al ruso, natural y fiel, sin explicar nada. Conserva [номер], [email], "
                "los nombres, links y emojis tal cual. Responde JSON: {\"ru\": [\"...\", ...]} con el mismo "
                "número y orden de textos.")
@@ -269,13 +272,14 @@ async def traducir(textos: list[str]) -> list[str]:
         ru = []
         for intento in range(4):                       # лимит OpenAI (429) — подождать и повторить
             try:
-                r = await rag._chat("gpt-4.1-mini", sistema, {"textos": lote}, rag.Cost(), max_tokens=6000,
+                r = await rag._chat("gpt-4.1-mini", sistema, {"textos": lote}, cost, max_tokens=6000,
                                     temperature=0)
                 ru = r.get("ru") or []
                 break
             except Exception:
                 await asyncio.sleep(15 * (intento + 1))
         out += [str(x) for x in ru] + [""] * (len(lote) - len(ru))
+    _GASTO["traduccion"] += cost.usd
     return out
 
 
@@ -303,6 +307,7 @@ async def run_faq() -> list[dict]:
             r = await rag.generate_reply({"phone": phone, "funnel_stage": "new", "extra_data": {}}, [], q)
         finally:
             db.get_conversation_history = real_hist
+        _GASTO["faq"] += float((r.get("rag_meta") or {}).get("usd") or 0)
         bubbles = sender.un_emoji([b for b in (r.get("messages") or []) + (r.get("after_media") or [])
                                    if isinstance(b, str)])
         silencio = r.get("action") != "respond" or not bubbles
@@ -361,11 +366,19 @@ async def main() -> int:
     ap.add_argument("--json", help="подробности (тексты лидов!) — только локальный файл на сервере")
     ap.add_argument("--informe", help="отчёт владелице: маскировка + перевод на русский + частые вопросы (JSON)")
     args = ap.parse_args()
+    from scripts import test_budget
+    # оценка: ~$0.015 за ход агента (+ частые вопросы и перевод для отчёта)
+    estimate = args.convs * args.turns * 0.015 + (len(FAQ) * 0.02 + 0.05 if args.informe else 0)
     await db.init_pool()
     try:
-        rep = await run(args.convs, args.turns, args.seed)
-        faq = await run_faq() if args.informe else []
-        inf = await informe(rep, faq) if args.informe else None
+        await test_budget.check(min(estimate, MAX_USD))
+        rep, faq, inf = {"usd": 0}, [], None
+        try:
+            rep = await run(args.convs, args.turns, args.seed)
+            faq = await run_faq() if args.informe else []
+            inf = await informe(rep, faq) if args.informe else None
+        finally:
+            await test_budget.spend(float(rep.get("usd") or 0) + _GASTO["faq"] + _GASTO["traduccion"])
     finally:
         await db.close_pool()
     print(resumen(rep))

@@ -305,9 +305,15 @@ async def check_wa_never_asks_whatsapp():
     check("WhatsApp: номер не просит", ok, " | ".join(msgs))
 
 
+SMOKE_COST_USD = 0.30          # оценка прогона (старый путь ai.py расход не считает) — бюджет тестов
+
+
 async def main() -> None:
     await db.init_pool()
     ai._system_prompt_cache = None
+    from scripts import test_budget
+    await test_budget.check(SMOKE_COST_USD)
+    await test_budget.spend(SMOKE_COST_USD)
     try:
         print("=== chequeos deterministas (filters.py, sin AI) ===")
         check_scam_skepticism_not_blocked()
