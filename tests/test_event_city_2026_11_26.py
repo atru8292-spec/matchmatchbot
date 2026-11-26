@@ -90,3 +90,46 @@ def test_cdmx_address_keeps_text():
     assert rag.event_city({"event_address": "Polanco, CDMX"}) == ""
     assert rag.event_city({"event_address": "Polanco, cdmx"}) == ""
     assert "próximo evento en CDMX" in _evento({**BASE, "event_address": "Polanco, CDMX"})
+
+
+# ───────── патч фактов базы знаний (scripts/patch_event_cancun_2026_12) ─────────
+
+from scripts import patch_event_cancun_2026_12 as patch  # noqa: E402
+
+CDMX = {fid: cdmx for fid, (cdmx, _) in patch.FACTS.items()}
+CANCUN = {fid: cancun for fid, (_, cancun) in patch.FACTS.items()}
+
+
+def test_patch_applies_all_four():
+    changes, errors = patch.plan(CDMX, revert=False)
+    assert errors == [] and changes == CANCUN
+
+
+def test_patch_idempotent():
+    assert patch.plan(CANCUN, revert=False) == ({}, [])
+
+
+def test_patch_revert():
+    changes, errors = patch.plan(CANCUN, revert=True)
+    assert errors == [] and changes == CDMX
+
+
+def test_patch_refuses_unexpected_text():
+    changes, errors = patch.plan({**CDMX, "event_city": "otro texto"}, revert=False)
+    assert errors and "event_city" in errors[0]
+
+
+def test_patch_missing_record_is_error():
+    cur = dict(CDMX)
+    cur.pop("event_frequency")
+    assert patch.plan(cur, revert=False)[1] == ["event_frequency: записи нет"]
+
+
+def test_cancun_facts_no_cdmx_women():
+    assert "CDMX" not in CANCUN["event_women_profile"] and "Ciudad" not in CANCUN["event_women_location"]
+    assert "enero en CDMX" in CANCUN["event_city"] and "Cancún" in CANCUN["event_city"]
+
+
+def test_ambos_primero_no_city_for_women():
+    import interes
+    assert not any("viven en CDMX" in b for b in interes.AMBOS_PRIMERO)

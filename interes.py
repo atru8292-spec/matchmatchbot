@@ -34,7 +34,8 @@ PREGUNTA_PREFERENCIA = "¿Qué te interesa más, el evento o la búsqueda person
 AMBOS_PRIMERO = [
     "¡Hola! Soy Anna, fundadora de Match Match Agency 🤍",
     "El [event_weekday] [event_date] tenemos Slavic-Latino Connect Night en [event_address]: una noche "
-    "para conocer en persona a mujeres eslavas solteras que viven en CDMX y buscan una relación seria. "
+    # без «que viven en CDMX» (2026-11-26: ивент в Канкуне; про город девушек не говорим)
+    "para conocer en persona a mujeres eslavas solteras que buscan una relación seria. "
     "[event_theme_phrase]",
     "Y si prefieres algo más personal, también puedo presentarte mujeres que seleccione especialmente "
     "para ti.\n" + PREGUNTA_PREFERENCIA,
