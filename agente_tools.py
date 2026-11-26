@@ -1883,7 +1883,11 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         return rag._silent(motivo, kind=rag.FUERA_DE_BASE, rag_meta={**meta, "fuentes": ["peligro"]})
     if rag.tema_fuera_de_base(texto) == "остались ли места":
         if settings.get("event_seats_available") == "1":
-            return rag._result([rag.SEATS_YES], rag_meta={**meta, "fuentes": ["event_seats"], "literal": True})
+            # и следующий шаг, как у Ани: её анкета, если данных нет и анкету ещё не спрашивали (2026-11-26)
+            paso = [_textos()["anketa_evento"][0]] if agente.faltan_datos({**lead, **(mem["datos_turno"] or {})}) \
+                and not agente.anketa_pedida(mem) else []
+            return rag._result([rag.SEATS_YES] + paso, extracted=rag.con_datos({}, mem),
+                               rag_meta={**meta, "fuentes": ["event_seats"], "literal": True})
         return rag._silent("лид спрашивает про места", kind=rag.FUERA_DE_BASE, rag_meta={**meta, "fuentes": ["seats"]})
     if servicio.ya_sale_con_alguien(texto) or agente._CON_ALGUIEN_RE.search(texto):
         return agente.suerte(meta)

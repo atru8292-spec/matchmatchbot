@@ -2886,7 +2886,7 @@ def venta_tras_datos(lead: dict, merged: dict, mem: dict, by_id: dict, user_text
 PHOTO_FIRST_THANKS = "¡Gracias por tu foto! 😊"
 DUDA_OPENER = "Claro, sin problema 🤍"
 PAYMENT_QUESTION = "¿Prefieres pagar con tarjeta o con transferencia?"
-SEATS_YES = "Todavía hay lugares disponibles 🤍"
+SEATS_YES = "si, claro! todavia hay lugares 🤍"   # в её стиле (решение владелицы 2026-11-26: «да, конечно»)
 _PAY_ASK_RE = re.compile(r"\btarjeta|transferencia|c[oó]mo\s+(?:te\s+|les\s+)?(?:pago|se\s+paga|puedo\s+pagar|"
                          r"lo\s+pago|hago\s+el\s+pago)|forma\s+de\s+pago|m[eé]todos?\s+de\s+pago|"
                          r"d[oó]nde\s+(?:pago|deposito)", re.IGNORECASE)

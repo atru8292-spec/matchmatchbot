@@ -39,7 +39,8 @@ EVENT_DAY = date(2026, 12, 9)
 FACTS = {
     "event_city": (
         ("Por ahora los eventos son en Ciudad de México.", None, None),
-        ("El próximo evento es en Cancún. Si el cliente no está en Cancún o no puede ir, "
+        # 2026-11-26 (владелица): звать всех, где бы ни жил — «они же могут прилететь»
+        ("El próximo evento es en Cancún y pueden venir de cualquier ciudad. Si el cliente no puede ir, "
          "el siguiente evento es en enero en CDMX.", EVENT_DAY, UPDATED_BY),
     ),
     "event_frequency": (

@@ -127,3 +127,9 @@ def test_sin_repetir_keeps_new_info_and_short():
     msgs = ["el evento es el 9 de diciembre en cancun.", "el boleto cuesta 6000 y el evento es en cancun el 9"]
     assert at.sin_repetir(msgs) == msgs
     assert at.sin_repetir(["hola", "hola"]) == ["hola", "hola"]          # короткое не трогаем
+
+
+# ───── места на ивенте (владелица 2026-11-26: «пусть говорит да, конечно») ─────
+
+def test_seats_text_her_style():
+    assert rag.SEATS_YES.startswith("si, claro") and "¡" not in rag.SEATS_YES and "¿" not in rag.SEATS_YES
