@@ -69,6 +69,9 @@ def _textos() -> dict[str, list[str]]:
         # «caro» (servicio.CARO, «…te platico del costo?») агенту не даём: на сомнение и «es caro» в агентстве — факт про
         # подбор и около 180 пар и один шаг, без звонка о цене (решение владелицы 2026-11-03)
         "catalogo": [servicio.CATALOGO],
+        # её ответ на «фото девушек заранее?» для ивента (переписки Ани, разбор 2026-11-26)
+        "catalogo_evento": ["por temas de seguridad no podemos compartir fotos de las chicas, pero te puedo ensenar "
+                            "fotos de los eventos anteriores"],
         "no_puede_evento": [agente.NO_PUEDE_EVENTO],
         "fuera_ciudad": [servicio.FUERA_SIN_CIUDAD],
         "extranjeros": ["Claro, también ayudamos a hombres de otros países"],
@@ -598,6 +601,31 @@ def respuestas_sueltas(texto: str, mem: dict, ya: dict) -> dict:
             if 3 <= len(prof) <= 60 and re.search(r"[a-záéíóúñ]{3}", prof, re.IGNORECASE) \
                     and not _NO_PROFESION_RE.search(prof) and prof.lower() not in _NO_DATO:
                 out["profession"] = prof
+    return out
+
+
+_FOTOS_CHICAS_RE = re.compile(r"\bfotos?\s+(?:de\s+)?(?:las|unas|algunas)?\s*(?:chicas|mujeres|muchachas|candidatas)|"
+                             r"\bver\s+(?:a\s+)?(?:las|unas)\s+(?:chicas|mujeres)|\bcat[aá]logo\b", re.IGNORECASE)
+_COMO_FUNCIONA_SERV_RE = re.compile(r"c[oó]mo\s+funciona\w*\b[^?]{0,40}(?:b[uú]squeda|servicio|agencia|personaliz|"
+                                    r"matchmak)|(?:b[uú]squeda|servicio|agencia)\s+personalizad\w*[^?]{0,20}c[oó]mo\s+"
+                                    r"funciona", re.IGNORECASE)
+_PRECIO_RE = re.compile(r"\bcu[aá]nto\s+(?:cuesta|sale|vale|es|cobran)|\bprecios?\b|\bcostos?\b", re.IGNORECASE)
+
+
+def textos_por_pregunta(texto: str, tipo: str, settings: dict) -> dict:
+    """Её готовые тексты на частые вопросы, по словам лида (не по поиску по базе): «как работает подбор»,
+    «фото девушек», «сколько стоит» пока интерес не ясен (обе цены)."""
+    out: dict = {}
+    if _COMO_FUNCIONA_SERV_RE.search(texto):
+        out["como_funciona"] = _textos()["como_funciona"]
+    if _FOTOS_CHICAS_RE.search(texto):
+        out["catalogo_evento" if tipo == "evento" else "catalogo"] = \
+            _textos()["catalogo_evento" if tipo == "evento" else "catalogo"]
+    if _PRECIO_RE.search(texto) and tipo == "sin_definir" and interes.evento_vigente(settings):
+        precio_ev = agente.render("[event_precio]", settings)
+        if precio_ev:
+            out["precio_ambos"] = [f"el evento cuesta {precio_ev}, y la busqueda personalizada se depende de tus "
+                                   "necesidades"]
     return out
 
 
@@ -1736,6 +1764,10 @@ async def preparar(t: Turno) -> dict:
         t.listos["para_que_foto"] = _textos()["para_que_foto_evento" if evento else "para_que_foto"]
     if servicio.pregunta_para_que_llamada(t.texto or ""):
         t.listos["para_que_llamada"] = _textos()["para_que_llamada"]     # её текст, не своими словами (C26)
+    # частые вопросы — её текст кодом, а не через поиск по базе (поиск по «cuando_usar» их не находил, модель
+    # отвечала мимо: стенд 2026-11-26)
+    rama_t = {"evento": "evento", "servicio": "agencia"}.get(t.ruta, "sin_definir")
+    t.listos.update(textos_por_pregunta(t.texto or "", rama_t, t.settings))
     extra["textos_de_anna_para_este_paso"] = t.listos
     # то, что защита кодом всё равно не пропустит, — заранее (меньше переписываний)
     no = anketa_bloqueada(t)

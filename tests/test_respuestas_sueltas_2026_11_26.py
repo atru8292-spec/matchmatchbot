@@ -133,3 +133,28 @@ def test_sin_repetir_keeps_new_info_and_short():
 
 def test_seats_text_her_style():
     assert rag.SEATS_YES.startswith("si, claro") and "¡" not in rag.SEATS_YES and "¿" not in rag.SEATS_YES
+
+
+# ───── частые вопросы: её текст кодом (стенд 2026-11-26: поиск по базе их не находил) ─────
+
+S_EV = {"event_active": "1", "event_date": "2099-12-09", "event_price_nonmember": "6000", "event_price_old": "9,000"}
+
+
+def test_como_funciona_busqueda():
+    assert "como_funciona" in at.textos_por_pregunta("como funciona lo de la busqueda personalizada?", "sin_definir", S_EV)
+
+
+def test_fotos_chicas_by_route():
+    assert "catalogo_evento" in at.textos_por_pregunta("puedo ver fotos de las chicas antes?", "evento", S_EV)
+    assert "catalogo" in at.textos_por_pregunta("puedo ver fotos de las chicas antes?", "agencia", S_EV)
+
+
+def test_precio_both_only_when_route_unknown():
+    out = at.textos_por_pregunta("cuanto cuesta?", "sin_definir", S_EV)
+    assert "6,000" in out["precio_ambos"][0] and "depende" in out["precio_ambos"][0]
+    assert at.textos_por_pregunta("cuanto cuesta?", "evento", S_EV) == {}
+    assert at.textos_por_pregunta("cuanto cuesta?", "sin_definir", {**S_EV, "event_active": "0"}) == {}
+
+
+def test_no_hints_on_plain_text():
+    assert at.textos_por_pregunta("hola, soy Juan", "sin_definir", S_EV) == {}
