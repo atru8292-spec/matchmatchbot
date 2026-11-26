@@ -38,6 +38,9 @@ export function TodayScreen({ onOpenLead, onTab, userName }: {
       </p>
       {nothing && <p className="mt-8 text-[15px] text-muted">{userName ? t("today.allDoneNamed", { name: userName }) : t("today.allDone")}</p>}
 
+      {/* компьютер: слева кто ждёт ответа, справа итоги, созвоны и задачи (ревью 2026-11-27) */}
+      <div className="grid gap-x-8 lg:grid-cols-2">
+        <div>
       {(waiting.data?.leads.length ?? 0) > 0 && (
         <Block title={t("today.waiting", { n: waiting.data!.waiting })} danger onMore={() => onTab("leads")}>
           <ul className="divide-y divide-line">
@@ -56,6 +59,8 @@ export function TodayScreen({ onOpenLead, onTab, userName }: {
         </Block>
       )}
 
+        </div>
+        <div>
       {awaiting.length > 0 && (
         <Block title={t("today.markOutcome", { n: awaiting.length })} danger onMore={() => onTab("calls")}>
           <ul className="divide-y divide-line">
@@ -96,6 +101,8 @@ export function TodayScreen({ onOpenLead, onTab, userName }: {
           <TaskList tasks={tasks} onOpenLead={onOpenLead} />
         </section>
       )}
+        </div>
+      </div>
     </div>
   );
 }

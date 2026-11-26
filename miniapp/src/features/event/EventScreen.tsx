@@ -154,12 +154,12 @@ function EventForm({ initial }: { initial: EventSettings }) {
               leading={<MapPin size={18} />}
             />
           </Field>
-          <Field label={t("ev.price")} error={err.priceNonmember} hint={t("ev.priceHint")}>
+          <Field label={t("ev.price")} error={err.priceNonmember}>
             <Input value={priceNonmember} onChange={(e) => setPriceNonmember(e.target.value)}
               placeholder="5,000" inputMode="numeric" leading={<Tag size={18} />} />
           </Field>
           <Field label={t("ev.oldPrice")} error={err.priceOld}
-            hint={t("ev.oldPriceHint")}>
+           >
             <Input value={priceOld} onChange={(e) => setPriceOld(e.target.value)}
               placeholder="9,000" inputMode="numeric" leading={<Tag size={18} />} />
           </Field>
@@ -168,12 +168,12 @@ function EventForm({ initial }: { initial: EventSettings }) {
         {/* Ссылки */}
         <Card className="space-y-3 p-4">
           <Field label={t("ev.payLink")} error={err.eventLink}
-            hint={t("ev.payLinkHint")}>
+           >
             <Input value={eventLink} onChange={(e) => setEventLink(e.target.value)}
               placeholder="https://…" inputMode="url" leading={<CreditCard size={18} />} />
           </Field>
           <Field label={t("ev.courseLink")} error={err.courseLink}
-            hint={t("ev.courseLinkHint")}>
+           >
             <Input value={courseLink} onChange={(e) => setCourseLink(e.target.value)}
               placeholder="https://…" inputMode="url" leading={<GraduationCap size={18} />} />
           </Field>

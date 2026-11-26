@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/cn";
 import { fetchReport } from "@/lib/api";
-import { OUTCOMES, OUTCOME_TONE, outcomeLabel } from "@/features/calls/callUi";
+import { OUTCOMES, outcomeLabel } from "@/features/calls/callUi";
 import { getLang, locale, useT, type Key } from "@/lib/i18n";
 
 const CDMX = "America/Mexico_City";
@@ -63,7 +63,22 @@ export function ReportsScreen() {
       ) : isError || !data ? (
         <EmptyState title={t("common.loadFailed")} action={<Button variant="secondary" size="sm" onClick={() => refetch()}>{t("common.retry")}</Button>} />
       ) : (
-        <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+        <>
+        {/* главные цифры месяца — строкой, без одинаковых карточек */}
+        <dl className="mt-5 flex flex-wrap gap-x-10 gap-y-3">
+          {[
+            [t("rep.salesTop"), usd(data.amount)],
+            [t("rep.bought"), String(data.funnel.find((f) => f.key === "bought")?.value ?? 0)],
+            [t("rep.conversion"), top ? `${Math.round(((data.funnel.find((f) => f.key === "bought")?.value ?? 0) / top) * 1000) / 10}%` : "—"],
+            [t("rep.cycle"), data.avgDaysToBuy !== null ? String(data.avgDaysToBuy) : "—"],
+          ].map(([k, v]) => (
+            <div key={k}>
+              <dt className="text-[13px] text-muted">{k}</dt>
+              <dd className="font-display text-[28px] font-semibold leading-tight text-ink tabnums">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
           <section className="lg:row-span-2">
             <h2 className="pb-2 text-[13px] font-semibold text-muted">
               {t("rep.month", { n: data.leads.whatsapp })}{data.leads.telegram ? t("rep.monthTg", { n: data.leads.telegram }) : ""}
@@ -74,7 +89,10 @@ export function ReportsScreen() {
                   <li key={f.key}>
                     <div className="flex items-baseline justify-between gap-3 text-[14px]">
                       <span className="text-ink">{funnelLabel(f, t)}</span>
-                      <span className="font-semibold text-ink tabnums">{f.value}</span>
+                      <span className="tabnums">
+                        <span className="font-semibold text-ink">{f.value}</span>
+                        {f.key !== "leads" && top > 0 && <span className="ml-2 text-[12px] text-muted">{t("rep.ofLeads", { p: Math.round((f.value / top) * 100) })}</span>}
+                      </span>
                     </div>
                     <div className="mt-1 h-2 rounded-full bg-elevated">
                       <div className="h-2 rounded-full bg-primary" style={{ width: `${top ? Math.max((f.value / top) * 100, f.value ? 2 : 0) : 0}%` }} />
@@ -83,21 +101,19 @@ export function ReportsScreen() {
                 );
               })}
             </ol>
-            <p className="mt-3 text-[14px] text-ink">
-              {t("rep.sales")} <span className="font-semibold">{usd(data.amount)}</span>
-              {data.avgDaysToBuy !== null && <span className="text-muted">{t("rep.avgDays", { n: data.avgDaysToBuy })}</span>}
-            </p>
+
           </section>
 
           <section>
             <h2 className="pb-2 text-[13px] font-semibold text-muted">{t("rep.outcomes")}</h2>
-            <div className="flex flex-wrap gap-2">
+            <ul className="space-y-1 text-[14px]">
               {OUTCOMES.map((o) => (
-                <span key={o} className={cn("rounded-full px-3 py-1 text-[13px] font-medium", data.calls[o] ? OUTCOME_TONE[o] : "bg-elevated text-muted")}>
-                  {outcomeLabel(o)} <span className="tabnums font-semibold">{data.calls[o]}</span>
-                </span>
+                <li key={o} className="flex justify-between gap-3">
+                  <span className={data.calls[o] ? "text-ink" : "text-muted"}>{outcomeLabel(o)}</span>
+                  <span className="tabnums text-muted">{data.calls[o]}</span>
+                </li>
               ))}
-            </div>
+            </ul>
             {data.byManager.length > 0 && (
               <table className="mt-4 w-full text-[14px]">
                 <thead><tr className="text-left text-[12px] text-muted"><th className="pb-1 font-semibold">{t("rep.who")}</th><th className="pb-1 font-semibold">{t("rep.calls")}</th><th className="pb-1 font-semibold">{t("rep.bought")}</th></tr></thead>
@@ -137,6 +153,7 @@ export function ReportsScreen() {
             </div>
           </section>
         </div>
+        </>
       )}
     </div>
   );

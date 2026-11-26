@@ -32,10 +32,11 @@ function CallBlock({ lead }: { lead: LeadDetail }) {
   const future = lead.videocallAt && new Date(lead.videocallAt).getTime() > Date.now();
   if (lead.pendingOutcome) {
     return (
-      <section className="rounded-card bg-danger-bg/70 p-3.5">
-        <p className="text-[14px] font-semibold text-danger">{t("card.pendingOutcome")}</p>
-        {lead.videocallAt && <p className="text-[13px] text-ink/70">{callWhen(lead.videocallAt)}{lead.videocallAssignee ? ` · ${lead.videocallAssignee}` : ""}</p>}
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+      <section>
+        <h2 className="pb-1.5 text-[13px] font-semibold text-muted">{t("common.call")}</h2>
+        <p className="text-[14px] font-medium text-danger">{t("card.pendingOutcome")}</p>
+        {lead.videocallAt && <p className="text-[13px] text-muted">{callWhen(lead.videocallAt)}{lead.videocallAssignee ? ` · ${lead.videocallAssignee}` : ""}</p>}
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
           <Button size="sm" onClick={() => setOutcome(true)}>{t("common.outcome")}</Button>
           <UploadRecording phone={lead.phone} callAt={lead.videocallAt} />
         </div>

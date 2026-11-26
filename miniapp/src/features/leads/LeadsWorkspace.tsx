@@ -61,8 +61,8 @@ export function LeadsWorkspace({ openPhone, onOpen, onClose, userName }: {
           : <PipelineBoard onOpen={onOpen} selected={openPhone} />}
       </div>
       {openPhone && (
-        <aside className="absolute inset-y-0 right-0 z-20 flex w-[min(760px,70%)] flex-col border-l border-line bg-paper shadow-lift">
-          <LeadCard key={openPhone} phone={openPhone} embedded onBack={onClose} />
+        <aside className="absolute inset-y-0 right-0 z-20 flex w-[min(520px,92%)] flex-col border-l border-line bg-paper shadow-lift">
+          <LeadCard key={openPhone} phone={openPhone} embedded compact onBack={onClose} />
         </aside>
       )}
     </div>

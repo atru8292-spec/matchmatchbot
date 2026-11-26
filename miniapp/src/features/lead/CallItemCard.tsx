@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { formatClock } from "@/lib/format";
 import { useT } from "@/lib/i18n";
-import type { TimelineItem } from "@/lib/types";
+import type { CallOutcome, TimelineItem } from "@/lib/types";
 import { CallSummaryView, OUTCOME_TONE, OutcomeDialog, TranscriptButton, outcomeLabel } from "@/features/calls/callUi";
 
 type CallItem = Extract<TimelineItem, { kind: "call" }>;
@@ -17,6 +17,7 @@ export function CallItemCard({ item, phone }: { item: CallItem; phone: string })
   const [open, setOpen] = useState(false);
   const [outcome, setOutcome] = useState(false);
   const [followUpDone, setFollowUpDone] = useState(false);
+  const [preset, setPreset] = useState<CallOutcome | null>(null);
   const qc = useQueryClient();
   const taskM = useMutation({
     mutationFn: () => {
@@ -49,27 +50,38 @@ export function CallItemCard({ item, phone }: { item: CallItem; phone: string })
       {item.status === "failed" && <p className="mt-2 text-[13px] text-danger">{t("call.failed")}</p>}
 
       {item.summary && (
-        <div className="mt-2">
+        <div className="mt-2 space-y-2.5">
           {open ? <CallSummaryView s={item.summary} /> : <p className="text-[14px] leading-relaxed text-ink">{item.summary.brief}</p>}
-          <div className="mt-2 flex flex-wrap items-center gap-1">
-            <Button variant="ghost" size="sm" onClick={() => setOpen((o) => !o)}>{open ? t("call.collapse") : t("call.full")}</Button>
-            <TranscriptButton callId={id} />
-            {item.summary.followUp && !followUpDone && (
-              <Button size="sm" variant="ghost" disabled={taskM.isPending} onClick={() => taskM.mutate()}>
-                {t("call.followUp", { text: item.summary.followUp.text.toLowerCase(), n: item.summary.followUp.inDays })}
-              </Button>
-            )}
-            {!item.outcome && (
-              <Button size="sm" variant="secondary" onClick={() => setOutcome(true)}>
-                {item.summary.suggestedOutcome
-                  ? t("outcome.question", { o: outcomeLabel(item.summary.suggestedOutcome).toLowerCase() })
-                  : t("common.outcome")}
-              </Button>
-            )}
+          <div className="flex items-center gap-3 text-[13px] font-medium">
+            <button onClick={() => setOpen((o) => !o)} className="text-primary hover:underline">
+              {open ? t("call.summaryHide") : t("call.summaryLink")}
+            </button>
+            <TranscriptButton callId={id} link />
           </div>
+          {!item.outcome && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
+              {item.summary.suggestedOutcome ? (
+                <>
+                  <span className="text-[14px] text-ink">{t("call.likely", { o: outcomeLabel(item.summary.suggestedOutcome).toLowerCase() })}</span>
+                  <Button size="sm" onClick={() => { setPreset(item.summary!.suggestedOutcome); setOutcome(true); }}>{t("call.mark")}</Button>
+                  <Button size="sm" variant="ghost" onClick={() => { setPreset(null); setOutcome(true); }}>{t("call.otherOutcome")}</Button>
+                </>
+              ) : (
+                <Button size="sm" onClick={() => { setPreset(null); setOutcome(true); }}>{t("call.markOutcome")}</Button>
+              )}
+            </div>
+          )}
+          {item.summary.followUp && !followUpDone && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
+              <span className="min-w-0 flex-1 text-[14px] text-ink">
+                {t("call.suggestTask", { text: item.summary.followUp.text, n: item.summary.followUp.inDays })}
+              </span>
+              <Button size="sm" variant="secondary" disabled={taskM.isPending} onClick={() => taskM.mutate()}>{t("call.create")}</Button>
+            </div>
+          )}
         </div>
       )}
-      <OutcomeDialog phone={phone} callId={id} open={outcome} onOpenChange={setOutcome} />
+      <OutcomeDialog phone={phone} callId={id} open={outcome} onOpenChange={setOutcome} preset={preset} />
     </div>
   );
 }

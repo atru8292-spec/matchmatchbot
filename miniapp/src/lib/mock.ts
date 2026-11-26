@@ -94,7 +94,7 @@ const LEADS: Lead[] = (LEADS_RAW as Omit<Lead, "waitingSince" | "escalateReason"
 
 // Моковые таймлайны (единый: сообщения + смены стадий + действия + заметки).
 // Диалог — реальная квалификация мужчины-лида по сценариям (eres soltero → возраст/
-// профессия → фото → цена $1,400 на eslavas). Ключ — телефон лида.
+// профессия → фото → цена $10,000 на eslavas). Ключ — телефон лида.
 const TIMELINES: Record<string, TimelineItem[]> = {
   wa_5215512345678: [
     { kind: "message", id: "m1", direction: "inbound", sender: "lead", text: "Hola, vi su página de MatchMatch", createdAt: ago(320) },
@@ -104,7 +104,7 @@ const TIMELINES: Record<string, TimelineItem[]> = {
     { kind: "message", id: "m4", direction: "outbound", sender: "anna", text: "Súper. Y cuántos años tienes y a qué te dedicas? 😊", createdAt: ago(305) },
     { kind: "message", id: "m5", direction: "inbound", sender: "lead", text: "Tengo 42 años, soy abogado, tengo mi despacho en CDMX", createdAt: ago(300) },
     { kind: "note", id: "n1", text: "Профиль ок, профессия престижная, холост. Двигаем к цене.", createdAt: ago(200) },
-    { kind: "message", id: "m6", direction: "outbound", sender: "anna", text: "Muchas gracias guapo 🤍 Soy tu matchmaker personal: cada mes te presento 3 mujeres eslavas seleccionadas para ti. El acompañamiento es de $1,400 USD al mes.", createdAt: ago(122) },
+    { kind: "message", id: "m6", direction: "outbound", sender: "anna", text: "Muchas gracias guapo 🤍 Soy tu matchmaker personal: te presento 15 mujeres eslavas elegidas a mano. La inversión es desde $10,000 USD.", createdAt: ago(122) },
     { kind: "stage", id: "s2", fromStage: "qualifying", toStage: "pitched", createdAt: ago(121) },
     { kind: "message", id: "m7", direction: "inbound", sender: "lead", text: "¿Y eso incluye las presentaciones en persona?", createdAt: ago(4) },
   ],

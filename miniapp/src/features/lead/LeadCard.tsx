@@ -28,11 +28,12 @@ interface Props {
   phone: string;
   onBack: () => void;
   embedded?: boolean;   // компьютер: карточка справа от списка — без «назад»
+  compact?: boolean;    // узкая панель поверх таблицы/воронки: переписка и «О нём» вкладками
 }
 
 // Карточка лида: шапка (кто он, кто ведёт), переписка с полем ответа/заметки, анкета.
 // Обновляется сама каждые 10 секунд — видно, что бот ответил.
-export function LeadCard({ phone, onBack, embedded }: Props) {
+export function LeadCard({ phone, onBack, embedded, compact }: Props) {
   const t = useT();
   const { data, isPending, isError, refetch } = useQuery({
     queryKey: ["lead", phone],
@@ -53,7 +54,7 @@ export function LeadCard({ phone, onBack, embedded }: Props) {
           <EmptyState title={t("common.loadFailed")} action={<Button variant="secondary" size="sm" onClick={() => refetch()}>{t("common.retry")}</Button>} />
         </>
       ) : (
-        <LeadCardInner detail={data} embedded={embedded} onBack={embedded ? undefined : onBack}
+        <LeadCardInner detail={data} embedded={embedded} compact={compact} onBack={embedded ? undefined : onBack}
                        onClose={embedded ? onBack : undefined} />
       )}
     </div>
@@ -80,11 +81,11 @@ function BackButton({ onBack }: { onBack: () => void }) {
 
 type Confirm = null | "client" | "stop" | { optOutText: string };
 
-function LeadCardInner({ detail, embedded, onBack, onClose }: {
-  detail: LeadDetail; embedded?: boolean; onBack?: () => void; onClose?: () => void;
+function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
+  detail: LeadDetail; embedded?: boolean; compact?: boolean; onBack?: () => void; onClose?: () => void;
 }) {
   const t = useT();
-  const wide = useMediaQuery(WIDE) && Boolean(embedded);
+  const wide = useMediaQuery(WIDE) && Boolean(embedded) && !compact;
   const qc = useQueryClient();
   const phone = detail.phone;
   const key = ["lead", phone];
@@ -187,8 +188,9 @@ function LeadCardInner({ detail, embedded, onBack, onClose }: {
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-[17px] text-ink">{name}</h1>
             {facts && <p className="truncate text-[13px] text-muted">{facts}</p>}
+            {compact && <div className="mt-1"><StageBadge stage={detail.funnelStage} label={detail.funnelStageLabel} /></div>}
           </div>
-          <div className="hidden sm:block"><StageBadge stage={detail.funnelStage} label={detail.funnelStageLabel} /></div>
+          {!compact && <div className="hidden sm:block"><StageBadge stage={detail.funnelStage} label={detail.funnelStageLabel} /></div>}
           {!detail.doNotContact && <ModeSwitch mode={detail.mode} disabled={busy} onChange={onMode} />}
           <Menu
             chatLink={chatLink} isTg={isTg} isClient={detail.isClient} stopped={detail.doNotContact}
@@ -211,7 +213,7 @@ function LeadCardInner({ detail, embedded, onBack, onClose }: {
       ) : reason ? (
         <Notice tone="danger" icon={<Hand size={15} />} text={t("card.handed", { reason })} />
       ) : null}
-      {detail.pendingOutcome && !wide && (
+      {detail.pendingOutcome && !wide && tab === "chat" && (
         <Notice tone="danger" text={t("card.pendingOutcome")}
                 action={<Button size="sm" onClick={() => setOutcomeOpen(true)}>{t("common.outcome")}</Button>} />
       )}
@@ -361,14 +363,15 @@ function Chat({ detail, onSend, onNote, sending }: {
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 lg:px-5">
         {count ? <Timeline items={detail.timeline} photos={detail.photos} phone={detail.phone} /> : <EmptyState title={t("card.noMessages")} />}
       </div>
-      <Composer onSend={onSend} onNote={onNote} sending={sending} />
+      <Composer onSend={onSend} onNote={onNote} sending={sending} autoMode={detail.mode === "auto" && !detail.doNotContact} />
     </>
   );
 }
 
 // Поле внизу: ответ лиду или заметка для команды. Enter — отправить, Shift+Enter — новая строка.
-function Composer({ onSend, onNote, sending }: {
+function Composer({ onSend, onNote, sending, autoMode }: {
   onSend: (text: string, restore: () => void) => void; onNote: (text: string) => void; sending: boolean;
+  autoMode?: boolean;   // отвечает бот: отправка переведёт на ручной — говорим об этом в самом поле
 }) {
   const t = useT();
   const [mode, setMode] = useState<"reply" | "note">("reply");
@@ -398,7 +401,7 @@ function Composer({ onSend, onNote, sending }: {
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }}
           rows={1}
-          placeholder={note ? t("composer.notePh") : t("composer.replyPh")}
+          placeholder={note ? t("composer.notePh") : autoMode ? t("composer.autoHint") : t("composer.replyPh")}
           className={cn(
             "max-h-32 min-h-[2.75rem] flex-1 resize-none rounded-control border px-3 py-2.5 text-[15px] text-ink outline-none placeholder:text-muted",
             "focus:ring-2",

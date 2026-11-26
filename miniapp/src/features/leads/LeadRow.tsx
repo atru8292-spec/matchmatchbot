@@ -14,9 +14,9 @@ interface Props {
 }
 
 const WAIT_TONE = {
-  calm: "bg-elevated text-muted",
-  warn: "bg-accent-bg text-accent-ink",
-  late: "bg-danger-bg text-danger",
+  calm: "text-muted",
+  warn: "text-accent-ink",
+  late: "text-danger",
 } as const;
 
 // Строка лида: имя и анкета, справа сколько ждёт ответа (или когда писал); ниже последнее сообщение
@@ -32,7 +32,7 @@ export function LeadRow({ lead, onOpen, selected }: Props) {
       onClick={() => onOpen(lead.phone)}
       aria-current={selected ? "true" : undefined}
       className={cn(
-        "flex w-full items-start gap-3 px-4 py-3 text-left transition-colors duration-150 ease-standard",
+        "flex w-full items-start gap-3 px-4 py-2.5 text-left transition-colors duration-150 ease-standard",
         "hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none",
         selected && "bg-elevated",
       )}
@@ -48,8 +48,7 @@ export function LeadRow({ lead, onOpen, selected }: Props) {
             {profile && <span className="ml-2 text-[13px] text-muted">{profile}</span>}
           </span>
           {lead.waitingSince ? (
-            <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[12px] font-semibold tabnums",
-                                WAIT_TONE[waitedTone(lead.waitingSince)])}>
+            <span className={cn("shrink-0 text-[12px] font-semibold tabnums", WAIT_TONE[waitedTone(lead.waitingSince)])}>
               {waitedLabel(lead.waitingSince)}
             </span>
           ) : (
@@ -77,7 +76,7 @@ export function LeadRow({ lead, onOpen, selected }: Props) {
               <CalendarClock size={12} /> {call}{lead.videocallAssignee ? ` · ${lead.videocallAssignee}` : ""}
             </span>
           )}
-          {lead.isClient && (
+          {lead.isClient && lead.funnelStage !== "client_agency" && (
             <span className="inline-flex items-center gap-1 text-accent-ink"><Star size={12} /> {t("leads.client")}</span>
           )}
         </span>

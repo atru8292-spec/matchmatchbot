@@ -104,14 +104,16 @@ function isClientCached(qc: ReturnType<typeof useQueryClient>, phone: string): b
 }
 
 // ===== Итог созвона =====
-export function OutcomeDialog({ phone, callId, open, onOpenChange }: {
+export function OutcomeDialog({ phone, callId, open, onOpenChange, preset }: {
   phone: string; callId?: number | null; open: boolean; onOpenChange: (o: boolean) => void;
+  preset?: CallOutcome | null;    // уже выбранный итог (из разбора «Похоже: думает» → «Отметить»)
 }) {
   const t = useT();
   const qc = useQueryClient();
   const refresh = useRefreshCalls(phone);
   const [askClient, setAskClient] = useState(false);
-  const [outcome, setOutcome] = useState<CallOutcome | null>(null);
+  const [outcome, setOutcome] = useState<CallOutcome | null>(preset ?? null);
+  useEffect(() => { if (open) setOutcome(preset ?? null); }, [open, preset]);
   const [reason, setReason] = useState("");
   const [amount, setAmount] = useState("");
   const m = useMutation({
@@ -345,13 +347,17 @@ export function CallSummaryView({ s }: { s: CallSummary }) {
   );
 }
 
-export function TranscriptButton({ callId }: { callId: number }) {
+export function TranscriptButton({ callId, link }: { callId: number; link?: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const q = useQuery({ queryKey: ["call", callId, "full"], queryFn: () => fetchCallItem(callId), enabled: open });
   return (
     <>
-      <Button variant="ghost" size="sm" icon={<FileAudio size={15} />} onClick={() => setOpen(true)}>{t("transcript.button")}</Button>
+      {link ? (
+        <button onClick={() => setOpen(true)} className="text-primary hover:underline">{t("call.transcriptLink")}</button>
+      ) : (
+        <Button variant="ghost" size="sm" icon={<FileAudio size={15} />} onClick={() => setOpen(true)}>{t("transcript.button")}</Button>
+      )}
       <Modal open={open} onOpenChange={setOpen} title={t("transcript.title")} wide>
         {q.isPending ? <Loader2 size={20} className="animate-spin text-muted" /> : (
           <div className="whitespace-pre-wrap text-[14px] leading-relaxed text-ink">{q.data?.transcript || t("transcript.empty")}</div>

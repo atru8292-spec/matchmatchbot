@@ -66,15 +66,18 @@ export function LeadsScreen({ onOpenLead, selected, hideTitle }: Props) {
   return (
     <div className="flex flex-col">
       <header className="sticky top-0 z-10 border-b border-line bg-paper/95 backdrop-blur">
-        <div className={cn("flex items-center justify-between px-4 pb-3 pt-4", hideTitle && "pb-0 pt-2")}>
-          {hideTitle ? <span /> : <h1 className="text-xl text-ink">{t("nav.leads")}</h1>}
-          <Button variant="ghost" size="sm" className="px-2" aria-label={t("leads.download")} title={t("leads.downloadCsv")}
-                  onClick={onExport} disabled={exporting || leads.length === 0}>
-            <Download size={18} className={cn(exporting && "animate-pulse")} />
-          </Button>
-        </div>
+        {/* компьютер (hideTitle): заголовок и выгрузка — в шапке рабочего места и в таблице, пустую строку не держим */}
+        {!hideTitle && (
+          <div className="flex items-center justify-between px-4 pb-3 pt-4">
+            <h1 className="text-xl text-ink">{t("nav.leads")}</h1>
+            <Button variant="ghost" size="sm" className="px-2" aria-label={t("leads.download")} title={t("leads.downloadCsv")}
+                    onClick={onExport} disabled={exporting || leads.length === 0}>
+              <Download size={18} className={cn(exporting && "animate-pulse")} />
+            </Button>
+          </div>
+        )}
 
-        <div role="tablist" className="mx-4 grid grid-cols-2 gap-1 rounded-control bg-elevated p-1">
+        <div role="tablist" className={cn("mx-4 grid grid-cols-2 gap-1 rounded-control bg-elevated p-1", hideTitle && "mt-3")}>
           {([["waiting", "leads.waiting"], ["all", "common.all"]] as const).map(([v, labelKey]) => (
             <button
               key={v}

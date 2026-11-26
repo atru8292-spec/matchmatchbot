@@ -1,13 +1,13 @@
 import { useMemo, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Download, Search, X } from "lucide-react";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StageBadge } from "@/components/ui/StageBadge";
 import { cn } from "@/lib/cn";
-import { fetchLeads } from "@/lib/api";
+import { downloadLeadsExport, fetchLeads } from "@/lib/api";
 import { callWhen, relativeTime, senderPrefix, waitedLabel, waitedTone } from "@/lib/format";
 import { STAGES, stageMeta } from "@/lib/stages";
 import { useT } from "@/lib/i18n";
@@ -100,6 +100,10 @@ export function LeadsTable({ onOpen, selected, userName }: {
           {STAGE_ORDER.map((s) => <option key={s} value={s}>{stageMeta(s).label}</option>)}
         </select>
         <span className="ml-auto text-[13px] text-muted tabnums">{data ? t("table.count", { shown: rows.length, total: data.total }) : ""}</span>
+        <Button variant="ghost" size="sm" className="px-2" aria-label={t("leads.download")} title={t("leads.downloadCsv")}
+                onClick={() => downloadLeadsExport(query).catch(() => undefined)} disabled={!rows.length}>
+          <Download size={17} />
+        </Button>
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto">

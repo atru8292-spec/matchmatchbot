@@ -103,7 +103,7 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
 
   const leadsDesktop = desktop && tab === "leads";
   return (
-    <AppShell active={tab} onTabChange={setTab} userName={userName} fullBleed={leadsDesktop} wide={tab === "stats"}>
+    <AppShell active={tab} onTabChange={setTab} userName={userName} fullBleed={leadsDesktop} wide={tab === "stats" || tab === "today"}>
       {leadsDesktop ? (
         <LeadsWorkspace openPhone={openPhone} onOpen={openLead} onClose={closeLead} userName={userName} />
       ) : (

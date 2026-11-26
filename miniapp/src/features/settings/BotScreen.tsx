@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Switch } from "@/components/ui/Switch";
+import { Button } from "@/components/ui/Button";
+import { cn } from "@/lib/cn";
 import { fetchBotPaused, setBotPause, fetchSchedulerEnabled, setSchedulerEnabled } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 
@@ -29,17 +31,26 @@ export function BotScreen() {
   return (
     <div className="px-4 py-4">
       <h1 className="text-xl text-ink">{t("nav.bot")}</h1>
-      <div className="mt-4 divide-y divide-line rounded-card border border-line bg-surface">
-        <Row
-          label={t("bot.pause")}
-          hint={paused.data ? t("bot.pauseOnHint") : t("bot.pauseOffHint")}
-          checked={!!paused.data}
-          disabled={paused.data === undefined || pauseM.isPending}
-          onChange={(v) => (v ? pauseM.mutate(true) : setAsk("unpause"))}
-        />
+      {/* состояние крупно и одна кнопка: «выключенный тумблер паузы» читался как «бот выключен» (ревью 2026-11-27) */}
+      <section className="mt-4 flex flex-wrap items-center gap-4 rounded-card border border-line bg-surface px-4 py-4">
+        <span className={cn("h-3 w-3 shrink-0 rounded-full", paused.data ? "bg-danger" : "bg-success")} aria-hidden />
+        <div className="min-w-0 flex-1">
+          <p className="text-[17px] font-semibold text-ink">
+            {paused.data === undefined ? "…" : paused.data ? t("bot.statusPaused") : t("bot.statusOn")}
+          </p>
+          {paused.data && <p className="text-[14px] text-muted">{t("bot.statusPausedHint")}</p>}
+        </div>
+        {paused.data !== undefined && (
+          <Button variant={paused.data ? "primary" : "secondary"} size="sm" disabled={pauseM.isPending}
+                  onClick={() => (paused.data ? setAsk("unpause") : pauseM.mutate(true))}>
+            {paused.data ? t("bot.doUnpause") : t("bot.doPause")}
+          </Button>
+        )}
+      </section>
+      <div className="mt-3 rounded-card border border-line bg-surface">
         <Row
           label={t("bot.auto")}
-          hint={t("bot.autoHint")}
+          hint={sched.data ? t("bot.autoOnState") : t("bot.autoOffState")}
           checked={!!sched.data}
           disabled={sched.data === undefined || schedM.isPending}
           onChange={(v) => (v ? setAsk("sched-on") : schedM.mutate(false))}

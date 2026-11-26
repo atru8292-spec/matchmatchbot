@@ -56,7 +56,7 @@ export function CallsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
               <ul className="divide-y divide-line rounded-card border border-line bg-surface">
                 {awaiting.map((c) => (
                   <li key={c.phone + c.at} className="px-4 py-3">
-                    <Row c={c} onOpen={() => onOpenLead(c.phone)} timeLabel={`${dayTitle(c.at).toLowerCase()}, ${time(c.at)}`} />
+                    <Row c={c} onOpen={() => onOpenLead(c.phone)} timeLabel={time(c.at)} dayLabel={dayTitle(c.at)} />
                     <div className="mt-2.5 flex flex-wrap items-center gap-2 pl-[72px]">
                       <Button size="sm" onClick={() => setOutcome(c)}>{t("common.outcome")}</Button>
                       {c.recordingStatus === "done" ? (
@@ -102,13 +102,16 @@ export function CallsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
   );
 }
 
-function Row({ c, onOpen, timeLabel }: { c: CallItem; onOpen: () => void; timeLabel: string }) {
+function Row({ c, onOpen, timeLabel, dayLabel }: { c: CallItem; onOpen: () => void; timeLabel: string; dayLabel?: string }) {
   const t = useT();
   const facts = [profileLine(c), c.hasPhoto ? null : t("calls.noPhoto")].filter(Boolean).join(" · ")
     || stageName(c.funnelStage, c.funnelStageLabel);
   return (
     <button onClick={onOpen} className="flex w-full items-center gap-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-control">
-      <span className="w-14 shrink-0 font-display text-[16px] font-semibold leading-tight text-ink tabnums">{timeLabel}</span>
+      <span className="w-14 shrink-0 leading-tight">
+        <span className="block font-display text-[16px] font-semibold text-ink tabnums">{timeLabel}</span>
+        {dayLabel && <span className="block text-[12px] text-muted">{dayLabel}</span>}
+      </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[15px] font-medium text-ink">{c.name || t("common.noName")}</span>
         <span className="block truncate text-[13px] text-muted">{facts}{c.assignee ? t("prep.handledBy", { name: c.assignee }) : ""}</span>
