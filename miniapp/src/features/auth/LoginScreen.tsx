@@ -100,7 +100,7 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
   }
 
   return (
-    <Shell title="Вход" subtitle="Выбери себя и введи свой пароль.">
+    <Shell title="Вход">
       <form onSubmit={submit} noValidate className="space-y-6">
         <fieldset>
           <legend className="mb-1.5 text-sm font-medium text-ink">Кто входит</legend>
@@ -147,7 +147,7 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
           Войти
         </Button>
         <p className="text-[13px] leading-relaxed text-muted">
-          Забыла пароль — напиши Арине, она пришлёт новую ссылку.
+          Забыла пароль? Напиши Арине, она пришлёт новую ссылку.
         </p>
       </form>
     </Shell>
@@ -181,7 +181,7 @@ export function SetPasswordScreen({ invite, onDone }: { invite: Invite; onDone: 
 
   return (
     <Shell title={name ? `${name}, придумай пароль` : "Придумай пароль"}
-           subtitle="С ним будешь входить в CRM с компьютера. Ссылка одноразовая.">
+           subtitle="Ссылка одноразовая, после сохранения она перестанет работать.">
       <form onSubmit={submit} noValidate className="space-y-5">
         <PasswordField id="new" label={`Пароль (от ${MIN_PASSWORD} символов)`} value={p1}
                        onChange={(v) => { setP1(v); setError(null); }} autoComplete="new-password" autoFocus />

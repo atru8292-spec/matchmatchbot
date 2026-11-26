@@ -1482,6 +1482,29 @@ async def set_manual(phone: str) -> bool:
     return found
 
 
+async def set_handoff(phone: str, reason: str) -> None:
+    """Бот передал лида человеку (английский, просит звонок, вопрос про спутницу): почему и когда —
+    extra_data.handoff (CRM показывает «Бот передал: …», пока ему не ответили). 2026-11-26."""
+    try:
+        await _get_pool().execute(
+            "UPDATE leads SET extra_data = COALESCE(extra_data, '{}'::jsonb) "
+            "|| jsonb_build_object('handoff', jsonb_build_object('reason', $2::text, 'at', now())) "
+            "WHERE phone = $1", phone, reason)
+    except Exception:
+        logger.exception("set_handoff failed: phone=%s", phone)
+        raise
+
+
+async def last_message_direction(phone: str) -> str | None:
+    """Направление последнего сообщения лида (inbound/outbound) — «ждёт ли ответа» в карточке CRM."""
+    try:
+        return await _get_pool().fetchval(
+            "SELECT direction FROM messages WHERE lead_phone = $1 ORDER BY created_at DESC LIMIT 1", phone)
+    except Exception:
+        logger.exception("last_message_direction failed: phone=%s", phone)
+        raise
+
+
 async def count_manual_leads() -> int:
     """Сколько лидов сейчас в ручном режиме (ведёт Аня): mode='manual', срок не истёк.
     Заблокированных навсегда (do_not_contact) не считаем — их никто не ведёт."""
@@ -1781,6 +1804,8 @@ async def set_funnel_stage(phone: str, to_stage: str, meta: dict | None = None) 
 # идти параметром, поэтому маппим ключ на заранее заданный безопасный SQL-фрагмент).
 _LEADS_SORT_SQL: dict[str, str] = {
     "recent": "l.last_message_at DESC NULLS LAST, l.created_at DESC",
+    # «ждут ответа»: дольше всех ждёт — сверху
+    "waiting": "COALESCE(l.last_inbound_at, l.manual_until) ASC NULLS LAST",
     "stage": "l.funnel_stage ASC, l.last_message_at DESC NULLS LAST",
 }
 
@@ -1789,6 +1814,8 @@ _LEADS_SORT_SQL: dict[str, str] = {
 _LEADS_SELECT = (
     "SELECT l.phone, l.whatsapp_name, l.name, l.funnel_stage, l.mode, l.interest, "
     "l.age, l.profession, l.city, l.last_message_at, l.last_inbound_at, "
+    "l.is_single, l.marital_status, l.manual_until, l.videocall_at, l.do_not_contact, "
+    "l.extra_data->>'videocall_assignee' AS videocall_assignee, l.extra_data->'handoff' AS handoff, "
     "(w.phone IS NOT NULL) AS is_client, "
     "m.text AS last_message_text, m.sender AS last_message_sender, "
     "m.direction AS last_message_direction, m.created_at AS last_message_created_at "
@@ -1801,7 +1828,21 @@ _LEADS_SELECT = (
 )
 
 
-def _leads_where(stages, mode, interest, since, search, exclude_clients=False) -> tuple[str, list]:
+# «Ждут ответа» (CRM, 2026-11-26): последнее сообщение от лида, он писал за последние 7 дней, ему можно писать
+# (не do_not_contact и не заблокирован: block_lead ставит ручной режим на 100 лет). Бот отвечает за секунды, так
+# что «последнее от лида» = никто не ответил: бот молчит (ручной режим, пауза, английский, просит звонок).
+# Окно в 7 дней — иначе сюда попали бы сотни старых переписок Ани с телефона (ручной режим, 710 лидов).
+# Должно совпадать с mini_api._lead_status.
+WAITING_SQL = (
+    "COALESCE(l.do_not_contact, false) = false "
+    "AND (l.manual_until IS NULL OR l.manual_until < now() + interval '10 years') "
+    "AND l.last_inbound_at > now() - interval '7 days' AND (SELECT mm.direction FROM messages mm "
+    "WHERE mm.lead_phone = l.phone ORDER BY mm.created_at DESC LIMIT 1) = 'inbound'"
+)
+
+
+def _leads_where(stages, mode, interest, since, search, exclude_clients=False,
+                 waiting=False) -> tuple[str, list]:
     """Собрать WHERE + args для фильтра лидов (общее для листинга и экспорта).
 
     exclude_clients: не показывать whitelisted-номера (у них свой экран «Клиенты»,
@@ -1812,6 +1853,8 @@ def _leads_where(stages, mode, interest, since, search, exclude_clients=False) -
     поиск экранирует LIKE-метасимволы (%, _, \\)."""
     where: list[str] = []
     args: list = []
+    if waiting:
+        where.append(WAITING_SQL)
     if exclude_clients:
         where.append("NOT EXISTS (SELECT 1 FROM bot_whitelist bw "
                      f"WHERE {sql_canonical('bw.phone')} = {sql_canonical('l.phone')})")
@@ -1856,8 +1899,11 @@ async def list_leads_page(
     sort: str = "recent",
     limit: int = 20,
     offset: int = 0,
+    waiting: bool = False,
 ) -> dict:
-    """Страница лидов для мини-CRM. Возвращает {"leads": [...], "total": int}.
+    """Страница лидов для мини-CRM. Возвращает {"leads": [...], "total": int, "waiting": int}.
+    waiting=True — только «ждут ответа» (WAITING_SQL), дольше ждущие сверху; "waiting" в ответе — их число
+    (без поиска и фильтров: для счётчика на вкладке).
 
     Фильтры (все опциональны, комбинируются через AND):
       - stages: список кодов funnel_stage (OR внутри списка)
@@ -1872,8 +1918,9 @@ async def list_leads_page(
     Whitelisted-номера (клиенты) в этот список НЕ попадают — у них свой экран
     «Клиенты» (/api/mini/whitelist), не нужно дублировать.
     """
-    where_sql, args = _leads_where(stages, mode, interest, since, search, exclude_clients=True)
-    order_sql = _LEADS_SORT_SQL.get(sort, _LEADS_SORT_SQL["recent"])
+    where_sql, args = _leads_where(stages, mode, interest, since, search, exclude_clients=True, waiting=waiting)
+    order_sql = _LEADS_SORT_SQL["waiting"] if waiting else _LEADS_SORT_SQL.get(sort, _LEADS_SORT_SQL["recent"])
+    waiting_where, _ = _leads_where(None, None, None, None, None, exclude_clients=True, waiting=True)
 
     limit = max(1, min(int(limit), 100))  # жёсткий потолок страницы
     offset = max(0, int(offset))
@@ -1887,13 +1934,27 @@ async def list_leads_page(
         pool = _get_pool()
         rows = await pool.fetch(data_sql, *data_args)
         total = await pool.fetchval(count_sql, *args) if args else await pool.fetchval(count_sql)
+        n_waiting = await pool.fetchval(f"SELECT count(*) FROM leads l {waiting_where}")
     except Exception:
         logger.exception(
             "list_leads_page failed: stages=%s mode=%s interest=%s search=%r sort=%s",
             stages, mode, interest, search, sort,
         )
         raise
-    return {"leads": [dict(r) for r in rows], "total": int(total or 0)}
+    return {"leads": [dict(r) for r in rows], "total": int(total or 0), "waiting": int(n_waiting or 0)}
+
+
+async def list_upcoming_calls(since, limit: int = 50) -> list[dict]:
+    """Записанные созвоны с момента since (CRM «Созвоны», 2026-11-26), ближайшие сверху."""
+    try:
+        rows = await _get_pool().fetch(
+            "SELECT phone, name, whatsapp_name, age, profession, city, funnel_stage, videocall_at, "
+            "extra_data->>'videocall_assignee' AS videocall_assignee, interest, photo_received "
+            "FROM leads WHERE videocall_at >= $1 ORDER BY videocall_at ASC LIMIT $2", since, limit)
+    except Exception:
+        logger.exception("list_upcoming_calls failed")
+        raise
+    return [dict(r) for r in rows]
 
 
 async def list_leads_for_export(
@@ -1905,10 +1966,12 @@ async def list_leads_for_export(
     search: str | None = None,
     sort: str = "recent",
     limit: int = 10000,
+    waiting: bool = False,
 ) -> list[dict]:
     """Все лиды под фильтром (без пагинации) для CSV-экспорта. Те же фильтры/колонки,
-    что и list_leads_page. Жёсткий потолок limit — защита от гигантской выгрузки."""
-    where_sql, args = _leads_where(stages, mode, interest, since, search)
+    что и list_leads_page. Жёсткий потолок limit — защита от гигантской выгрузки.
+    waiting=True — только «ждут ответа» (как вкладка в CRM)."""
+    where_sql, args = _leads_where(stages, mode, interest, since, search, waiting=waiting)
     order_sql = _LEADS_SORT_SQL.get(sort, _LEADS_SORT_SQL["recent"])
     limit = max(1, min(int(limit), 20000))
     sql = _LEADS_SELECT + f"{where_sql} ORDER BY {order_sql} LIMIT ${len(args)+1}"
@@ -2101,7 +2164,7 @@ async def add_lead_note(phone: str, text: str) -> dict:
     return dict(row)
 
 
-async def save_manual_message(phone: str, text: str, delivered: bool) -> dict:
+async def save_manual_message(phone: str, text: str, delivered: bool, by: str | None = None) -> dict:
     """Сохранить РУЧНОЕ исходящее сообщение (менеджер из мини-CRM).
 
     sender='anna' + meta.manual=true → в таймлайне подпишется «Anna» (как ручные
@@ -2109,6 +2172,8 @@ async def save_manual_message(phone: str, text: str, delivered: bool) -> dict:
     чтобы неудачная отправка была видна в истории, а не терялась молча.
     Возвращает созданную строку (id, text, created_at, meta)."""
     meta = {"manual": True, "status": "sent" if delivered else "failed"}
+    if by:
+        meta["by"] = by      # кто из команды написал (Арина / Аня / Рита) — подпись в CRM
     try:
         row = await _get_pool().fetchrow(
             "INSERT INTO messages (lead_phone, direction, sender, text, processed, "

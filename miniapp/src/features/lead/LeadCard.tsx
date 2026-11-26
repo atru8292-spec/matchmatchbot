@@ -1,22 +1,18 @@
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CloudOff, Send, Loader2, User, MessagesSquare } from "lucide-react";
+import { ArrowLeft, Send, Loader2, MoreHorizontal, MessageCircle, Star, StarOff, Ban, RotateCcw, Hand } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { StageBadge } from "@/components/ui/StageBadge";
 import { cn } from "@/lib/cn";
 import { ApiError, fetchLeadDetail, leadActions, sendMessage } from "@/lib/api";
-import { formatPhone, initials } from "@/lib/format";
-import type { LeadDetail, LeadMode, LeadPhoto, TimelineItem } from "@/lib/types";
-import { LeadInfo } from "./LeadInfo";
-import { LeadActions } from "./LeadActions";
-import { NoteComposer } from "./NoteComposer";
-import { NoteCard } from "./NoteCard";
-import { Timeline } from "./Timeline";
-import { PhotoGallery } from "./PhotoGallery";
+import { escalateLabel, initials, isTelegramLead, profileLine } from "@/lib/format";
 import { useMediaQuery, WIDE } from "@/lib/useMediaQuery";
-
-type CardTab = "profile" | "history";
+import type { LeadDetail, LeadMode, LeadPhoto, TimelineItem } from "@/lib/types";
+import { LeadProfile } from "./LeadProfile";
+import { Timeline } from "./Timeline";
 
 // Аватар лида = последнее по дате фото с вердиктом «Проверено» (ok). Иначе null → инициалы.
 function verifiedAvatar(photos: LeadPhoto[]): string | null {
@@ -32,81 +28,61 @@ interface Props {
   embedded?: boolean;   // компьютер: карточка справа от списка — без «назад»
 }
 
-// Загрузчик карточки: скелетон / ошибка с retry / контент.
+// Карточка лида: шапка (кто он, кто ведёт), переписка с полем ответа/заметки, анкета.
+// Обновляется сама каждые 10 секунд — видно, что бот ответил.
 export function LeadCard({ phone, onBack, embedded }: Props) {
   const { data, isPending, isError, refetch } = useQuery({
     queryKey: ["lead", phone],
     queryFn: () => fetchLeadDetail(phone),
+    refetchInterval: 10_000,
   });
-
-  const name = data ? data.name || data.whatsappName || "Без имени" : "Лид";
-  const avatarUrl = data ? verifiedAvatar(data.photos) : null;
 
   return (
     <div className="flex h-full flex-col bg-paper">
-      <Header title={name} phone={phone} avatarUrl={avatarUrl} onBack={embedded ? undefined : onBack} />
       {isPending ? (
-        <CardSkeleton />
+        <>
+          <BareHeader onBack={embedded ? undefined : onBack} />
+          <CardSkeleton />
+        </>
       ) : isError || !data ? (
-        <div className="flex flex-1 items-center justify-center">
-          <EmptyState
-            icon={<CloudOff size={26} />}
-            title="Не удалось загрузить"
-            description="Проверьте соединение и попробуйте снова."
-            action={<Button variant="secondary" size="sm" onClick={() => refetch()}>Повторить</Button>}
-          />
-        </div>
+        <>
+          <BareHeader onBack={embedded ? undefined : onBack} />
+          <EmptyState title="Не загрузилось" action={<Button variant="secondary" size="sm" onClick={() => refetch()}>Повторить</Button>} />
+        </>
       ) : (
-        <LeadCardInner detail={data} embedded={embedded} />
+        <LeadCardInner detail={data} embedded={embedded} onBack={embedded ? undefined : onBack} />
       )}
     </div>
   );
 }
 
-function Header({
-  title, phone, avatarUrl, onBack,
-}: { title: string; phone: string; avatarUrl?: string | null; onBack?: () => void }) {
+function BareHeader({ onBack }: { onBack?: () => void }) {
   return (
-    <header className={cn("sticky top-0 z-10 flex items-center gap-2 border-b border-line bg-paper/90 py-2 backdrop-blur",
-                          onBack ? "px-2" : "px-4 lg:py-3")}>
-      {onBack && (
-        <button
-          onClick={onBack}
-          aria-label="Назад"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-ink hover:bg-elevated"
-        >
-          <ArrowLeft size={20} />
-        </button>
-      )}
-      {/* Аватар из проверенного фото (или инициалы) */}
-      {avatarUrl ? (
-        <img src={avatarUrl} alt="" className="h-10 w-10 shrink-0 rounded-xl border border-line object-cover" />
-      ) : (
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-elevated font-display text-sm font-semibold text-muted">
-          {initials(title === "Лид" ? null : title, phone)}
-        </div>
-      )}
-      <div className="min-w-0">
-        <h1 className="truncate text-lg text-ink">{title}</h1>
-        <p className="text-xs text-muted tabnums">{formatPhone(phone)}</p>
-      </div>
+    <header className="flex h-[60px] items-center border-b border-line px-2">
+      {onBack && <BackButton onBack={onBack} />}
     </header>
   );
 }
 
-// Контент с реальными мутациями. Оптимистичный патч факта (мгновенный отклик) →
-// инвалидация ["lead", phone] (сверка с БД + таймлайн подтянет системную строку
-// действия, залогированную в manager_actions). Ошибка → откат к предыдущему детейлу.
-function LeadCardInner({ detail, embedded }: { detail: LeadDetail; embedded?: boolean }) {
-  // широкий экран: переписка и профиль рядом, без вкладок
+function BackButton({ onBack }: { onBack: () => void }) {
+  return (
+    <button onClick={onBack} aria-label="Назад"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-control text-ink hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+      <ArrowLeft size={20} />
+    </button>
+  );
+}
+
+type Confirm = null | "client" | "stop" | { optOutText: string };
+
+function LeadCardInner({ detail, embedded, onBack }: { detail: LeadDetail; embedded?: boolean; onBack?: () => void }) {
   const wide = useMediaQuery(WIDE) && Boolean(embedded);
   const qc = useQueryClient();
   const phone = detail.phone;
   const key = ["lead", phone];
-  const [tab, setTab] = useState<CardTab>("history");
+  const [tab, setTab] = useState<"chat" | "profile">("chat");
+  const [confirm, setConfirm] = useState<Confirm>(null);
 
-  // Фабрика оптимистичной мутации: patch применяется к детейлу сразу, при ошибке —
-  // откат, в конце — инвалидация (перечитать факты + таймлайн из БД).
   const optimistic = (mutationFn: () => Promise<unknown>, patch: Partial<LeadDetail>) => ({
     mutationFn,
     onMutate: async () => {
@@ -118,11 +94,14 @@ function LeadCardInner({ detail, embedded }: { detail: LeadDetail; embedded?: bo
     onError: (_e: unknown, _v: void, ctx: { prev?: LeadDetail } | undefined) => {
       if (ctx?.prev) qc.setQueryData(key, ctx.prev);
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: key }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: key });
+      qc.invalidateQueries({ queryKey: ["leads"] });
+    },
   });
 
   const takeoverM = useMutation(optimistic(() => leadActions.takeover(phone), { mode: "manual" }));
-  const releaseM = useMutation(optimistic(() => leadActions.release(phone), { mode: "auto" }));
+  const releaseM = useMutation(optimistic(() => leadActions.release(phone), { mode: "auto", escalateReason: null }));
   const stopM = useMutation(optimistic(() => leadActions.stop(phone), { doNotContact: true }));
   const resumeM = useMutation(optimistic(() => leadActions.resume(phone), { doNotContact: false, mode: "auto" }));
   const wlAddM = useMutation(optimistic(() => leadActions.addWhitelist(phone), { isClient: true }));
@@ -132,211 +111,278 @@ function LeadCardInner({ detail, embedded }: { detail: LeadDetail; embedded?: bo
     onSettled: () => qc.invalidateQueries({ queryKey: key }),
   });
 
-  // Ручная отправка: оптимистично добавляем сообщение (Anna, «отправляется») +
-  // переводим на manual (авто-takeover на бэке); на settle — инвалидация (статус
-  // sent|failed из БД). Ошибка — откат.
+  // Ручная отправка: сразу видно в переписке («отправляется»), бот замолкает (ручной режим).
+  // 409 — лид просил не писать: спрашиваем в своём окне и шлём с override.
   const sendM = useMutation({
-    // 409 = лид с opt-out (do_not_contact). Переспрашиваем и, если Аня подтверждает,
-    // повторяем с override=true (человек решает — предупреждение, не жёсткий блок).
-    mutationFn: async (text: string) => {
+    mutationFn: async ({ text, override }: { text: string; override?: boolean }) => {
       try {
-        return await sendMessage(phone, text);
+        return await sendMessage(phone, text, override);
       } catch (e) {
-        if (e instanceof ApiError && e.status === 409) {
-          if (window.confirm("Este lead pidió no ser contactado (opt-out). ¿Enviar de todos modos?")) {
-            return await sendMessage(phone, text, true);
-          }
-        }
+        if (e instanceof ApiError && e.status === 409) setConfirm({ optOutText: text });
         throw e;
       }
     },
-    onMutate: async (text: string) => {
+    onMutate: async ({ text }) => {
       await qc.cancelQueries({ queryKey: key });
       const prev = qc.getQueryData<LeadDetail>(key);
       if (prev) {
-        const optimistic: TimelineItem = {
-          kind: "message", id: `tmp-${prev.timeline.length}`, sender: "manager",
+        const item: TimelineItem = {
+          kind: "message", id: `tmp-${prev.timeline.length}`, sender: "manager", author: null,
           direction: "outbound", text, createdAt: new Date().toISOString(), status: "sending",
         };
-        qc.setQueryData<LeadDetail>(key, {
-          ...prev, mode: "manual", timeline: [...prev.timeline, optimistic],
-        });
+        qc.setQueryData<LeadDetail>(key, { ...prev, mode: "manual", timeline: [...prev.timeline, item] });
       }
       return { prev };
     },
-    onError: (_e: unknown, _t: string, ctx: { prev?: LeadDetail } | undefined) => {
-      if (ctx?.prev) qc.setQueryData(key, ctx.prev);
+    onError: (_e, _v, ctx) => { if (ctx?.prev) qc.setQueryData(key, ctx.prev); },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: key });
+      qc.invalidateQueries({ queryKey: ["leads"] });
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: key }),
   });
 
   const busy = [takeoverM, releaseM, stopM, resumeM, wlAddM, wlRemoveM].some((m) => m.isPending);
-
   const onMode = (m: LeadMode) => {
     if (m === detail.mode || busy) return;
     (m === "manual" ? takeoverM : releaseM).mutate();
   };
-  const onToggleClient = () => (detail.isClient ? wlRemoveM : wlAddM).mutate();
-  const onToggleStop = () => (detail.doNotContact ? resumeM : stopM).mutate();
 
-  // Кнопки действий — общие для обеих вкладок (не дублируем разметку).
-  const actions = (
-    <LeadActions
-      phone={phone}
-      telegramUrl={detail.telegramUrl}
-      mode={detail.mode}
-      isClient={detail.isClient}
-      stopped={detail.doNotContact}
-      busy={busy}
-      onMode={onMode}
-      onToggleClient={onToggleClient}
-      onToggleStop={onToggleStop}
-    />
-  );
+  const name = detail.name || detail.whatsappName || "Без имени";
+  const avatarUrl = verifiedAvatar(detail.photos);
+  const facts = [profileLine(detail), detail.maritalStatus].filter(Boolean).join(" · ");
+  const reason = escalateLabel(detail.escalateReason);
+  const isTg = isTelegramLead(phone);
+  const chatLink = isTg ? detail.telegramUrl ?? null : `https://wa.me/${phone.replace(/\D/g, "")}`;
 
-  // Последняя заметка лида (для блока внизу «Профиля»).
-  const notes = detail.timeline.filter(
-    (i): i is Extract<TimelineItem, { kind: "note" }> => i.kind === "note",
-  );
-  const lastNote = notes[notes.length - 1];
-
-  const profile = (
-    <>
-      <LeadInfo lead={detail} />
-      {actions}
-      <PhotoGallery photos={detail.photos} />
-    </>
-  );
-  const composer = (
-    <ChatComposer
-      onSend={(t, restore) => sendM.mutate(t, { onError: restore })}
+  const chat = (
+    <Chat
+      detail={detail}
+      onSend={(t, restore) => sendM.mutate({ text: t }, { onError: restore })}
+      onNote={(t) => noteM.mutate(t)}
       sending={sendM.isPending}
-      autoMode={detail.mode === "auto" && !detail.doNotContact}
     />
   );
-
-  if (wide) {
-    return (
-      <div className="flex min-h-0 flex-1">
-        <section className="flex min-w-0 flex-1 flex-col">
-          <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
-            <NoteComposer onAdd={(t) => noteM.mutate(t)} saving={noteM.isPending} />
-            <Timeline items={detail.timeline} photos={detail.photos} />
-          </div>
-          {composer}
-        </section>
-        <aside className="w-[340px] shrink-0 space-y-3 overflow-y-auto border-l border-line bg-surface/40 p-4">
-          {profile}
-        </aside>
-      </div>
-    );
-  }
 
   return (
     <>
-      <TabSwitch tab={tab} onChange={setTab} />
-
-      {tab === "profile" ? (
-        // Профиль — данные лида + действия + галерея фото + последняя заметка. Без переписки.
-        <div className="flex-1 space-y-3 overflow-y-auto p-3">
-          {profile}
-          {lastNote && (
-            <div>
-              <h2 className="px-1 pb-1 text-xs font-semibold uppercase tracking-wide text-muted">
-                Последняя заметка
-              </h2>
-              <NoteCard text={lastNote.text} createdAt={lastNote.createdAt} />
-            </div>
+      <header className={cn("border-b border-line bg-paper", embedded ? "px-5 py-3" : "px-2 py-2")}>
+        <div className="flex items-center gap-3">
+          {onBack && <BackButton onBack={onBack} />}
+          {avatarUrl ? (
+            <img src={avatarUrl} alt="" className="hidden h-10 w-10 shrink-0 rounded-full object-cover sm:block" />
+          ) : (
+            <span className="hidden h-10 w-10 shrink-0 place-items-center rounded-full bg-elevated font-display text-[13px] font-semibold text-muted sm:grid">
+              {initials(detail.name || detail.whatsappName, phone)}
+            </span>
           )}
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-[17px] text-ink">{name}</h1>
+            {facts && <p className="truncate text-[13px] text-muted">{facts}</p>}
+          </div>
+          <div className="hidden sm:block"><StageBadge stage={detail.funnelStage} label={detail.funnelStageLabel} /></div>
+          {!detail.doNotContact && <ModeSwitch mode={detail.mode} disabled={busy} onChange={onMode} />}
+          <Menu
+            chatLink={chatLink} isTg={isTg} isClient={detail.isClient} stopped={detail.doNotContact}
+            onClient={() => (detail.isClient ? wlRemoveM.mutate() : setConfirm("client"))}
+            onStop={() => (detail.doNotContact ? resumeM.mutate() : setConfirm("stop"))}
+          />
+        </div>
+      </header>
+
+      {detail.doNotContact ? (
+        <Notice tone="danger" text="Бот ему больше не пишет"
+                action={<Button size="sm" variant="secondary" icon={<RotateCcw size={15} />} disabled={busy}
+                                onClick={() => resumeM.mutate()}>Вернуть</Button>} />
+      ) : reason ? (
+        <Notice tone="danger" icon={<Hand size={15} />} text={`Бот передал: ${reason}`} />
+      ) : null}
+
+      {wide ? (
+        <div className="flex min-h-0 flex-1">
+          <section className="flex min-w-0 flex-1 flex-col">{chat}</section>
+          <aside className="w-[320px] shrink-0 overflow-y-auto border-l border-line px-5 py-4">
+            <LeadProfile lead={detail} />
+          </aside>
         </div>
       ) : (
-        // История — управление + единый таймлайн + композер сообщения.
         <>
-          <div className="flex-1 space-y-3 overflow-y-auto p-3">
-            {actions}
-
-            <NoteComposer onAdd={(t) => noteM.mutate(t)} saving={noteM.isPending} />
-
-            <Timeline items={detail.timeline} photos={detail.photos} />
+          <div role="tablist" className="flex border-b border-line px-2">
+            {([["chat", "Переписка"], ["profile", "Анкета"]] as const).map(([id, label]) => (
+              <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+                      className={cn("relative h-11 px-4 text-[14px] font-medium transition-colors duration-150 ease-standard",
+                                    tab === id ? "text-ink" : "text-muted hover:text-ink")}>
+                {label}
+                {tab === id && <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-primary" />}
+              </button>
+            ))}
           </div>
-
-          {composer}
+          {tab === "chat" ? chat : (
+            <div className="flex-1 overflow-y-auto px-4 py-4"><LeadProfile lead={detail} /></div>
+          )}
         </>
       )}
+
+      <ConfirmDialog
+        open={confirm === "client"} onOpenChange={(o) => !o && setConfirm(null)}
+        title="Перенести в клиенты?" description="Бот перестанет ему отвечать, лид уйдёт в «Клиенты»."
+        confirmLabel="В клиенты" onConfirm={() => { setConfirm(null); wlAddM.mutate(); }}
+      />
+      <ConfirmDialog
+        open={confirm === "stop"} onOpenChange={(o) => !o && setConfirm(null)} danger
+        title="Больше не писать ему?" description="Бот замолчит и не будет присылать напоминания. Вернуть можно в любой момент."
+        confirmLabel="Не писать" onConfirm={() => { setConfirm(null); stopM.mutate(); }}
+      />
+      <ConfirmDialog
+        open={typeof confirm === "object" && confirm !== null} onOpenChange={(o) => !o && setConfirm(null)} danger
+        title="Он просил не писать" description="Всё равно отправить это сообщение?"
+        confirmLabel="Отправить"
+        onConfirm={() => {
+          if (typeof confirm === "object" && confirm) sendM.mutate({ text: confirm.optOutText, override: true });
+          setConfirm(null);
+        }}
+      />
     </>
   );
 }
 
-// Переключатель вкладок карточки (тот же сегмент-паттерн, что в кнопках действий).
-function TabSwitch({ tab, onChange }: { tab: CardTab; onChange: (t: CardTab) => void }) {
-  const tabs = [
-    { id: "profile" as const, label: "Профиль", icon: User },
-    { id: "history" as const, label: "История", icon: MessagesSquare },
-  ];
+function Notice({ tone, text, icon, action }: { tone: "danger"; text: string; icon?: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className="border-b border-line bg-paper px-3 pb-2 pt-1">
-      <div className="grid grid-cols-2 gap-1 rounded-control bg-elevated p-1">
-        {tabs.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            onClick={() => onChange(id)}
-            aria-current={tab === id ? "page" : undefined}
-            className={cn(
-              "flex h-9 items-center justify-center gap-1.5 rounded-[0.5rem] text-sm font-medium",
-              "transition-colors duration-150 ease-standard",
-              tab === id ? "bg-surface text-primary shadow-soft" : "text-muted hover:text-ink",
-            )}
-          >
-            <Icon size={16} /> {label}
-          </button>
-        ))}
-      </div>
+    <div className={cn("flex items-center gap-2 border-b border-line px-4 py-2 text-[14px] font-medium",
+                       tone === "danger" && "bg-danger-bg text-danger")}>
+      {icon}
+      <span className="min-w-0 flex-1">{text}</span>
+      {action}
     </div>
   );
 }
 
-// Композер ручного сообщения (sticky футер, как чат-инпут). Enter — отправить,
-// Shift+Enter — перенос строки. Подсказка про авто-режим (отправка → takeover).
-function ChatComposer({
-  onSend, sending, autoMode,
-}: { onSend: (text: string, restore: () => void) => void; sending: boolean; autoMode: boolean }) {
+// Кто ведёт разговор: бот или я. Один переключатель вместо трёх кнопок.
+function ModeSwitch({ mode, disabled, onChange }: { mode: LeadMode; disabled?: boolean; onChange: (m: LeadMode) => void }) {
+  return (
+    <div role="radiogroup" aria-label="Кто отвечает" className="flex shrink-0 rounded-control bg-elevated p-0.5">
+      {([["auto", "Бот"], ["manual", "Я"]] as const).map(([m, label]) => (
+        <button key={m} role="radio" aria-checked={mode === m} disabled={disabled} onClick={() => onChange(m)}
+                className={cn(
+                  "h-8 min-w-[40px] rounded-[0.5rem] px-2.5 text-[13px] font-semibold sm:px-3 transition-colors duration-150 ease-standard",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60",
+                  mode === m ? (m === "auto" ? "bg-surface text-primary shadow-soft" : "bg-primary text-on-primary shadow-soft")
+                             : "text-muted hover:text-ink",
+                )}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Menu({ chatLink, isTg, isClient, stopped, onClient, onStop }: {
+  chatLink: string | null; isTg: boolean; isClient: boolean; stopped: boolean;
+  onClient: () => void; onStop: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close); };
+  }, [open]);
+  const item = "flex h-10 w-full items-center gap-2.5 rounded-[0.5rem] px-3 text-left text-[14px] text-ink hover:bg-elevated";
+  return (
+    <div ref={ref} className="relative">
+      <button aria-label="Ещё" aria-expanded={open} onClick={() => setOpen((o) => !o)}
+              className="grid h-9 w-9 place-items-center rounded-control text-muted hover:bg-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+        <MoreHorizontal size={20} />
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 top-11 z-30 w-60 rounded-card border border-line bg-surface p-1 shadow-lift">
+          {chatLink && (
+            <a role="menuitem" href={chatLink} target="_blank" rel="noreferrer" className={item} onClick={() => setOpen(false)}>
+              <MessageCircle size={16} className="text-muted" /> Открыть в {isTg ? "Telegram" : "WhatsApp"}
+            </a>
+          )}
+          <button role="menuitem" className={item} onClick={() => { setOpen(false); onClient(); }}>
+            {isClient ? <StarOff size={16} className="text-muted" /> : <Star size={16} className="text-muted" />}
+            {isClient ? "Убрать из клиентов" : "В клиенты"}
+          </button>
+          <button role="menuitem" className={cn(item, !stopped && "text-danger")} onClick={() => { setOpen(false); onStop(); }}>
+            {stopped ? <RotateCcw size={16} className="text-muted" /> : <Ban size={16} />}
+            {stopped ? "Снова писать" : "Больше не писать"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Переписка: открывается на последнем сообщении; новые — прокручивает вниз, если ты и так внизу.
+function Chat({ detail, onSend, onNote, sending }: {
+  detail: LeadDetail; onSend: (text: string, restore: () => void) => void; onNote: (text: string) => void; sending: boolean;
+}) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const first = useRef(true);
+  const count = detail.timeline.length;
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
+    if (first.current || nearBottom) el.scrollTop = el.scrollHeight;
+    first.current = false;
+  }, [count]);
+
+  return (
+    <>
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 lg:px-5">
+        {count ? <Timeline items={detail.timeline} photos={detail.photos} /> : <EmptyState title="Сообщений нет" />}
+      </div>
+      <Composer onSend={onSend} onNote={onNote} sending={sending} />
+    </>
+  );
+}
+
+// Поле внизу: ответ лиду или заметка для команды. Enter — отправить, Shift+Enter — новая строка.
+function Composer({ onSend, onNote, sending }: {
+  onSend: (text: string, restore: () => void) => void; onNote: (text: string) => void; sending: boolean;
+}) {
+  const [mode, setMode] = useState<"reply" | "note">("reply");
   const [text, setText] = useState("");
+  const note = mode === "note";
   const submit = () => {
     const t = text.trim();
     if (!t || sending) return;
-    // Не дошло (ошибка/отказ на opt-out) — возвращаем текст в поле, чтобы не набирать заново.
-    onSend(t, () => setText(t));
+    if (note) onNote(t);
+    else onSend(t, () => setText(t));
     setText("");
   };
   return (
-    <div
-      className="sticky bottom-0 border-t border-line bg-surface/95 backdrop-blur"
-      style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
-    >
-      {autoMode && (
-        <p className="px-3 pt-2 text-[11px] leading-snug text-muted">
-          Бот сейчас отвечает сам — отправка переведёт диалог на ручной режим.
-        </p>
-      )}
-      <div className="flex items-end gap-2 p-2">
+    <div className="border-t border-line bg-surface" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
+      <div className="flex gap-1 px-3 pt-2">
+        {([["reply", "Ответ"], ["note", "Заметка"]] as const).map(([m, label]) => (
+          <button key={m} onClick={() => setMode(m)} aria-pressed={mode === m}
+                  className={cn("h-7 rounded-full px-3 text-[13px] font-medium transition-colors duration-150 ease-standard",
+                                mode === m ? (m === "note" ? "bg-accent-bg text-accent-ink" : "bg-elevated text-ink") : "text-muted hover:text-ink")}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="flex items-end gap-2 p-2 pt-1.5">
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
-          }}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }}
           rows={1}
-          placeholder="Написать сообщение…"
-          className="max-h-28 min-h-[2.75rem] flex-1 resize-none rounded-control border border-line bg-surface px-3 py-2.5 text-[15px] text-ink outline-none placeholder:text-muted focus:border-primary/60 focus:ring-2 focus:ring-primary/20"
+          placeholder={note ? "Заметка, лид её не увидит" : "Сообщение лиду"}
+          className={cn(
+            "max-h-32 min-h-[2.75rem] flex-1 resize-none rounded-control border px-3 py-2.5 text-[15px] text-ink outline-none placeholder:text-muted",
+            "focus:ring-2",
+            note ? "border-accent/60 bg-accent-bg/60 focus:ring-accent/30" : "border-line bg-paper focus:border-primary/60 focus:ring-primary/20",
+          )}
         />
-        <Button
-          size="md"
-          variant="primary"
-          onClick={submit}
-          disabled={!text.trim() || sending}
-          aria-label="Отправить"
-          className="h-11 px-3"
-        >
+        <Button onClick={submit} disabled={!text.trim() || sending} aria-label={note ? "Сохранить заметку" : "Отправить"}
+                className="h-11 px-3">
           {sending ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
         </Button>
       </div>
@@ -346,15 +392,10 @@ function ChatComposer({
 
 function CardSkeleton() {
   return (
-    <div className="space-y-3 p-3">
-      <Skeleton className="h-40 w-full rounded-card" />
-      <Skeleton className="h-11 w-full rounded-control" />
-      <div className="grid grid-cols-2 gap-2">
-        <Skeleton className="h-11 rounded-control" />
-        <Skeleton className="h-11 rounded-control" />
-      </div>
-      <Skeleton className="h-16 w-2/3 rounded-2xl" />
+    <div className="space-y-3 p-4">
+      <Skeleton className="h-14 w-2/3 rounded-2xl" />
       <Skeleton className="ml-auto h-16 w-2/3 rounded-2xl" />
+      <Skeleton className="h-12 w-1/2 rounded-2xl" />
     </div>
   );
 }

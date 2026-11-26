@@ -26,6 +26,11 @@ export interface Lead {
   lastMessagePreview: string | null;
   lastMessageSender: MessageSender | null;
   lastMessageDirection: MessageDirection | null;
+  waitingSince: string | null;      // ждёт ответа человека с этого момента (null — не ждёт)
+  escalateReason: string | null;    // почему бот передал человеку (пока срок ручного режима не вышел)
+  videocallAt: string | null;       // записанный созвон
+  videocallAssignee: string | null; // кто ведёт созвон
+  maritalStatus: string | null;
 }
 
 export interface LeadPhoto {
@@ -43,7 +48,7 @@ export type TimelineAction =
 export type MessageStatus = "sent" | "failed" | "sending" | null;
 
 export type TimelineItem =
-  | { kind: "message"; id: string; sender: MessageSender; direction: MessageDirection; text: string; createdAt: string; status?: MessageStatus }
+  | { kind: "message"; id: string; sender: MessageSender; author?: string | null; direction: MessageDirection; text: string; createdAt: string; status?: MessageStatus }
   | { kind: "stage"; id: string; fromStage: FunnelStage | null; toStage: FunnelStage; createdAt: string }
   | { kind: "action"; id: string; action: TimelineAction; createdAt: string }
   | { kind: "note"; id: string; text: string; createdAt: string };
@@ -74,6 +79,7 @@ export interface WhitelistClient {
 export interface LeadsPage {
   leads: Lead[];
   total: number;
+  waiting: number;   // сколько «ждут ответа» (счётчик вкладки)
   limit: number;
   offset: number;
   hasMore: boolean;
@@ -181,6 +187,7 @@ export interface LeadsQuery {
   sort?: "recent" | "stage";
   limit?: number;
   offset?: number;
+  view?: "all" | "waiting";
 }
 
 // ===== Тест переписки (/api/mini/test-chat) — песочница, не пишет в БД =====
@@ -222,4 +229,18 @@ export interface TestChatResponse {
   action: string;
   needsEscalation: boolean;
   ragCandidates: TestRagCandidate[];
+}
+
+// ===== Созвоны =====
+export interface CallItem {
+  phone: string;
+  name: string | null;
+  age: number | null;
+  profession: string | null;
+  city: string | null;
+  funnelStage: FunnelStage;
+  funnelStageLabel: string;
+  at: string;
+  assignee: string | null;
+  hasPhoto: boolean;
 }

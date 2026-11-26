@@ -60,9 +60,58 @@ export function formatDay(iso: string, now: Date = new Date()): string {
   return d.toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
 }
 
-/** Кто отправил последнее сообщение — короткий префикс для превью. */
-export function senderPrefix(sender: string | null): string {
-  if (sender === "anna") return "Anna: ";
-  if (sender === "manager") return "Вы: ";
-  return "";
+/** Превью в списке: наш ответ (бот или человек) помечаем «Мы:», сообщение лида без префикса. */
+export function senderPrefix(direction: string | null): string {
+  return direction === "outbound" ? "Мы: " : "";
+}
+
+/** Сколько ждёт ответа: «12 мин», «3 ч», «2 дн». */
+export function waitedLabel(iso: string | null, now: Date = new Date()): string {
+  if (!iso) return "";
+  const min = Math.max(0, Math.floor((now.getTime() - new Date(iso).getTime()) / 60_000));
+  if (min < 60) return `${min} мин`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h} ч`;
+  return `${Math.floor(h / 24)} дн`;
+}
+
+/** Тон таймера ожидания: до 30 мин спокойно, до 2 ч внимание, дольше срочно. */
+export function waitedTone(iso: string | null, now: Date = new Date()): "calm" | "warn" | "late" {
+  if (!iso) return "calm";
+  const min = (now.getTime() - new Date(iso).getTime()) / 60_000;
+  return min < 30 ? "calm" : min < 120 ? "warn" : "late";
+}
+
+const CDMX = "America/Mexico_City";
+const localTz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return CDMX; } })();
+
+/** Созвон: «сегодня 17:00», «завтра 10:00», «чт 3 дек, 12:00». Время по Мехико (звонки записаны по нему);
+ *  если браузер в другом поясе — с пометкой «Мехико». */
+export function callWhen(iso: string | null, now: Date = new Date()): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const dayKey = (x: Date) => x.toLocaleDateString("en-CA", { timeZone: CDMX });
+  const time = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: CDMX });
+  const tomorrow = new Date(now.getTime() + 86_400_000);
+  let day: string;
+  if (dayKey(d) === dayKey(now)) day = "сегодня";
+  else if (dayKey(d) === dayKey(tomorrow)) day = "завтра";
+  else day = d.toLocaleDateString("ru-RU", { weekday: "short", day: "numeric", month: "short", timeZone: CDMX });
+  return `${day}, ${time}${localTz !== CDMX ? " Мехико" : ""}`;
+}
+
+/** Строка анкеты: «42 · Abogado · CDMX» (пустые поля пропускаем). */
+export function profileLine(p: { age?: number | null; profession?: string | null; city?: string | null }): string {
+  return [p.age ? String(p.age) : null, p.profession, p.city].filter(Boolean).join(" · ");
+}
+
+/** Почему бот передал человеку: известные коды по-русски, остальное как есть. */
+const ESCALATE: Record<string, string> = {
+  call_request: "просит позвонить",
+  companion_question: "спрашивает про спутницу",
+  english: "пишет по-английски",
+};
+export function escalateLabel(reason: string | null): string | null {
+  if (!reason) return null;
+  return ESCALATE[reason] ?? reason;
 }

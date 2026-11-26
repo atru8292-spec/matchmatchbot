@@ -61,7 +61,7 @@ function renderItem(item: TimelineItem, photo?: LeadPhoto) {
   switch (item.kind) {
     case "message":
       if (photo) return <PhotoMessageBubble photo={photo} createdAt={item.createdAt} />;
-      return <MessageBubble sender={item.sender} direction={item.direction} text={item.text} createdAt={item.createdAt} status={item.status} />;
+      return <MessageBubble sender={item.sender} author={item.author} direction={item.direction} text={item.text} createdAt={item.createdAt} status={item.status} />;
     case "stage":
       return <SystemRow icon={<Milestone size={12} />} text={stageChangeText(item.fromStage, item.toStage)} createdAt={item.createdAt} />;
     case "action": {

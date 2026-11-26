@@ -1,9 +1,10 @@
-import { Star, UserCog } from "lucide-react";
-import { Avatar } from "@/components/ui/Avatar";
+import { CalendarClock, Hand, Star } from "lucide-react";
 import { StageBadge } from "@/components/ui/StageBadge";
-import { relativeTime, formatPhone, initials, senderPrefix } from "@/lib/format";
-import type { Lead } from "@/lib/types";
 import { cn } from "@/lib/cn";
+import {
+  callWhen, escalateLabel, initials, profileLine, relativeTime, senderPrefix, waitedLabel, waitedTone,
+} from "@/lib/format";
+import type { Lead } from "@/lib/types";
 
 interface Props {
   lead: Lead;
@@ -11,10 +12,19 @@ interface Props {
   selected?: boolean;
 }
 
-// Строка лида (WhatsApp-подобная плотность): имя/превью/время + мета-линия
-// со стадией, телефоном и пометками (вручную / клиент из списка).
+const WAIT_TONE = {
+  calm: "bg-elevated text-muted",
+  warn: "bg-accent-bg text-accent-ink",
+  late: "bg-danger-bg text-danger",
+} as const;
+
+// Строка лида: имя и анкета, справа сколько ждёт ответа (или когда писал); ниже последнее сообщение
+// и только те пометки, что есть: этап, ведёт человек, созвон, почему бот передал.
 export function LeadRow({ lead, onOpen, selected }: Props) {
   const name = lead.name || lead.whatsappName || "Без имени";
+  const profile = profileLine(lead);
+  const call = lead.videocallAt && new Date(lead.videocallAt).getTime() > Date.now() ? callWhen(lead.videocallAt) : null;
+  const reason = escalateLabel(lead.escalateReason);
   return (
     <button
       onClick={() => onOpen(lead.phone)}
@@ -25,49 +35,51 @@ export function LeadRow({ lead, onOpen, selected }: Props) {
         selected && "bg-elevated",
       )}
     >
-      <Avatar initials={initials(lead.name || lead.whatsappName, lead.phone)} stage={lead.funnelStage} />
+      <span className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-full bg-elevated font-display text-[13px] font-semibold text-muted">
+        {initials(lead.name || lead.whatsappName, lead.phone)}
+      </span>
 
-      <div className="min-w-0 flex-1">
-        {/* Строка 1: имя + время последнего сообщения */}
-        <div className="flex items-baseline gap-2">
-          <span className="min-w-0 flex-1 truncate font-display text-[15px] font-semibold text-ink">
-            {name}
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-2">
+          <span className="min-w-0 flex-1 truncate">
+            <span className="font-display text-[15px] font-semibold text-ink">{name}</span>
+            {profile && <span className="ml-2 text-[13px] text-muted">{profile}</span>}
           </span>
-          <span className="shrink-0 text-xs text-muted tabnums">
-            {relativeTime(lead.lastMessageAt)}
-          </span>
-        </div>
+          {lead.waitingSince ? (
+            <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[12px] font-semibold tabnums",
+                                WAIT_TONE[waitedTone(lead.waitingSince)])}>
+              {waitedLabel(lead.waitingSince)}
+            </span>
+          ) : (
+            <span className="shrink-0 text-[12px] text-muted tabnums">{relativeTime(lead.lastMessageAt)}</span>
+          )}
+        </span>
 
-        {/* Строка 2: превью последнего сообщения */}
-        <p className="mt-0.5 truncate text-sm text-muted">
+        <span className="mt-0.5 block truncate text-[14px] text-muted">
           {lead.lastMessagePreview ? (
             <>
-              <span className="text-ink/60">{senderPrefix(lead.lastMessageSender)}</span>
+              <span className="text-ink/60">{senderPrefix(lead.lastMessageDirection)}</span>
               {lead.lastMessagePreview}
             </>
-          ) : (
-            <span className="italic opacity-70">нет сообщений</span>
-          )}
-        </p>
+          ) : "нет сообщений"}
+        </span>
 
-        {/* Строка 3: стадия + пометки + телефон */}
-        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+        <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
           <StageBadge stage={lead.funnelStage} label={lead.funnelStageLabel} />
-          {lead.mode === "manual" && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-elevated px-1.5 py-0.5 text-[11px] font-medium text-muted">
-              <UserCog size={11} /> Вручную
+          {reason && <span className="font-medium text-danger">{reason}</span>}
+          {lead.mode === "manual" && !reason && (
+            <span className="inline-flex items-center gap-1 text-muted"><Hand size={12} /> вручную</span>
+          )}
+          {call && (
+            <span className="inline-flex items-center gap-1 text-primary">
+              <CalendarClock size={12} /> {call}{lead.videocallAssignee ? ` · ${lead.videocallAssignee}` : ""}
             </span>
           )}
           {lead.isClient && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-accent-bg px-1.5 py-0.5 text-[11px] font-medium text-accent-ink">
-              <Star size={11} /> Клиент
-            </span>
+            <span className="inline-flex items-center gap-1 text-accent-ink"><Star size={12} /> клиент</span>
           )}
-          <span className="ml-auto shrink-0 text-[11px] text-muted tabnums">
-            {formatPhone(lead.phone)}
-          </span>
-        </div>
-      </div>
+        </span>
+      </span>
     </button>
   );
 }

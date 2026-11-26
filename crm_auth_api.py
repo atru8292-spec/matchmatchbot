@@ -76,7 +76,11 @@ async def login(body: LoginIn, request: Request, response: Response) -> dict:
 
 @router.post("/logout")
 async def logout(request: Request, response: Response) -> dict:
+    """Выйти везде: все сессии этого человека гаснут, кука стирается."""
     _csrf(request)
+    u = await crm_auth.read_session(request.cookies.get(crm_auth.COOKIE))
+    if u is not None:
+        await crm_auth.logout_everywhere(u.login)
     response.delete_cookie(crm_auth.COOKIE, path="/api/mini", secure=True, httponly=True, samesite="strict")
     return {"ok": True}
 
@@ -86,19 +90,20 @@ async def set_password(body: SetPasswordIn, request: Request, response: Response
     """По разовой ссылке: задать пароль и сразу войти."""
     _csrf(request)
     ip = client_ip(request)
-    u = crm_auth.user(body.login)
-    key = u.login if u else (body.login or "")[:32]
-    if crm_auth.locked(key, ip):
-        raise HTTPException(status_code=429, detail=_LOCKED)
     problem = crm_auth.password_problem(body.password)
     if problem:
         raise HTTPException(status_code=422, detail=problem)
-    if u is None or not await crm_auth.use_invite(u.login, body.token):
-        crm_auth.note_fail(key, ip)
-        raise HTTPException(status_code=400, detail="Ссылка не работает или устарела. Попроси новую у Арины")
-    await crm_auth.set_password(u.login, body.password)
-    stored = await crm_auth._stored(u.login)
-    cookie = crm_auth.make_session(u.login, crm_auth.password_version(stored))
+    u = crm_auth.user(body.login)
+    key = u.login if u else "?"
+    async with crm_auth.attempt_lock(key):
+        if crm_auth.locked(key, ip):
+            raise HTTPException(status_code=429, detail=_LOCKED)
+        if u is None or not await crm_auth.invite_ok(u.login, body.token):
+            crm_auth.note_fail(key, ip)
+            raise HTTPException(status_code=400, detail="Ссылка не работает или устарела. Попроси новую у Арины")
+        await crm_auth.set_password(u.login, body.password)
+        await crm_auth.burn_invite(u.login)          # гасим только после успешной записи пароля
+    cookie = crm_auth.make_session(u.login, await crm_auth.current_version(u.login))
     if cookie is None:
         raise HTTPException(status_code=503, detail="Вход по паролю пока не настроен")
     _set_cookie(response, cookie)
@@ -114,16 +119,17 @@ async def change_password(body: ChangePasswordIn, request: Request, response: Re
     if u is None:
         raise HTTPException(status_code=401, detail="Войди заново")
     ip = client_ip(request)
-    if crm_auth.locked(u.login, ip):
-        raise HTTPException(status_code=429, detail=_LOCKED)
-    if not crm_auth.check_password(body.old, await crm_auth._stored(u.login)):
-        crm_auth.note_fail(u.login, ip)
-        raise HTTPException(status_code=401, detail="Старый пароль неверный")
     problem = crm_auth.password_problem(body.new)
     if problem:
         raise HTTPException(status_code=422, detail=problem)
-    await crm_auth.set_password(u.login, body.new)
-    cookie = crm_auth.make_session(u.login, crm_auth.password_version(await crm_auth._stored(u.login)))
+    async with crm_auth.attempt_lock(u.login):
+        if crm_auth.locked(u.login, ip):
+            raise HTTPException(status_code=429, detail=_LOCKED)
+        if not await crm_auth.check_password_async(body.old, await crm_auth._stored(u.login)):
+            crm_auth.note_fail(u.login, ip)
+            raise HTTPException(status_code=401, detail="Старый пароль неверный")
+        await crm_auth.set_password(u.login, body.new)
+    cookie = crm_auth.make_session(u.login, await crm_auth.current_version(u.login))
     if cookie:
         _set_cookie(response, cookie)
     logger.info("CRM: %s сменила пароль", u.login)

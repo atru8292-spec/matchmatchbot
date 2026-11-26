@@ -10,14 +10,15 @@ interface Props {
   text: string;
   createdAt: string;
   status?: MessageStatus;
+  author?: string | null;
 }
 
 // Пузырь сообщения. Лид — слева (нейтральный), исходящие — справа (teal).
-// Подпись исходящего: «Бот» (авто) или «Anna» (ручной ответ) — см. messageAuthor.
+// Подпись исходящего: «Бот» (авто) или кто из команды писал — см. messageAuthor.
 // status (ручная отправка): sending — часы, failed — «не отправлено».
-export function MessageBubble({ sender, direction, text, createdAt, status }: Props) {
+export function MessageBubble({ sender, direction, text, createdAt, status, author: who }: Props) {
   const outbound = direction === "outbound";
-  const author = messageAuthor(sender);
+  const author = messageAuthor(sender, who);
   const isBot = sender === "anna";
   const failed = status === "failed";
   return (

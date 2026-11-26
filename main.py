@@ -645,6 +645,10 @@ async def _send_scenario(phone: str, scenario_id: int) -> None:
 async def _hand_off_english(phone: str, lead: dict, text: str) -> None:
     """Лид пишет по-английски: ручной режим + алерт Ане (повтор не чаще раза в 3 часа на лида).
     Лиду ничего не отправляем. Сбой set_manual → техалерт, алерт Ане всё равно уходит."""
+    try:
+        await db.set_handoff(phone, "english")       # CRM: «Бот передал: …» (2026-11-26)
+    except Exception:
+        logger.exception("handoff [%s]: причина не записалась", phone)
     # Ручной режим с истёкшим сроком тоже ставим заново (бессрочно): иначе бот возьмёт следующее
     # испанское сообщение, а ручной режим после английского снимает только Аня.
     if not filters._manual_active(lead or {}):
@@ -664,6 +668,10 @@ async def _hand_off_english(phone: str, lead: dict, text: str) -> None:
 async def _hand_off_call_request(phone: str, lead: dict, text: str) -> None:
     """Лид просит позвонить: ручной режим + бизнес-алерт Ане. Лиду ничего не отправляем.
     Сбой set_manual → техалерт, а в алерте Ане предупреждение (иначе бот ответит лиду)."""
+    try:
+        await db.set_handoff(phone, "call_request")       # CRM: «Бот передал: …» (2026-11-26)
+    except Exception:
+        logger.exception("handoff [%s]: причина не записалась", phone)
     manual_ok = True
     try:
         await db.set_manual(phone)
@@ -677,6 +685,10 @@ async def _hand_off_call_request(phone: str, lead: dict, text: str) -> None:
 
 async def _hand_off_companion_question(phone: str, lead: dict, text: str) -> None:
     """Вопрос про спутника: ручной режим + алерт Ане, лиду ничего (как просьба позвонить)."""
+    try:
+        await db.set_handoff(phone, "companion_question")       # CRM: «Бот передал: …» (2026-11-26)
+    except Exception:
+        logger.exception("handoff [%s]: причина не записалась", phone)
     # set_manual возвращает False, если строки лида нет: тогда ручной режим не включён.
     try:
         manual_ok = bool(await db.set_manual(phone))

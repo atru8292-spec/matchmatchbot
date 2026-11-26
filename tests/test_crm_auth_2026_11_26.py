@@ -172,3 +172,45 @@ def test_invite_link_fragmento():
     from scripts.crm_invite import invite_link
     link = invite_link("rita", "TOK")
     assert "/app/#invite=TOK&u=rita" in link and "?" not in link
+
+
+@pytest.mark.asyncio
+async def test_cookie_no_ascii_no_500(store):
+    assert await crm_auth.read_session("anya.9999999999.v.подпись") is None
+
+
+def test_logout_cierra_todas_las_sesiones(client, store):
+    store["crm_pwd:anya"] = crm_auth.hash_password("clave-anya-1")
+    client.post("/api/mini/auth/login", json={"login": "anya", "password": "clave-anya-1"}, headers=H)
+    vieja = client.cookies.get(crm_auth.COOKIE)
+    client.post("/api/mini/auth/logout", headers=H)
+    client.cookies.clear()
+    client.cookies.set(crm_auth.COOKIE, vieja, path="/api/mini")
+    assert client.get("/api/mini/me").status_code == 401            # украденная кука после выхода не работает
+
+
+@pytest.mark.asyncio
+async def test_login_paralelo_no_salta_el_limite(store, monkeypatch):
+    import asyncio
+    import escalation
+
+    async def nd(text):
+        return None
+    monkeypatch.setattr(escalation, "notify_dev", nd)
+    store["crm_pwd:rita"] = crm_auth.hash_password("clave-rita-1")
+    res = await asyncio.gather(*[crm_auth.login("rita", "mal-clave", "9.9.9.9") for _ in range(12)])
+    codes = [r[2] for r in res]
+    assert codes.count(401) == crm_auth.FAIL_LIMIT and codes.count(429) == 12 - crm_auth.FAIL_LIMIT
+
+
+def test_invite_no_se_quema_si_falla_guardar(client, store, monkeypatch):
+    import asyncio
+    tok = asyncio.new_event_loop().run_until_complete(crm_auth.create_invite("anya"))
+
+    async def boom(login, pwd):
+        raise RuntimeError("db down")
+    monkeypatch.setattr(crm_auth, "set_password", boom)
+    c = TestClient(client.app, base_url="https://testserver", raise_server_exceptions=False)
+    assert c.post("/api/mini/auth/set-password", json={"login": "anya", "token": tok, "password": "clave-nueva-1"},
+                  headers=H).status_code == 500
+    assert asyncio.new_event_loop().run_until_complete(crm_auth.invite_ok("anya", tok))   # ссылка жива

@@ -8,7 +8,7 @@ import {
   mockClients, mockGetEvent, mockLeadDetail, mockLeads, mockLeadsCsv, mockSetEvent, mockStats, USE_MOCKS,
 } from "./mock";
 import type {
-  AssigneesResponse, DayOfPreview, DayOfRecipientsResponse, DayOfSendResult,
+  AssigneesResponse, CallItem, DayOfPreview, DayOfRecipientsResponse, DayOfSendResult,
   EventMediaItem, EventSettings, LeadDetail, LeadsPage, LeadsQuery, Stats,
   TestChatRequest, TestChatResponse, TestNumber, TimelineItem, WhitelistClient,
 } from "./types";
@@ -85,7 +85,7 @@ export async function fetchLeads(q: LeadsQuery): Promise<LeadsPage> {
   }
   return apiFetch<LeadsPage>("/leads", {
     stage: q.stage, mode: q.mode, search: q.search, sort: q.sort,
-    limit: q.limit, offset: q.offset,
+    limit: q.limit, offset: q.offset, view: q.view,
   });
 }
 
@@ -333,7 +333,7 @@ export async function downloadLeadsExport(q: LeadsQuery): Promise<void> {
     return;
   }
   const url = new URL(BASE + "/leads/export", window.location.origin);
-  const params: Record<string, unknown> = { stage: q.stage, mode: q.mode, search: q.search, sort: q.sort };
+  const params: Record<string, unknown> = { stage: q.stage, mode: q.mode, search: q.search, sort: q.sort, view: q.view };
   for (const [k, v] of Object.entries(params)) {
     if (v == null) continue;
     if (Array.isArray(v)) v.forEach((i) => url.searchParams.append(k, String(i)));
@@ -363,4 +363,16 @@ export interface Me {
 export async function fetchMe(): Promise<Me> {
   if (USE_MOCKS) return { id: 0, firstName: "Dev", username: "dev", isDev: true, viaPassword: false };
   return apiFetch<Me>("/me");
+}
+
+export async function fetchCalls(): Promise<CallItem[]> {
+  if (USE_MOCKS) {
+    const t = (d: number, h: number) => { const x = new Date(); x.setDate(x.getDate() + d); x.setHours(h, 0, 0, 0); return x.toISOString(); };
+    return [
+      { phone: "wa_5215512345678", name: "Carlos Mendoza", age: 42, profession: "Abogado", city: "CDMX", funnelStage: "videocall_set", funnelStageLabel: "Записан на звонок", at: t(0, 17), assignee: "Аня", hasPhoto: true },
+      { phone: "wa_5218187654321", name: "Miguel Ángel Torres", age: 38, profession: "Arquitecto", city: "Monterrey", funnelStage: "videocall_set", funnelStageLabel: "Записан на звонок", at: t(1, 10), assignee: "Рита", hasPhoto: false },
+      { phone: "wa_5213322110099", name: "Ricardo Salinas", age: 51, profession: "Empresario", city: "Guadalajara", funnelStage: "videocall_set", funnelStageLabel: "Записан на звонок", at: t(3, 12), assignee: "Аня", hasPhoto: true },
+    ];
+  }
+  return (await apiFetch<{ calls: CallItem[] }>("/calls")).calls;
 }

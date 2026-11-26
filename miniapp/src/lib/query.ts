@@ -6,7 +6,7 @@ export const queryClient = new QueryClient({
     queries: {
       staleTime: 15_000,
       retry: 1,
-      refetchOnWindowFocus: false,
+      refetchOnWindowFocus: true,   // вернулась во вкладку — свежие данные (ревью 2026-11-26)
     },
   },
 });

@@ -81,7 +81,7 @@ class TestStageLabel:
         assert stage_label("rejected") == "Не подошёл"
 
     def test_lost(self):
-        assert stage_label("lost") == "Отказался"
+        assert stage_label("lost") == "Не купил"
 
     def test_nurture(self):
         assert stage_label("nurture") == "Лист ожидания"

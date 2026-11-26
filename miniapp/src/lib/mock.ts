@@ -14,7 +14,7 @@ export const USE_MOCKS = (import.meta as any).env?.VITE_USE_MOCKS === "1";
 const now = Date.now();
 const ago = (min: number) => new Date(now - min * 60_000).toISOString();
 
-const LEADS: Lead[] = [
+const LEADS_RAW = [
   {
     phone: "wa_5215512345678", name: "Carlos Mendoza", whatsappName: "Carlos",
     funnelStage: "pitched", funnelStageLabel: "Показала цену", mode: "auto",
@@ -73,13 +73,24 @@ const LEADS: Lead[] = [
   },
   {
     phone: "wa_5218811223344", name: "Javier Núñez", whatsappName: "Javier",
-    funnelStage: "lost", funnelStageLabel: "Отказался", mode: "auto",
+    funnelStage: "lost", funnelStageLabel: "Не купил", mode: "auto",
     interest: "agency", age: 52, profession: "Arquitecto", city: "Mérida",
     isClient: false, lastMessageAt: ago(5000), lastInboundAt: ago(5200),
     lastMessagePreview: "Lo voy a pensar, gracias",
     lastMessageSender: "lead", lastMessageDirection: "inbound",
   },
 ];
+
+// Поля статуса — как считает бэкенд (mini_api._lead_status): ждёт ответа, созвон, причина передачи
+const LEADS: Lead[] = (LEADS_RAW as Omit<Lead, "waitingSince" | "escalateReason" | "videocallAt" | "videocallAssignee" | "maritalStatus">[]).map((l) => ({
+  ...l,
+  waitingSince: l.lastMessageDirection === "inbound" && l.lastInboundAt && now - Date.parse(l.lastInboundAt) < 7 * 86_400_000
+    ? l.lastInboundAt : null,
+  escalateReason: l.phone === "wa_5215599887766" ? "call_request" : null,
+  videocallAt: l.funnelStage === "videocall_set" ? new Date(now + 26 * 3_600_000).toISOString() : null,
+  videocallAssignee: l.funnelStage === "videocall_set" ? "Рита" : null,
+  maritalStatus: l.age ? "soltero" : null,
+}));
 
 // Моковые таймлайны (единый: сообщения + смены стадий + действия + заметки).
 // Диалог — реальная квалификация мужчины-лида по сценариям (eres soltero → возраст/
@@ -211,6 +222,8 @@ export function mockClients(): WhitelistClient[] {
 /** Локальная фильтрация/поиск моков — имитирует поведение бэкенда для каркаса. */
 export function mockLeads(q: LeadsQuery): LeadsPage {
   let rows = [...LEADS];
+  const waiting = LEADS.filter((l) => l.waitingSince).length;
+  if (q.view === "waiting") rows = rows.filter((l) => l.waitingSince);
   if (q.stage?.length) rows = rows.filter((l) => q.stage!.includes(l.funnelStage));
   if (q.mode) rows = rows.filter((l) => l.mode === q.mode);
   if (q.search?.trim()) {
@@ -227,5 +240,5 @@ export function mockLeads(q: LeadsQuery): LeadsPage {
   const offset = q.offset ?? 0;
   const limit = q.limit ?? 20;
   const page = rows.slice(offset, offset + limit);
-  return { leads: page, total, limit, offset, hasMore: offset + page.length < total };
+  return { leads: page, total, waiting, limit, offset, hasMore: offset + page.length < total };
 }

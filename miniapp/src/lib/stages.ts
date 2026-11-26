@@ -21,7 +21,7 @@ export const STAGES: Record<FunnelStage, StageMeta> = {
   client_agency: { label: "Клиент агентства", tone: "success" },
   event_attended: { label: "Гость ивента", tone: "success" },
   rejected: { label: "Не подошёл", tone: "danger" },
-  lost: { label: "Отказался", tone: "neutral" },
+  lost: { label: "Не купил", tone: "neutral" },
   nurture: { label: "Лист ожидания", tone: "neutral" },
 };
 

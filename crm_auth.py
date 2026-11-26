@@ -7,12 +7,15 @@
     crm_pwd:<login>     — "scrypt$<n>$<r>$<p>$<salt b64>$<hash b64>" (hashlib.scrypt, stdlib)
     crm_invite:<login>  — "<sha256 токена hex>$<unix срок>" — одноразовая ссылка, удаляется при использовании
 
-Сессия — кука mm_crm = "<login>.<срок>.<версия пароля>.<HMAC-SHA256>" на секрете CRM_SESSION_SECRET (.env):
-HttpOnly, Secure, SameSite=Strict, 30 дней. Смена пароля меняет версию → старые сессии гаснут.
-Перебор: 5 неудач на логин или на IP за 15 минут → 429 на 15 минут и алерт Арине.
+Сессия — кука mm_crm = "<login>.<срок>.<версия>.<HMAC-SHA256>" на секрете CRM_SESSION_SECRET (.env):
+HttpOnly, Secure, SameSite=Strict, 30 дней. Версия = метка пароля + crm_sess:<login>: смена пароля и «Выйти»
+гасят все сессии этого человека (на всех устройствах).
+Перебор: 5 неудач на логин или на IP за 15 минут → 429 на 15 минут и алерт Арине. Попытки одного логина идут
+по очереди (замок) — параллельные запросы лимит не обходят.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -66,6 +69,11 @@ def hash_password(password: str) -> str:
     return f"scrypt${n}${r}${p}${base64.b64encode(salt).decode()}${base64.b64encode(h).decode()}"
 
 
+async def check_password_async(password: str, stored: str | None) -> bool:
+    """scrypt — в отдельном потоке: не держим цикл событий бота."""
+    return await asyncio.to_thread(check_password, password, stored)
+
+
 def check_password(password: str, stored: str | None) -> bool:
     try:
         algo, n, r, p, salt_b64, h_b64 = (stored or "").split("$")
@@ -78,12 +86,25 @@ def check_password(password: str, stored: str | None) -> bool:
         return False
 
 
-def password_version(stored: str | None) -> str:
-    """Короткая метка пароля (из соли): сменили пароль — старые сессии не проходят."""
+def password_version(stored: str | None, nonce: str = "") -> str:
+    """Короткая метка пароля (из соли) и выхода (crm_sess): сменили пароль или вышли — старые сессии не проходят."""
     try:
-        return hashlib.sha256(stored.split("$")[4].encode()).hexdigest()[:12]
+        return hashlib.sha256((stored.split("$")[4] + "|" + (nonce or "")).encode()).hexdigest()[:12]
     except Exception:
         return ""
+
+
+async def current_version(login: str) -> str:
+    """Версия сессии сейчас: пароль + метка последнего выхода."""
+    s = await db.get_settings([f"crm_pwd:{login}", f"crm_sess:{login}"])
+    if not s.get(f"crm_pwd:{login}"):
+        return ""
+    return password_version(s.get(f"crm_pwd:{login}"), s.get(f"crm_sess:{login}") or "")
+
+
+async def logout_everywhere(login: str) -> None:
+    """«Выйти»: все сессии этого человека гаснут (кука могла утечь — выходим везде)."""
+    await db.set_setting(f"crm_sess:{login}", secrets.token_hex(8))
 
 
 def password_problem(password: str) -> str | None:
@@ -114,19 +135,28 @@ async def create_invite(login: str, now: float | None = None) -> str:
     return token
 
 
-async def use_invite(login: str, token: str, now: float | None = None) -> bool:
-    """Токен верный и не истёк → гасим его (одноразовый) и True."""
+async def invite_ok(login: str, token: str, now: float | None = None) -> bool:
+    """Токен верный и не истёк (не гасит: гасим после успешной записи пароля — burn_invite)."""
     now = now or time.time()
     key = f"crm_invite:{login}"
     raw = (await db.get_settings([key])).get(key) or ""
     try:
         digest, exp = raw.split("$")
-    except ValueError:
+        return (hmac.compare_digest(digest.encode(), hashlib.sha256((token or "").encode()).hexdigest().encode())
+                and now < int(exp))
+    except (ValueError, TypeError):
         return False
-    ok = (hmac.compare_digest(digest, hashlib.sha256((token or "").encode()).hexdigest())
-          and now < int(exp))
+
+
+async def burn_invite(login: str) -> None:
+    await db.set_setting(f"crm_invite:{login}", "")
+
+
+async def use_invite(login: str, token: str, now: float | None = None) -> bool:
+    """Проверить и сразу погасить (одноразовая)."""
+    ok = await invite_ok(login, token, now)
     if ok:
-        await db.set_setting(key, "")
+        await burn_invite(login)
     return ok
 
 
@@ -159,13 +189,17 @@ async def read_session(cookie: str | None, now: float | None = None) -> CrmUser 
         login, exp, pwver, sig = cookie.split(".")
     except ValueError:
         return None
-    if not hmac.compare_digest(sig, _sign(f"{login}.{exp}.{pwver}", secret)):
+    try:
+        # байты: строка из куки может быть не-ASCII — compare_digest на str тогда бросает TypeError
+        if not hmac.compare_digest(sig.encode(), _sign(f"{login}.{exp}.{pwver}", secret).encode()):
+            return None
+    except (TypeError, UnicodeError):
         return None
     u = user(login)
     if u is None or not exp.isdigit() or (now or time.time()) >= int(exp):
         return None
-    stored = await _stored(u.login)
-    if not stored or not hmac.compare_digest(pwver, password_version(stored)):
+    ver = await current_version(u.login)
+    if not ver or not hmac.compare_digest(pwver.encode(), ver.encode()):
         return None
     return u
 
@@ -211,21 +245,34 @@ def note_ok(login: str, ip: str) -> None:
     _fails.pop(("ip", ip), None)
 
 
+_locks: dict[str, asyncio.Lock] = {}
+
+
+def attempt_lock(key: str) -> asyncio.Lock:
+    """Попытки входа одного логина — по очереди: иначе пачка параллельных запросов проходит проверку лимита
+    раньше, чем запишется первая неудача (ревью 2026-11-26)."""
+    lk = _locks.get(key)
+    if lk is None:
+        lk = _locks[key] = asyncio.Lock()
+    return lk
+
+
 async def login(login_raw: str, password: str, ip: str) -> tuple[CrmUser | None, str | None, int]:
     """(пользователь, кука, http-статус). Неверный логин и пароль — одна и та же ошибка."""
     u = user(login_raw)
-    key = u.login if u else (login_raw or "")[:32]
-    if locked(key, ip):
-        return None, None, 429
-    stored = await _stored(u.login) if u else None
-    if not u or not check_password(password or "", stored):
-        if note_fail(key, ip):
-            import escalation
-            await escalation.notify_dev(f"🔐 CRM: 5 неверных паролей подряд (логин {key}, IP {ip}). "
-                                        "Вход заблокирован на 15 минут.")
-        return None, None, 401
-    cookie = make_session(u.login, password_version(stored))
-    if cookie is None:
-        return None, None, 503
-    note_ok(key, ip)
-    return u, cookie, 200
+    key = u.login if u else "?"           # чужие логины — общий замок и счётчик (не плодим ключи)
+    async with attempt_lock(key):
+        if locked(key, ip):
+            return None, None, 429
+        stored = await _stored(u.login) if u else None
+        if not u or not await check_password_async(password or "", stored):
+            if note_fail(key, ip):
+                import escalation
+                await escalation.notify_dev(f"🔐 CRM: 5 неверных паролей подряд (логин {key}, IP {ip}). "
+                                            "Вход заблокирован на 15 минут.")
+            return None, None, 401
+        cookie = make_session(u.login, await current_version(u.login))
+        if cookie is None:
+            return None, None, 503
+        note_ok(key, ip)
+        return u, cookie, 200

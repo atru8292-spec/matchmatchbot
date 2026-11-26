@@ -433,7 +433,7 @@ class TestSendMessage:
         setm.assert_awaited_once()               # авто → takeover
         log.assert_awaited_once_with("wa_5215500000001", "takeover", "@anna")
         send_one.assert_awaited_once_with("5215500000001", "Hola")  # без wa_, обрезан пробел
-        save.assert_awaited_once_with("wa_5215500000001", "Hola", True)
+        save.assert_awaited_once_with("wa_5215500000001", "Hola", True, by="Anna")
 
     def test_send_from_manual_no_takeover(self, client, monkeypatch):
         setm = AsyncMock()
@@ -458,7 +458,7 @@ class TestSendMessage:
         r = client.post("/api/mini/lead/wa_521/message", json={"text": "hi"})
         assert r.status_code == 200
         assert r.json()["message"]["status"] == "failed" and r.json()["delivered"] is False
-        save.assert_awaited_once_with("wa_521", "hi", False)  # сохранено как failed
+        save.assert_awaited_once_with("wa_521", "hi", False, by="Anna")  # сохранено как failed
 
     def test_empty_text_422(self, client, monkeypatch):
         monkeypatch.setattr(db, "get_lead_by_phone", lambda p: _async({"mode": "manual"}))

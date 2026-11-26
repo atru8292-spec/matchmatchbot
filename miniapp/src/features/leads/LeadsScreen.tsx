@@ -1,14 +1,13 @@
 import { useMemo, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
-import { Search, Download, X, Inbox, RefreshCw, CloudOff } from "lucide-react";
+import { Search, Download, X } from "lucide-react";
 import { Input } from "@/components/ui/Input";
-import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { LeadRowSkeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/cn";
 import { fetchLeads, downloadLeadsExport } from "@/lib/api";
-import { ACTIVE_STAGES, stageMeta } from "@/lib/stages";
+import { STAGES, stageMeta } from "@/lib/stages";
 import { useDebounced } from "@/lib/useDebounced";
 import type { FunnelStage } from "@/lib/types";
 import { LeadRow } from "./LeadRow";
@@ -18,158 +17,135 @@ interface Props {
   selected?: string | null;   // компьютер: открытый справа лид подсвечен в списке
 }
 
+type View = "waiting" | "all";
+const VIEW_KEY = "mm_crm_leads_view";
+
+function readView(): View {
+  try { return localStorage.getItem(VIEW_KEY) === "all" ? "all" : "waiting"; } catch { return "waiting"; }
+}
+
+// «Лиды» как входящие: сначала те, кто ждёт ответа человека (дольше ждущие сверху), рядом все.
+// Список обновляется сам каждые 20 секунд.
 export function LeadsScreen({ onOpenLead, selected }: Props) {
+  const [view, setViewState] = useState<View>(readView);
   const [search, setSearch] = useState("");
-  const [stages, setStages] = useState<FunnelStage[]>([]);
+  const [stage, setStage] = useState<FunnelStage | "">("");
   const debouncedSearch = useDebounced(search, 250);
 
+  const setView = (v: View) => {
+    setViewState(v);
+    try { localStorage.setItem(VIEW_KEY, v); } catch { /* приватный режим */ }
+  };
+
   const query = useMemo(
-    () => ({ search: debouncedSearch, stage: stages, sort: "recent" as const, limit: 100 }),
-    [debouncedSearch, stages],
+    () => ({ search: debouncedSearch, stage: stage ? [stage] : [], sort: "recent" as const, limit: 100, view }),
+    [debouncedSearch, stage, view],
   );
 
-  const { data, isPending, isError, isFetching, refetch } = useQuery({
+  const { data, isPending, isError, refetch } = useQuery({
     queryKey: ["leads", query],
     queryFn: () => fetchLeads(query),
     placeholderData: keepPreviousData,
+    refetchInterval: 20_000,
   });
-
-  const toggleStage = (s: FunnelStage) =>
-    setStages((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
 
   const [exporting, setExporting] = useState(false);
   const onExport = async () => {
     if (exporting) return;
     setExporting(true);
-    try {
-      await downloadLeadsExport(query);
-    } catch {
-      // сеть/сервер — тихо снимаем индикатор; кнопку можно нажать снова
-    } finally {
-      setExporting(false);
-    }
+    try { await downloadLeadsExport(query); } catch { /* можно нажать ещё раз */ } finally { setExporting(false); }
   };
 
   const leads = data?.leads ?? [];
-  const total = data?.total ?? 0;
+  const waiting = data?.waiting ?? 0;
+  const filtered = Boolean(search || stage);
 
   return (
     <div className="flex flex-col">
-      {/* ---- Шапка (липкая) ---- */}
-      <header className="sticky top-0 z-10 border-b border-line bg-paper/90 backdrop-blur">
-        <div className="flex items-center justify-between px-4 pt-4 pb-2">
-          <div className="flex items-baseline gap-2">
-            <h1 className="text-xl text-ink">Лиды</h1>
-            <span className="text-sm text-muted tabnums">{total}</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label="Обновить"
-              onClick={() => refetch()}
-              className="px-2"
-            >
-              <RefreshCw size={18} className={cn(isFetching && "animate-spin")} />
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<Download size={16} className={cn(exporting && "animate-pulse")} />}
-              onClick={onExport}
-              disabled={exporting || total === 0}
-            >
-              {exporting ? "Экспорт…" : "Экспорт"}
-            </Button>
-          </div>
+      <header className="sticky top-0 z-10 border-b border-line bg-paper/95 backdrop-blur">
+        <div className="flex items-center justify-between px-4 pb-3 pt-4">
+          <h1 className="text-xl text-ink">Лиды</h1>
+          <Button variant="ghost" size="sm" className="px-2" aria-label="Скачать таблицу" title="Скачать таблицу (CSV)"
+                  onClick={onExport} disabled={exporting || leads.length === 0}>
+            <Download size={18} className={cn(exporting && "animate-pulse")} />
+          </Button>
         </div>
 
-        <div className="px-4 pb-2">
+        <div role="tablist" className="mx-4 grid grid-cols-2 gap-1 rounded-control bg-elevated p-1">
+          {([["waiting", "Ждут ответа"], ["all", "Все"]] as const).map(([v, label]) => (
+            <button
+              key={v}
+              role="tab"
+              aria-selected={view === v}
+              onClick={() => setView(v)}
+              className={cn(
+                "flex h-9 items-center justify-center gap-2 rounded-[0.5rem] text-[14px] font-medium",
+                "transition-colors duration-150 ease-standard focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+                view === v ? "bg-surface text-ink shadow-soft" : "text-muted hover:text-ink",
+              )}
+            >
+              {label}
+              {v === "waiting" && waiting > 0 && (
+                <span className="min-w-[20px] rounded-full bg-danger px-1.5 text-[12px] font-semibold leading-5 text-surface tabnums">
+                  {waiting}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex gap-2 px-4 pb-3 pt-3">
           <Input
+            className="min-w-0 flex-1"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Имя или телефон"
             inputMode="search"
             leading={<Search size={18} />}
-            trailing={
-              search ? (
-                <button onClick={() => setSearch("")} aria-label="Очистить" className="text-muted">
-                  <X size={16} />
-                </button>
-              ) : null
-            }
-          />
-        </div>
-
-        {/* Фильтр-чипы по стадии (горизонтальный скролл) */}
-        <div className="flex gap-2 overflow-x-auto px-4 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {ACTIVE_STAGES.map((s) => {
-            const on = stages.includes(s);
-            return (
-              <button
-                key={s}
-                onClick={() => toggleStage(s)}
-                className={cn(
-                  "shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors duration-150 ease-standard",
-                  on
-                    ? "border-primary bg-primary text-on-primary"
-                    : "border-line bg-surface text-muted hover:text-ink",
-                )}
-              >
-                {stageMeta(s).label}
+            trailing={search ? (
+              <button onClick={() => setSearch("")} aria-label="Очистить" className="text-muted hover:text-ink">
+                <X size={16} />
               </button>
-            );
-          })}
+            ) : null}
+          />
+          <select
+            aria-label="Этап"
+            value={stage}
+            onChange={(e) => setStage(e.target.value as FunnelStage | "")}
+            className={cn(
+              "h-11 w-[42%] max-w-[180px] shrink-0 rounded-control border bg-surface px-3 text-[14px] outline-none",
+              "focus:border-primary/60 focus:ring-2 focus:ring-primary/20",
+              stage ? "border-primary/60 text-ink" : "border-line text-muted",
+            )}
+          >
+            <option value="">Все этапы</option>
+            {(Object.keys(STAGES) as FunnelStage[]).map((s) => (
+              <option key={s} value={s}>{stageMeta(s).label}</option>
+            ))}
+          </select>
         </div>
       </header>
 
-      {/* ---- Список ---- */}
-      <div className="p-3">
-        <Card className="divide-y divide-line overflow-hidden">
-          {isPending ? (
-            Array.from({ length: 6 }).map((_, i) => <LeadRowSkeleton key={i} />)
-          ) : isError ? (
-            // Ошибка загрузки — НЕ пустое состояние: список есть, просто не догрузился.
-            <EmptyState
-              icon={<CloudOff size={26} />}
-              title="Не удалось загрузить"
-              description="Проверьте соединение и попробуйте снова."
-              action={
-                <Button variant="secondary" size="sm" icon={<RefreshCw size={16} />} onClick={() => refetch()}>
-                  Повторить
-                </Button>
-              }
-            />
-          ) : leads.length === 0 ? (
-            <EmptyState
-              icon={<Inbox size={26} />}
-              title="Лидов не найдено"
-              description={
-                search || stages.length
-                  ? "Попробуйте изменить поиск или сбросить фильтры."
-                  : "Здесь появятся новые лиды из WhatsApp."
-              }
-              action={
-                search.length > 0 || stages.length > 0 ? (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      setSearch("");
-                      setStages([]);
-                    }}
-                  >
-                    Сбросить фильтры
-                  </Button>
-                ) : undefined
-              }
-            />
+      <div className="divide-y divide-line">
+        {isPending ? (
+          Array.from({ length: 6 }).map((_, i) => <LeadRowSkeleton key={i} />)
+        ) : isError ? (
+          <EmptyState title="Не загрузилось" action={<Button variant="secondary" size="sm" onClick={() => refetch()}>Повторить</Button>} />
+        ) : leads.length === 0 ? (
+          filtered ? (
+            <EmptyState title="Никого не нашлось"
+                        action={<Button variant="secondary" size="sm" onClick={() => { setSearch(""); setStage(""); }}>Сбросить</Button>} />
+          ) : view === "waiting" ? (
+            <EmptyState title="Никто не ждёт ответа"
+                        action={<Button variant="secondary" size="sm" onClick={() => setView("all")}>Все лиды</Button>} />
           ) : (
-            leads.map((lead) => (
-              <LeadRow key={lead.phone} lead={lead} onOpen={onOpenLead} selected={lead.phone === selected} />
-            ))
-          )}
-        </Card>
+            <EmptyState title="Лидов пока нет" />
+          )
+        ) : (
+          leads.map((lead) => (
+            <LeadRow key={lead.phone} lead={lead} onOpen={onOpenLead} selected={lead.phone === selected} />
+          ))
+        )}
       </div>
     </div>
   );

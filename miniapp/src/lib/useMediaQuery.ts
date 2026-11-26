@@ -15,5 +15,5 @@ export function useMediaQuery(query: string): boolean {
 
 // lg (≥1024) — раскладка «компьютер»: меню слева, список и карточка рядом
 export const DESKTOP = "(min-width: 1024px)";
-// xl (≥1280) — в карточке лида переписка и профиль рядом, без вкладок
-export const WIDE = "(min-width: 1280px)";
+// ≥1440 — в карточке лида переписка и анкета рядом, без вкладок (уже — чат слишком узкий, ревью 2026-11-26)
+export const WIDE = "(min-width: 1440px)";

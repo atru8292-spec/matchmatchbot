@@ -2,12 +2,11 @@
 import { stageMeta } from "./stages";
 import type { FunnelStage, MessageSender, TimelineAction } from "./types";
 
-// Подпись исходящего сообщения по тому, КАК это видит лид в WhatsApp:
-// авто-ответ бота → «Бот»; ручной ответ любого человека с доступом → «Anna».
-// Входящее (сам лид) — без подписи.
-export function messageAuthor(sender: MessageSender): string | null {
+// Подпись исходящего: авто-ответ → «Бот»; ручной → кто из команды написал (Арина / Аня / Рита),
+// если неизвестно — «Вручную». Входящее (сам лид) — без подписи.
+export function messageAuthor(sender: MessageSender, author?: string | null): string | null {
   if (sender === "anna") return "Бот";
-  if (sender === "manager") return "Anna";
+  if (sender === "manager") return author || "Вручную";
   return null; // lead
 }
 

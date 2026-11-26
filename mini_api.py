@@ -15,7 +15,7 @@ import csv
 import io
 import logging
 import re
-from datetime import datetime, date, timezone
+from datetime import datetime, date, timedelta, timezone
 from typing import List, Optional
 from zoneinfo import ZoneInfo
 
@@ -69,7 +69,63 @@ def _serialize_lead(row: dict) -> dict:
         "lastMessagePreview": row.get("last_message_text"),
         "lastMessageSender": row.get("last_message_sender"),
         "lastMessageDirection": row.get("last_message_direction"),
+        **_lead_status(row),
     }
+
+
+def _single_label(row: dict) -> str | None:
+    """Семейное положение для анкеты: marital_status как есть, иначе по is_single."""
+    if row.get("marital_status"):
+        return str(row["marital_status"])
+    if row.get("is_single") is True:
+        return "soltero"
+    if row.get("is_single") is False:
+        return "no soltero"
+    return None
+
+
+def _aware(v):
+    if isinstance(v, datetime) and v.tzinfo is None:
+        return v.replace(tzinfo=timezone.utc)
+    return v if isinstance(v, datetime) else None
+
+
+_HANDOFF_DAYS = 7
+
+
+def _lead_status(row: dict, last_direction: str | None = None) -> dict:
+    """Общее для строки и карточки (CRM, 2026-11-26): ждёт ли ответа, почему бот передал, созвон.
+    Ждёт ответа — как db.WAITING_SQL: последнее сообщение от лида за 7 дней, ему можно писать, не заблокирован.
+    «Бот передал: …» — пока ждёт ответа и он в ручном режиме (причина из extra_data.handoff, 7 дней)."""
+    now = datetime.now(timezone.utc)
+    until = _aware(row.get("manual_until"))
+    blocked = bool(row.get("do_not_contact")) or (until is not None and until > now + timedelta(days=3650))
+    inbound = _aware(row.get("last_inbound_at"))
+    direction = last_direction or row.get("last_message_direction")
+    waiting = (not blocked and direction == "inbound" and inbound is not None
+               and now - inbound < timedelta(days=7))
+    handoff = row.get("handoff") if isinstance(row.get("handoff"), dict) else {}
+    h_at = _aware(_parse_dt(handoff.get("at")))
+    reason = None
+    if waiting and row.get("mode") == "manual" and handoff.get("reason") and h_at \
+            and now - h_at < timedelta(days=_HANDOFF_DAYS):
+        reason = str(handoff["reason"])
+    return {
+        "waitingSince": _iso(inbound) if waiting else None,
+        "escalateReason": reason,
+        "videocallAt": _iso(row.get("videocall_at")),
+        "videocallAssignee": row.get("videocall_assignee") or None,
+        "maritalStatus": _single_label(row),
+    }
+
+
+def _parse_dt(v):
+    if isinstance(v, datetime) or not v:
+        return v or None
+    try:
+        return datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    except ValueError:
+        return None
 
 
 @router.get("/me")
@@ -153,10 +209,11 @@ async def list_leads(
     sort: str = Query(default="recent", description="recent | stage"),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    view: str = Query(default="all", description="all | waiting (ждут ответа)"),
 ) -> dict:
     """Список лидов с фильтрами/поиском/сортировкой/пагинацией.
 
-    Ответ: {leads, total, limit, offset, hasMore}. Без DB (dev без Supabase) —
+    Ответ: {leads, total, waiting, limit, offset, hasMore}; waiting — сколько «ждут ответа» (счётчик вкладки). Без DB (dev без Supabase) —
     503, чтобы фронт показал понятную ошибку, а не пустой список как «всё ок».
     """
     if not db.is_ready():
@@ -167,6 +224,8 @@ async def list_leads(
         raise HTTPException(status_code=422, detail="mode must be auto|manual")
     if sort not in ("recent", "stage"):
         raise HTTPException(status_code=422, detail="sort must be recent|stage")
+    if view not in ("all", "waiting"):
+        raise HTTPException(status_code=422, detail="view must be all|waiting")
     if stage:
         bad = [s for s in stage if s not in funnel.FUNNEL_STAGES]
         if bad:
@@ -181,7 +240,7 @@ async def list_leads(
     try:
         result = await db.list_leads_page(
             stages=stage, mode=mode, interest=interest, since=since,
-            search=search, sort=sort, limit=limit, offset=offset,
+            search=search, sort=sort, limit=limit, offset=offset, waiting=view == "waiting",
         )
     except Exception as e:
         # Конвенция проекта: сбой не молчит — лог + алерт разработке в Telegram.
@@ -194,6 +253,7 @@ async def list_leads(
     return {
         "leads": leads,
         "total": total,
+        "waiting": result.get("waiting", 0),
         "limit": limit,
         "offset": offset,
         "hasMore": offset + len(leads) < total,
@@ -244,6 +304,7 @@ async def export_leads(
     since: Optional[str] = Query(default=None),
     search: Optional[str] = Query(default=None),
     sort: str = Query(default="recent"),
+    view: str = Query(default="all"),
 ) -> Response:
     """Экспорт ТЕКУЩЕЙ отфильтрованной выборки лидов (те же фильтры, что /leads) в CSV.
     Без пагинации — весь набор. UTF-8 с BOM, чтобы Excel корректно показал кириллицу."""
@@ -266,6 +327,7 @@ async def export_leads(
     try:
         rows = await db.list_leads_for_export(
             stages=stage, mode=mode, interest=interest, since=since, search=search, sort=sort,
+            waiting=view == "waiting",
         )
     except Exception as e:
         await _alert_500("export_leads", e)
@@ -295,6 +357,15 @@ def _norm_phone(raw: str) -> str:
         return db._wa_phone(raw)
     except ValueError:
         raise HTTPException(status_code=422, detail="Invalid phone")
+
+
+def _team_name(user: dict) -> str | None:
+    """Имя для подписи ручного сообщения: по Telegram id — как в CRM (Арина / Аня / Рита), иначе имя из Telegram."""
+    import crm_auth
+    for u in crm_auth.USERS.values():
+        if str(u.tg_id) == str(user.get("id")):
+            return u.name
+    return user.get("first_name") or None
 
 
 def _actor(user: dict) -> str:
@@ -346,7 +417,7 @@ def _telegram_profile(lead: dict) -> dict:
     return {"telegramUsername": username, "telegramUrl": tg_channel.profile_url(phone, username)}
 
 
-def _serialize_lead_detail(lead: dict, wl: Optional[dict], photos: list) -> dict:
+def _serialize_lead_detail(lead: dict, wl: Optional[dict], photos: list, last_direction: str | None = None) -> dict:
     """Факты лида для карточки (без таймлайна — его отдаёт /history)."""
     stage = lead.get("funnel_stage")
     return {
@@ -374,6 +445,11 @@ def _serialize_lead_detail(lead: dict, wl: Optional[dict], photos: list) -> dict
         # профиль в Telegram — написать лично, если номера нет (2026-11-26)
         **_telegram_profile(lead),
         "doNotContact": bool(lead.get("do_not_contact")),
+        **_lead_status({**lead,
+                        "videocall_assignee": (lead.get("extra_data") if isinstance(lead.get("extra_data"), dict)
+                                               else {}).get("videocall_assignee"),
+                        "handoff": (lead.get("extra_data") if isinstance(lead.get("extra_data"), dict)
+                                    else {}).get("handoff")}, last_direction=last_direction),
         "clientReason": (wl or {}).get("reason"),
         "clientAddedBy": (wl or {}).get("added_by"),
         "photos": [_serialize_photo(p) for p in photos],
@@ -394,6 +470,16 @@ def _api_sender(m: dict) -> str:
     return "anna"
 
 
+def _author(m: dict) -> str | None:
+    """Кто из команды написал вручную: из CRM — meta.by; с телефона Ани (эхо) — «Аня»; иначе None."""
+    meta = m.get("meta") or {}
+    if not isinstance(meta, dict) or not meta.get("manual"):
+        return None
+    if meta.get("by"):
+        return str(meta["by"])
+    return "Аня" if meta.get("source") == "echo" else None
+
+
 def _serialize_timeline(messages: list, events: list, actions: list, notes: list) -> list:
     """Слить messages + funnel_events + manager_actions + notes в единый таймлайн,
     отсортированный по времени (старые → новые). Чистая функция — легко тестить.
@@ -407,7 +493,7 @@ def _serialize_timeline(messages: list, events: list, actions: list, notes: list
         status = meta.get("status") if isinstance(meta, dict) else None
         items.append((dt, {
             "kind": "message", "id": f"msg{m.get('id')}",
-            "sender": _api_sender(m), "direction": m.get("direction"),
+            "sender": _api_sender(m), "author": _author(m), "direction": m.get("direction"),
             "text": m.get("text"), "createdAt": _iso(dt),
             "status": status,  # sent|failed для ручных отправок, иначе None
         }))
@@ -451,7 +537,11 @@ async def get_lead(phone: str, _: dict = Depends(require_admin)) -> dict:
         raise
     except Exception as e:
         await _alert_500("get_lead", e)
-    return _serialize_lead_detail(lead, wl, photos)
+    try:
+        last_direction = await db.last_message_direction(lead.get("phone") or p)
+    except Exception:
+        last_direction = None       # только для «ждёт ответа» в карточке — не роняем карточку
+    return _serialize_lead_detail(lead, wl, photos, last_direction=last_direction)
 
 
 @router.get("/lead/{phone}/history")
@@ -548,7 +638,7 @@ async def send_manual_message(phone: str, body: MessageIn, user: dict = Depends(
         chat_id = p.replace("wa_", "", 1)
         await asyncio.sleep(sender.compute_delay(text))
         delivered = await sender.send_one(chat_id, text)
-        msg = await db.save_manual_message(p, text, delivered)
+        msg = await db.save_manual_message(p, text, delivered, by=_team_name(user))
     except HTTPException:
         raise
     except Exception as e:
@@ -556,6 +646,7 @@ async def send_manual_message(phone: str, body: MessageIn, user: dict = Depends(
     return {
         "message": {
             "kind": "message", "id": f"msg{msg.get('id')}", "sender": "manager",
+            "author": _team_name(user),
             "direction": "outbound", "text": msg.get("text"),
             "createdAt": _iso(msg.get("created_at")),
             "status": "sent" if delivered else "failed",
@@ -1418,3 +1509,30 @@ async def delete_event_media(media_id: int, _: dict = Depends(require_admin)) ->
     if not ok:
         raise HTTPException(status_code=404, detail="Media not found")
     return {"deleted": media_id}
+
+
+# ===== Созвоны (/api/mini/calls): записанные звонки, ближайшие сверху (CRM, 2026-11-26) =====
+
+@router.get("/calls")
+async def list_calls(_: dict = Depends(require_admin)) -> dict:
+    """Созвоны с начала сегодняшнего дня (по Мехико): кто, когда, кто ведёт. Тап — карточка лида."""
+    if not db.is_ready():
+        raise HTTPException(status_code=503, detail="Database not connected")
+    tz = ZoneInfo("America/Mexico_City")
+    since = datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0)
+    try:
+        rows = await db.list_upcoming_calls(since)
+    except Exception as e:
+        logger.exception("GET /calls failed")
+        await escalation.notify_error("mini_api.list_calls", repr(e))
+        raise HTTPException(status_code=500, detail="Failed to load calls") from e
+    return {"calls": [{
+        "phone": r.get("phone"),
+        "name": r.get("name") or r.get("whatsapp_name") or None,
+        "age": r.get("age"), "profession": r.get("profession"), "city": r.get("city"),
+        "funnelStage": r.get("funnel_stage") or funnel.DEFAULT_STAGE,
+        "funnelStageLabel": funnel.stage_label(r.get("funnel_stage")),
+        "at": _iso(r.get("videocall_at")),
+        "assignee": r.get("videocall_assignee") or None,
+        "hasPhoto": bool(r.get("photo_received")),
+    } for r in rows]}
