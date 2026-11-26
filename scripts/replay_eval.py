@@ -38,6 +38,7 @@ import ai_conversation as rag  # noqa: E402
 import antirepeticion  # noqa: E402
 import db  # noqa: E402
 import gcal  # noqa: E402
+import sender  # noqa: E402
 
 MAX_USD = float(os.environ.get("REPLAY_MAX_USD", "1.5"))
 EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF☀-➿]")
@@ -181,7 +182,9 @@ async def run(convs: int, turns: int, seed: int) -> dict:
                 before = dict(lead)
                 r = await rag.generate_reply(dict(lead), [], texto)
                 total_usd += float((r.get("rag_meta") or {}).get("usd") or 0)
-                bubbles = [b for b in (r.get("messages") or []) + (r.get("after_media") or []) if isinstance(b, str)]
+                # как уйдёт лиду: тот же лимит «один смайлик на ответ», что в sender.send
+                bubbles = sender.un_emoji([b for b in (r.get("messages") or []) + (r.get("after_media") or [])
+                                           if isinstance(b, str)])
                 if r.get("action") != "respond" or not bubbles:
                     report["silencios"] += 1
                     conv["turnos"].append({"lead": texto[:200], "bot": [], "accion": r.get("action"),
@@ -202,6 +205,8 @@ async def run(convs: int, turns: int, seed: int) -> dict:
                 prev_bot = bubbles
                 ext = r.get("extracted") or {}
                 lead.update({k: v for k, v in ext.items() if k in SLOTS + ("email", "interest") and v not in (None, "")})
+                if ext.get("name"):
+                    conv.setdefault("nombres", []).extend(str(ext["name"]).split())
                 if "[фото одобрено]" in texto:
                     lead["photo_received"] = True
                 if r.get("funnel_stage"):
@@ -211,6 +216,120 @@ async def run(convs: int, turns: int, seed: int) -> dict:
         report["conversaciones"].append(conv)
     report["usd"] = round(total_usd, 3)
     return report
+
+
+# ───────────────────────── отчёт для владелицы: маскировка, перевод, частые вопросы ─────────────────────────
+
+FAQ = [  # частые вопросы и возражения лидов из переписок Ани (разбор 2026-11-26), как пишут лиды
+    ("no vivo en cdmx, vivo en monterrey", "Не в CDMX"),
+    ("no puedo el 9, voy a estar de viaje", "Не может в эту дату"),
+    ("como funciona el evento?", "Как работает ивент"),
+    ("cuando es el siguiente evento?", "Следующий ивент"),
+    ("donde es exactamente?", "Где точно"),
+    ("y tu eres soltera? vas a estar tu?", "Флирт с Аней"),
+    ("cuanto cuesta?", "Цена"),
+    ("como pago? aceptan tarjeta?", "Как оплатить"),
+    ("eres un bot?", "Бот ли это"),
+    ("de que edad son las mujeres?", "Возраст девушек"),
+    ("para que quieren mis fotos?", "Зачем фото"),
+    ("puedo ver fotos de las chicas antes?", "Фото девушек заранее"),
+    ("que incluye el boleto?", "Что входит в билет"),
+    ("esta muy caro", "Дорого"),
+    ("es real esto? parece fake", "Не обман ли"),
+    ("como funciona lo de la busqueda personalizada?", "Как работает подбор"),
+]
+
+# владелица 2026-11-26: «не скрывай данные» — имена и ники видны; номера и почты прячем (для оценки ответов не нужны)
+_MASK = [(re.compile(r"\S+@\S+\.\w+"), "[email]"), (re.compile(r"\+?\d[\d\s\-()]{7,}\d"), "[номер]")]
+
+
+def mask(text: str, names: set[str]) -> str:
+    out = text or ""
+    for rx, rep in _MASK:
+        out = rx.sub(rep, out)
+    for n in sorted(names, key=len, reverse=True):
+        if n and len(n) >= 3:
+            out = re.sub(rf"\b{re.escape(n)}\b", "[имя]", out, flags=re.IGNORECASE)
+    return out
+
+
+async def traducir(textos: list[str]) -> list[str]:
+    """Испанский → русский (gpt-4.1-mini, JSON). Сбой — пустые строки."""
+    if not textos:
+        return []
+    sistema = ("Traduce cada texto del español al ruso, natural y fiel, sin explicar nada. Conserva [номер], [email], "
+               "los nombres, links y emojis tal cual. Responde JSON: {\"ru\": [\"...\", ...]} con el mismo "
+               "número y orden de textos.")
+    out: list[str] = []
+    for i in range(0, len(textos), 40):
+        lote = textos[i:i + 40]
+        try:
+            r = await rag._chat("gpt-4.1-mini", sistema, {"textos": lote}, rag.Cost(), max_tokens=6000, temperature=0)
+            ru = r.get("ru") or []
+            out += [str(x) for x in ru] + [""] * (len(lote) - len(ru))
+        except Exception:
+            out += [""] * len(lote)
+    return out
+
+
+async def run_faq() -> list[dict]:
+    """Каждый частый вопрос — отдельный новый лид после её приветствия №1 (как в жизни)."""
+    from scripts.smoke_test import _SALUDO_1
+    real_hist = db.get_conversation_history
+    out = []
+    for i, (q, tema) in enumerate(FAQ):
+        phone = f"tg_92000{i:05d}"
+        t0 = datetime.now(timezone.utc) - timedelta(minutes=30)
+        hist = [{"id": 1, "direction": "inbound", "sender": "lead", "text": "Hola", "meta": {}, "processed": True,
+                 "created_at": t0}]
+        hist += [{"id": 2 + j, "direction": "outbound", "sender": "anna", "text": b.replace("en CDMX", "en Cancún"),
+                  "meta": {}, "processed": True, "created_at": t0 + timedelta(seconds=10 + j)}
+                 for j, b in enumerate(_SALUDO_1)]
+        hist.append({"id": 9, "direction": "inbound", "sender": "lead", "text": q, "meta": {}, "processed": True,
+                     "created_at": t0 + timedelta(minutes=1)})
+
+        async def history(p, limit=30, _h=hist, _p=phone):
+            return list(_h) if p == _p else await real_hist(p, limit)
+        db.get_conversation_history = history
+        try:
+            r = await rag.generate_reply({"phone": phone, "funnel_stage": "new", "extra_data": {}}, [], q)
+        finally:
+            db.get_conversation_history = real_hist
+        bubbles = sender.un_emoji([b for b in (r.get("messages") or []) + (r.get("after_media") or [])
+                                   if isinstance(b, str)])
+        silencio = r.get("action") != "respond" or not bubbles
+        out.append({"tema": tema, "lead": q, "bot": bubbles,
+                    "silencio": (r.get("silent_reason") or r.get("action") or "")[:200] if silencio else "",
+                    "violaciones": [] if silencio else check_turn({}, bubbles, [], bool(r.get("agenda")))})
+    return out
+
+
+async def informe(rep: dict, faq: list[dict]) -> dict:
+    """Маскировка и перевод для отчёта владелице."""
+    names = set()
+    for c in rep["conversaciones"]:
+        names |= set(c.get("nombres") or [])
+    items = []
+    for c in rep["conversaciones"]:
+        for t in c["turnos"]:
+            t["lead"] = mask(t["lead"], set())
+            t["bot"] = [mask(b, set()) for b in t.get("bot") or []]
+            items.append(t)
+    textos = [t["lead"] for t in items] + [b for t in items for b in t["bot"]] + \
+             [f["lead"] for f in faq] + [b for f in faq for b in f["bot"]]
+    ru = await traducir(textos)
+    k = 0
+    for t in items:
+        t["lead_ru"] = ru[k]; k += 1
+    for t in items:
+        t["bot_ru"] = ru[k:k + len(t["bot"])]; k += len(t["bot"])
+    for f in faq:
+        f["lead_ru"] = ru[k]; k += 1
+    for f in faq:
+        f["bot_ru"] = ru[k:k + len(f["bot"])]; k += len(f["bot"])
+    return {"resumen": resumen(rep), "metricas": {x: rep[x] for x in ("turnos", "burbujas", "palabras", "con_emoji",
+                                                                       "silencios", "usd", "violaciones")},
+            "conversaciones": rep["conversaciones"], "faq": faq}
 
 
 def resumen(rep: dict) -> str:
@@ -232,16 +351,23 @@ async def main() -> int:
     ap.add_argument("--turns", type=int, default=6)
     ap.add_argument("--seed", type=int, default=26)
     ap.add_argument("--json", help="подробности (тексты лидов!) — только локальный файл на сервере")
+    ap.add_argument("--informe", help="отчёт владелице: маскировка + перевод на русский + частые вопросы (JSON)")
     args = ap.parse_args()
     await db.init_pool()
     try:
         rep = await run(args.convs, args.turns, args.seed)
+        faq = await run_faq() if args.informe else []
+        inf = await informe(rep, faq) if args.informe else None
     finally:
         await db.close_pool()
     print(resumen(rep))
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump(rep, f, ensure_ascii=False, indent=1, default=str)
+    if inf:
+        with open(args.informe, "w", encoding="utf-8") as f:
+            json.dump(inf, f, ensure_ascii=False, indent=1, default=str)
+        print(f"отчёт: {args.informe}")
     return 0
 
 
