@@ -41,6 +41,8 @@ import gcal  # noqa: E402
 import sender  # noqa: E402
 
 MAX_USD = float(os.environ.get("REPLAY_MAX_USD", "1.5"))
+# пауза между ходами: ключ OpenAI общий с рабочим ботом, без пауз стенд ловит 429 (2026-11-26)
+PAUSA = float(os.environ.get("REPLAY_PAUSE_SEC", "8"))
 EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF☀-➿]")
 CONFIRMA_RE = re.compile(r"\bnos\s+(?:vemos|escuchamos|hablamos)\b|\bquedamos\b|\bte\s+confirmo\s+(?:la|tu)\s+llamada",
                          re.IGNORECASE)
@@ -180,6 +182,7 @@ async def run(convs: int, turns: int, seed: int) -> dict:
                 texto = _texto_lead(burst)
                 add("inbound", texto)
                 before = dict(lead)
+                await asyncio.sleep(PAUSA)
                 r = await rag.generate_reply(dict(lead), [], texto)
                 total_usd += float((r.get("rag_meta") or {}).get("usd") or 0)
                 # как уйдёт лиду: тот же лимит «один смайлик на ответ», что в sender.send
@@ -263,12 +266,16 @@ async def traducir(textos: list[str]) -> list[str]:
     out: list[str] = []
     for i in range(0, len(textos), 40):
         lote = textos[i:i + 40]
-        try:
-            r = await rag._chat("gpt-4.1-mini", sistema, {"textos": lote}, rag.Cost(), max_tokens=6000, temperature=0)
-            ru = r.get("ru") or []
-            out += [str(x) for x in ru] + [""] * (len(lote) - len(ru))
-        except Exception:
-            out += [""] * len(lote)
+        ru = []
+        for intento in range(4):                       # лимит OpenAI (429) — подождать и повторить
+            try:
+                r = await rag._chat("gpt-4.1-mini", sistema, {"textos": lote}, rag.Cost(), max_tokens=6000,
+                                    temperature=0)
+                ru = r.get("ru") or []
+                break
+            except Exception:
+                await asyncio.sleep(15 * (intento + 1))
+        out += [str(x) for x in ru] + [""] * (len(lote) - len(ru))
     return out
 
 
@@ -291,6 +298,7 @@ async def run_faq() -> list[dict]:
         async def history(p, limit=30, _h=hist, _p=phone):
             return list(_h) if p == _p else await real_hist(p, limit)
         db.get_conversation_history = history
+        await asyncio.sleep(PAUSA)                     # общий ключ с рабочим ботом — не упираться в лимит OpenAI
         try:
             r = await rag.generate_reply({"phone": phone, "funnel_stage": "new", "extra_data": {}}, [], q)
         finally:

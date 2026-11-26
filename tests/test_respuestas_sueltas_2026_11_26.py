@@ -109,3 +109,21 @@ def test_emoji_rule_keeps_literals_and_never_empties():
     assert at.sin_emoji_seguido([lit, "claro 😊"], mem, {lit}) == [lit, "claro"]
     assert at.sin_emoji_seguido(["😊"], mem) == ["😊"]               # не пустой ответ
 
+
+
+# ───── стенд 2026-11-26: одна фраза дважды в ответе ─────
+
+DESC = ("El 9 de diciembre tenemos Slavic-Latino Connect Night en Cancún: una noche para conocer en persona a "
+        "mujeres eslavas solteras que buscan una relación seria.")
+
+
+def test_sin_repetir_drops_restatement():
+    out = at.sin_repetir([DESC, "es una noche para conocer en persona a mujeres eslavas solteras que buscan una "
+                                "relación seria.", "Platicame de ti?"])
+    assert out == [DESC, "Platicame de ti?"]
+
+
+def test_sin_repetir_keeps_new_info_and_short():
+    msgs = ["el evento es el 9 de diciembre en cancun.", "el boleto cuesta 6000 y el evento es en cancun el 9"]
+    assert at.sin_repetir(msgs) == msgs
+    assert at.sin_repetir(["hola", "hola"]) == ["hola", "hola"]          # короткое не трогаем

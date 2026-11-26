@@ -458,6 +458,39 @@ def nombre_email_texto(lead: dict, mem: dict, texto: str | None) -> str:
     return servicio.NOMBRE_EMAIL
 
 
+def _norm(x: str) -> str:
+    x = rag._EMOJI_RE.sub("", (x or "").lower())
+    x = x.translate(str.maketrans("áéíóúü", "aeiouu"))
+    return re.sub(r"[^\w]+", " ", x).strip()
+
+
+def _repite(frase: str, visto: str) -> bool:
+    """Фраза уже сказана выше: ≥6 слов и ≥85% её слов уже были в том пузыре."""
+    w = _norm(frase).split()
+    if len(w) < 6:
+        return False
+    vs = set(visto.split())
+    return sum(1 for x in w if x in vs) / len(w) >= 0.85
+
+
+def sin_repetir(mensajes: list) -> list:
+    """Одна и та же фраза дважды в одном ответе (её описание ивента и пересказ модели тем же текстом, стенд
+    2026-11-26) — повтор выкидываем: пузырь целиком, если весь он уже был выше, иначе только повторную фразу."""
+    out, vistas = [], []
+    for m in mensajes:
+        if not isinstance(m, str):
+            out.append(m)
+            continue
+        frases = [f for f in re.split(r"(?<=[.!?])\s+", m) if f.strip()]
+        nuevas = [f for f in frases if not any(_repite(f, v) for v in vistas)]
+        if not nuevas:
+            continue
+        nm = m if len(nuevas) == len(frases) else " ".join(nuevas)
+        out.append(nm)
+        vistas.append(_norm(m))
+    return out or mensajes
+
+
 def emoji_reciente(mem: dict) -> bool:
     return any(rag._EMOJI_RE.search(x or "") for x in (_turnos_bot(mem) or [[]])[0])
 
@@ -1963,7 +1996,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         if falta_p and not revisar(t, [falta_p], interes.tarjeta_evento(settings)):
             burb.append(falta_p)                                   # модель так и не добавила шаг — кодом
     literales = {x for ts in _textos().values() for x in ts} | set(t.suyos)
-    mensajes = sin_pagina_sin_link(list(saludo or []) + sin_emoji_seguido(sin_invertidos(t, burb), mem, literales))
+    mensajes = sin_repetir(sin_pagina_sin_link(list(saludo or []) + sin_emoji_seguido(sin_invertidos(t, burb), mem,
+                                                                                         literales)))
     rama = {"evento": "evento", "servicio": "agencia"}.get(ruta, "sin_definir")
     if mensajes and not es_saludo and not t.link and not _DESPIDE_RE.search(texto) \
             and _whatsapp(lead, mem, texto, rama).get("pidelo_ahora") \
