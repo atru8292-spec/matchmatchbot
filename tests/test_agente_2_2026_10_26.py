@@ -246,10 +246,10 @@ async def test_answer_using_her_phrase_not_cut(monkeypatch, q, b):
 
 @pytest.mark.asyncio
 async def test_number_from_base_fact_without_search_kept(monkeypatch):
-    d, g = dialogo(monkeypatch, guion={"dura": [r(["La llamada dura 30 minutos y es gratis."])]})
+    d, g = dialogo(monkeypatch, guion={"dura": [r(["La llamada dura 45 minutos y es gratis."])]})
     en_agencia(d, invitado=True)
     res = await d.say("¿cuánto dura la llamada?")
-    assert all_text(res)[0] == "La llamada dura 30 minutos y es gratis."      # число из факта (2026-10-29: отвечает модель)
+    assert all_text(res)[0] == "La llamada dura 45 minutos y es gratis."      # число из факта (2026-10-29: отвечает модель)
 
 
 @pytest.mark.asyncio

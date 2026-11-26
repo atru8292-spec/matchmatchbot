@@ -64,9 +64,9 @@ async def test_agency_ok_with_duration_30_and_asks_again(monkeypatch):
     d, g = dialogo(monkeypatch)
     en_agencia(d, invitado=True)
     d._add("anna", agenda.oferta_texto(CUANDO))
-    g.guion["cuánto dura"] = [r(["Son unos 30 minutos 😊"])]
+    g.guion["cuánto dura"] = [r(["Son unos 45 minutos 😊"])]
     res = await d.say("ok, cuánto dura?")
-    assert all_text(res) == ["Son unos 30 minutos 😊", REOFERTA] and not _cal().created
+    assert all_text(res) == ["Son unos 45 minutos 😊", REOFERTA] and not _cal().created
 
 
 @pytest.mark.parametrize("texto", ["sí", "va", "perfecto", "claro", "me queda bien", "ok"])

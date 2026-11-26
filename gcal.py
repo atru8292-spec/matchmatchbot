@@ -26,7 +26,7 @@ _SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets",
 ]
 MEET_TZ = "America/Mexico_City"
-DURATION_MIN = 30
+DURATION_MIN = 45  # по умолчанию — звонок агентства (2026-11-26); бронь всегда передаёт minutes явно
 
 # Гостевой список: лист + заголовки (создаются при первом append, если таблица пустая).
 GUEST_SHEET = "Invitados"

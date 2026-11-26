@@ -133,7 +133,7 @@ async def test_consent_after_photo_already_asked_own_words(monkeypatch):
     d._add("lead", "Soltero, 40, ingeniero")
     d._add("anna", servicio.FOTOS)
     d._add("lead", "ok, ¿y cuánto dura la llamada?")
-    d._add("anna", "Dura unos 30 minutos 😊")
+    d._add("anna", "Dura unos 45 minutos 😊")
     d._add("lead", "¿y de dónde son las chicas?")
     d._add("anna", "Son de Rusia, Ucrania y Bielorrusia 😊")
     res = await d.say("Si, hagamos la llamada")
@@ -186,7 +186,7 @@ def test_promise_detected(x):
 
 
 @pytest.mark.parametrize("x", ["Eso te lo platico en la llamada 😊", "Es el miércoles 18 de noviembre, a las 8:30 PM.",
-                               "La llamada es gratis y dura 30 minutos.", "Son de Rusia, Ucrania y Bielorrusia 😊"])
+                               "La llamada es gratis y dura 45 minutos.", "Son de Rusia, Ucrania y Bielorrusia 😊"])
 def test_not_a_promise(x):
     assert not agente.promete_llamada(x)
 
@@ -197,7 +197,7 @@ def test_fact_texts_without_office_tone():
     edades = BY["agency_women_ages"]["contenido_es"]
     assert "6,000" in edades and "si hace falta" not in edades and "fuera de ella" in edades
     assert "Con gusto" not in BY["agency_about"]["contenido_es"] and "180" in BY["agency_about"]["contenido_es"]
-    assert "30 minutos" in BY["agency_call_duration"]["contenido_es"]
+    assert "45 minutos" in BY["agency_call_duration"]["contenido_es"]
     assert "Te platico" not in BY["agency_women_location"]["contenido_es"]
     from scripts import update_facts_2026_10_29 as sc
     assert set(sc.FACT_IDS) == {"agency_women_ages", "agency_women_origin", "agency_women_location", "agency_about",

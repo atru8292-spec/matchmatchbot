@@ -247,9 +247,9 @@ async def test_event_reschedule_next_rita_slot(monkeypatch):
 
 @pytest.mark.parametrize("lead,hist,esperado", [
     (EVENTO, [], "Dura unos 15 minutos 😊"),
-    ({"interest": "agency"}, [], "Dura unos 30 minutos 😊"),
+    ({"interest": "agency"}, [], "Dura unos 45 minutos 😊"),
     (None, [agenda.INVITA_EVENTO], "Dura unos 15 minutos 😊"),
-    (None, [servicio.INVITACION], "Dura unos 30 minutos 😊"),
+    (None, [servicio.INVITACION], "Dura unos 45 minutos 😊"),
     (None, [], agente.DURACION_CUAL),
 ])
 @pytest.mark.asyncio

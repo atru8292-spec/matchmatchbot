@@ -26,7 +26,9 @@ import gcal
 logger = logging.getLogger("matchmatch.booking")
 
 CDMX = ZoneInfo("America/Mexico_City")
-DURATION = timedelta(minutes=gcal.DURATION_MIN)
+# звонок агентства (подбор) — 45 минут (владелица 2026-11-26, план Риты); перед ивентом — EVENTO_MIN
+AGENCIA_MIN = 45
+DURATION = timedelta(minutes=AGENCIA_MIN)
 TEST_MARK = "ТЕСТ, не звонить"
 
 
@@ -308,12 +310,14 @@ async def _pick_assignee(dt: datetime, schedules: dict[str, tuple[str, str, str]
 async def _find_next_free(after: datetime, now: datetime,
                           schedules: dict[str, tuple[str, str, str]],
                           duration: timedelta = DURATION) -> datetime | None:
-    """Ближайший слот (hasta 10h adelante) con alguien que lo cubra y esté libre — o None."""
-    cur = after + duration
+    """Ближайший слот (hasta 10h adelante) con alguien que lo cubra y esté libre — o None.
+    Шаг — не больше 30 минут: звонок 45 мин не должен давать «a las 10:45» (2026-11-26)."""
+    paso = min(duration, timedelta(minutes=30))
+    cur = after + paso
     for _ in range(20):
         if cur > now and await _pick_assignee(cur, schedules, duration) is not None:
             return cur
-        cur += duration
+        cur += paso
     return None
 
 
@@ -344,7 +348,9 @@ async def resolve_and_book(lead: dict, proposed_iso, now: datetime, tipo: str = 
 
     try:
         pool = db._get_pool()
-        slot_key = int(dt.timestamp()) // (gcal.DURATION_MIN * 60)  # 30-мин бакет, детерминир.
+        # один замок на день (по Мехико): звонки 45 мин пересекают соседние получасы, замок по получасу
+        # не сериализовал бы 10:00 и 10:30; броней в день единицы — общий замок дня ничего не тормозит
+        slot_key = dt.astimezone(CDMX).date().toordinal()
         async with pool.acquire() as conn:
             async with conn.transaction():
                 # advisory-lock по слоту: сериализует одновременные брони на одно время (гонка)

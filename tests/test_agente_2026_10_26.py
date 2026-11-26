@@ -165,13 +165,13 @@ async def test_three_questions_all_answered_or_alerted(monkeypatch):
     q = "¿hablan español? ¿cuánto dura la llamada? ¿son religiosas?"
     d, g = dialogo(monkeypatch, guion={"hablan español": [
         ("buscar", "idioma de las mujeres"), ("buscar", "cuánto dura la llamada"),
-        r([BY["agency_languages"]["contenido_es"], "La llamada es de 30 minutos y gratis.",
+        r([BY["agency_languages"]["contenido_es"], "La llamada es de 45 minutos y gratis.",
            "Eso te lo platico en la llamada 😊"], sin_dato=["¿son religiosas?"])]})
     en_agencia(d, invitado=True)
     res = await d.say(q)
     t = " ".join(all_text(res))
     # язык девушек ждёт Аню (факт агенту не дается): утверждение без опоры не уходит (2026-10-29)
-    assert "inglés" not in t and "30 minutos" in t and "¿son religiosas?" in res.get("sin_respuesta")
+    assert "inglés" not in t and "45 minutos" in t and "¿son religiosas?" in res.get("sin_respuesta")
 
 
 # ───────────────────────── 4. первый контакт ─────────────────────────

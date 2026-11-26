@@ -75,11 +75,11 @@ async def test_event_call_duration_15_no_time_proposal(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_agency_call_duration_30_then_slot(monkeypatch):
-    d, g = dialogo(monkeypatch, guion={"toma": [r(["Son unos 30 minutos 😊"])]})
+    d, g = dialogo(monkeypatch, guion={"toma": [r(["Son unos 45 minutos 😊"])]})
     en_agencia(d, invitado=True)
     res = await d.say("va, ¿cuánto tiempo toma la llamada?")
     t = all_text(res)
-    assert t[0] == "Son unos 30 minutos 😊" and any("disponible" in x.lower() for x in t[1:])
+    assert t[0] == "Son unos 45 minutos 😊" and any("disponible" in x.lower() for x in t[1:])
 
 
 def test_duration_question_detection():

@@ -72,8 +72,8 @@ def test_numbers_only_with_agency_about_in_facts():
 
 # ── 3. Длительность звонка ──
 def test_call_duration_record():
-    # 2026-10-29: без перевода с сайта, 30 минут — те же
-    assert BY["agency_call_duration"]["contenido_es"] == ("La llamada es gratis y dura 30 minutos: platicamos de lo que "
+    # 2026-10-29: без перевода с сайта, 45 минут (владелица 2026-11-26)
+    assert BY["agency_call_duration"]["contenido_es"] == ("La llamada es gratis y dura 45 minutos: platicamos de lo que "
                                                           "buscas en una relación.")
 
 
@@ -81,10 +81,10 @@ def test_call_duration_record():
 async def test_cuanto_dura_answered(monkeypatch):
     d = pitched(started(Dialog(monkeypatch, lead=lead_ready())), 1)
     d.models["¿cuánto dura la llamada?"] = model(
-        ["Es una llamada gratuita de 30 minutos para compartir tus objetivos y preferencias en una relación."],
+        ["Es una llamada gratuita de 45 minutos para compartir tus objetivos y preferencias en una relación."],
         fuentes=["agency_call_duration"])
     r = await d.say("¿cuánto dura la llamada?")
-    assert r["action"] == "respond" and "30 minutos" in r["messages"][0]
+    assert r["action"] == "respond" and "45 minutos" in r["messages"][0]
 
 
 # ── 4. Приглашение модели в журнале ──

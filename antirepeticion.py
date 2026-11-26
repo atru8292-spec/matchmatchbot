@@ -65,7 +65,7 @@ HECHOS = {
     "parejas": (r"\b180\b", r"cu[aá]ntas\s+parejas|casos\s+de\s+[eé]xito|resultados|how\s+many\s+couples"),
     "base": (r"6[,.]?000\s+mujeres|6[,.]?000\s+women", r"cu[aá]ntas\s+mujeres|tama[ñn]o|how\s+many\s+women"),
     "tres_anos": (r"\b3\s+a[ñn]os|tres\s+a[ñn]os", r"cu[aá]nto\s+tiempo\s+llevan|desde\s+cu[aá]ndo"),
-    "llamada_30": (r"30\s+minutos|30-minute", r"cu[aá]nto\s+dura\s+la\s+llamada|how\s+long.*call"),
+    "llamada_30": (r"(?:30|45)\s+minutos|(?:30|45)-minute", r"cu[aá]nto\s+dura\s+la\s+llamada|how\s+long.*call"),
     "seis_meses": (r"6\s+meses|6\s+months", r"cu[aá]nto\s+(?:dura|tiempo)(?!.*llamada)|how\s+long(?!.*call)"),
     "cuenta_agencia": (r"@matchmatchagency", r"es\s+real|estafa|fraude|confiable|instagram|\bscam\b|legit|is\s+it\s+real"),
     "blog": (r"@rusaencdmx", r"qui[eé]n\s+eres|d[oó]nde\s+(?:publican|veo)|tu\s+instagram"),

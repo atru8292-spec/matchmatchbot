@@ -584,7 +584,7 @@
 
 **Текст (es):**
 
-> El siguiente paso es una videollamada de 30 minutos conmigo: ahí te conozco mejor y empiezo la búsqueda personalizada para ti.
+> El siguiente paso es una videollamada de 45 minutos conmigo: ahí te conozco mejor y empiezo la búsqueda personalizada para ti.
 
 **Перевод:** Следующий шаг: видеозвонок 30 минут со мной. На нём я лучше тебя узнаю и начинаю персональный поиск.
 
@@ -699,7 +699,7 @@
 
 **Текст (es):**
 
-> La llamada es gratis y dura 30 minutos: platicamos de lo que buscas en una relación.
+> La llamada es gratis y dura 45 minutos: platicamos de lo que buscas en una relación.
 
 **Перевод:** Звонок бесплатный, 30 минут: говорим о том, каких отношений он ищет.
 
@@ -1013,7 +1013,7 @@
 
 **Текст (es):**
 
-> La videollamada es importante porque cada cliente es diferente: necesito conocerte y entender qué buscas para hacer un buen match. Son 30 minutos.
+> La videollamada es importante porque cada cliente es diferente: necesito conocerte y entender qué buscas para hacer un buen match. Son 45 minutos.
 
 **Перевод:** Видеозвонок важен, потому что все клиенты разные: мне нужно узнать тебя и понять, что ты ищешь, чтобы подобрать пару. Это 30 минут.
 

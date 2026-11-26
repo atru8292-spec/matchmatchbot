@@ -942,7 +942,7 @@ EN_LLAMADA = "Eso te lo platico en la llamada 😊"
 FRASES_ANNA = ("es para que podamos invitar mujeres para ti", "es para uso interno, para conocer a cada asistente del evento",
                "es solo para uso interno, así sé con quién estoy hablando y no la comparto con nadie",
                "2 o 3 fotos", "hacemos eventos más o menos cada mes", "te puedo avisar del siguiente evento",
-               "la llamada de la agencia es gratis y dura 30 minutos", "la llamada antes del evento dura unos 15 minutos",
+               "la llamada de la agencia es gratis y dura 45 minutos", "la llamada antes del evento dura unos 15 minutos",
                "también ayudamos a hombres de otros países", "te podemos ayudar con matchmaking personalizado")
 _NIEGA_RE = re.compile(r"\bno\s+(?:tienes|necesitas|hay|hace\s+falta|es\s+necesari|se\s+necesita|pide|cobra|requier)|"
                        r"\bsin\s+(?:necesidad|registr|pagar|costo)|\bnada\s+de\b|\bnunca\b", re.IGNORECASE)
