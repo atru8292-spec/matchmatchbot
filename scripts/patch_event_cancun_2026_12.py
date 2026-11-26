@@ -62,6 +62,20 @@ FACTS = {
 }
 
 
+# Её факты ивента, привязанные к ивенту 18.11 (valid_to 2026-11-18): они почти всегда одни и те же
+# («оно всегда одно и то же почти», владелица 2026-11-26) — делаем постоянными (valid_to = NULL),
+# текст не трогаем; дата/место/час/ссылка — из настроек. --revert их НЕ возвращает (и январю нужны).
+# Не продлеваем: маски/дресс-код (event_halloween, event_costume_optional), «30-й ивент»
+# (event_number_30), срок предпродажи (event_presale_until).
+NOV_18 = date(2026, 11, 18)
+RENEW = (
+    "greeting_event", "event_what", "event_name", "event_same_intention", "event_men_profile",
+    "event_buy_online", "event_pay_onsite", "event_price", "event_location", "event_arrive_late",
+    "event_how_to_buy", "event_date_time", "event_single_confirmation", "policy_exact_address_repeat",
+    "event_includes", "event_attendees", "event_end_time",
+)
+
+
 def _same(cur: tuple, want: tuple) -> bool:
     """Совпадение текста и valid_to (updated_by не сравниваем: его могли не трогать)."""
     return (cur[0] or "").strip() == want[0] and cur[1] == want[1]
@@ -82,6 +96,19 @@ def plan(current: dict[str, tuple], revert: bool) -> tuple[dict[str, tuple], lis
                           f"valid_to={cur[1]}")
         else:
             changes[fid] = new
+    if revert:
+        return changes, errors          # постоянные факты остаются постоянными
+    for rid in RENEW:
+        # только срок (навсегда): текст и updated_by — как есть
+        cur = current.get(rid)
+        if cur is None:
+            errors.append(f"{rid}: записи нет")
+        elif cur[1] is None:
+            continue
+        elif cur[1] != NOV_18:
+            errors.append(f"{rid}: valid_to={cur[1]}, ожидали {NOV_18}")
+        else:
+            changes[rid] = (cur[0], None, cur[2])
     return changes, errors
 
 
@@ -98,7 +125,7 @@ async def main() -> int:
         async with conn.transaction():
             rows = await conn.fetch(
                 "SELECT id, contenido_es, valid_to, updated_by, updated_at FROM knowledge "
-                "WHERE id = ANY($1::text[]) FOR UPDATE", list(FACTS))
+                "WHERE id = ANY($1::text[]) FOR UPDATE", list(FACTS) + list(RENEW))
             current = {r["id"]: (r["contenido_es"], r["valid_to"], r["updated_by"]) for r in rows}
             changes, errors = plan(current, args.revert)
             for e in errors:
@@ -110,6 +137,9 @@ async def main() -> int:
                 print("Уже применено — менять нечего.")
                 return 0
             for fid, new in changes.items():
+                if fid in RENEW:
+                    print(f"{fid}: valid_to {current[fid][1]} → {new[1]} (текст как есть)")
+                    continue
                 print(f"{fid}:\n  было:   {current[fid][0]} (valid_to={current[fid][1]})\n"
                       f"  станет: {new[0]} (valid_to={new[1]})")
             if not args.force:

@@ -100,44 +100,62 @@ from scripts import patch_event_cancun_2026_12 as patch  # noqa: E402
 
 CDMX = {fid: cdmx for fid, (cdmx, _) in patch.FACTS.items()}
 CANCUN = {fid: cancun for fid, (_, cancun) in patch.FACTS.items()}
+NOV = {rid: (f"texto {rid}", patch.NOV_18, None) for rid in patch.RENEW}       # привязаны к 18.11
+PERM = {rid: (f"texto {rid}", None, None) for rid in patch.RENEW}              # постоянные
 
 
 def test_patch_applies_all_four():
-    changes, errors = patch.plan(CDMX, revert=False)
-    assert errors == [] and changes == CANCUN
+    changes, errors = patch.plan({**CDMX, **NOV}, revert=False)
+    assert errors == [] and changes == {**CANCUN, **PERM}
 
 
 def test_patch_idempotent():
-    assert patch.plan(CANCUN, revert=False) == ({}, [])
+    assert patch.plan({**CANCUN, **PERM}, revert=False) == ({}, [])
 
 
 def test_patch_revert_restores_text_valid_to_and_updated_by():
-    changes, errors = patch.plan(CANCUN, revert=True)
-    assert errors == [] and changes == CDMX
+    changes, errors = patch.plan({**CANCUN, **PERM}, revert=True)
+    assert errors == [] and changes == CDMX          # постоянные факты откат не трогает
     assert changes["event_women_profile"][1] == date(2026, 11, 18)
     assert all(v[2] is None for v in changes.values())
 
 
 def test_patch_refuses_unexpected_text():
-    changes, errors = patch.plan({**CDMX, "event_city": ("otro texto", None, None)}, revert=False)
+    changes, errors = patch.plan({**CDMX, **NOV, "event_city": ("otro texto", None, None)}, revert=False)
     assert errors and "event_city" in errors[0] and "event_city" not in changes
 
 
 def test_patch_refuses_unexpected_valid_to():
-    cur = {**CDMX, "event_city": (CDMX["event_city"][0], date(2026, 1, 1), None)}
+    cur = {**CDMX, **NOV, "event_city": (CDMX["event_city"][0], date(2026, 1, 1), None)}
     assert patch.plan(cur, revert=False)[1]
 
 
 def test_patch_ignores_updated_by_when_matching():
-    cur = {**CDMX, "event_city": (CDMX["event_city"][0], None, "someone")}
+    cur = {**CDMX, **NOV, "event_city": (CDMX["event_city"][0], None, "someone")}
     changes, errors = patch.plan(cur, revert=False)
     assert errors == [] and "event_city" in changes
 
 
 def test_patch_missing_record_is_error():
-    cur = dict(CDMX)
+    cur = {**CDMX, **NOV}
     cur.pop("event_frequency")
     assert patch.plan(cur, revert=False)[1] == ["event_frequency: записи нет"]
+
+
+def test_renew_keeps_text_and_updated_by():
+    cur = {**CDMX, **NOV, "event_what": ("Es una noche para conocer…", patch.NOV_18, "anna")}
+    changes, _ = patch.plan(cur, revert=False)
+    assert changes["event_what"] == ("Es una noche para conocer…", None, "anna")
+
+
+def test_renew_unexpected_valid_to_is_error():
+    cur = {**CDMX, **NOV, "event_name": ("x", date(2026, 1, 1), None)}
+    assert any("event_name" in e for e in patch.plan(cur, revert=False)[1])
+
+
+def test_halloween_specific_not_renewed():
+    for rid in ("event_halloween", "event_costume_optional", "event_number_30", "event_presale_until"):
+        assert rid not in patch.RENEW
 
 
 def test_cancun_facts_expire_on_event_day():
