@@ -658,6 +658,24 @@ async def notify_tg_closed(user_id: int, name: str, text: str, skipped: int = 0)
     await _send_telegram(settings.tg_alerts_bot_token, settings.tg_alerts_chat_id, "\n".join(lines))
 
 
+OPENAI_QUOTA_THROTTLE_SEC = 30 * 60
+
+
+async def notify_openai_quota() -> None:
+    """У OpenAI кончились деньги (429 insufficient_quota) — бот не может отвечать. Не чаще раза в 30 мин."""
+    if _throttled(("openai_quota",), OPENAI_QUOTA_THROTTLE_SEC):
+        return
+    await _send_telegram(settings.tg_alerts_bot_token, settings.tg_alerts_chat_id,
+                         "💸 У OpenAI кончились деньги на счёте — бот сейчас НЕ отвечает лидам.\n"
+                         "Пополни баланс: platform.openai.com → Settings → Billing "
+                         "(лучше включить auto-recharge).")
+
+
+async def notify_tech_report(text: str) -> None:
+    """Ежедневная техсводка админам (расход, сроки фактов). Лидам ничего не уходит."""
+    await _send_telegram(settings.tg_alerts_bot_token, settings.tg_alerts_chat_id, text)
+
+
 async def notify_error(where: str, error: str, phone: str | None = None) -> None:
     """Рантайм-ошибка. Throttle 5 мин на (where, phone) — защита от шторма."""
     if _throttled(("error", where, phone), TECH_THROTTLE_SEC):

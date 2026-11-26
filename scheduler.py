@@ -511,6 +511,13 @@ async def run_memory_summaries(limit: int = 5) -> int:
 
 async def tick() -> None:
     """Один проход планировщика. Сбой любой части → лог + technical-алерт, не роняет цикл."""
+    # Техсводка админам (расход OpenAI, сроки фактов, описание ивента) — и на паузе: лидам ничего не уходит
+    try:
+        import tech_report
+        await tech_report.run()
+    except Exception as e:
+        logger.exception("tech_report.run упал")
+        await escalation.notify_error("scheduler.tech_report", repr(e))
     # Глобальная пауза (тех. режим): не шлём НИЧЕГО проактивно (догоны/напоминания) всем лидам.
     # Только сводка админам о том, кто писал на паузе (лидам ничего не уходит).
     if await _bot_paused():

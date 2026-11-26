@@ -163,6 +163,17 @@ def _retry_after(r: httpx.Response) -> float | None:
     return min(val, OPENAI_MAX_RETRY_AFTER)
 
 
+def is_quota_error(r) -> bool:
+    """429 «insufficient_quota»: на счёте OpenAI нет денег (не лимит частоты)."""
+    if getattr(r, "status_code", None) != 429:
+        return False
+    try:
+        err = (r.json() or {}).get("error") or {}
+    except Exception:
+        return "insufficient_quota" in (getattr(r, "text", "") or "")
+    return err.get("code") == "insufficient_quota" or err.get("type") == "insufficient_quota"
+
+
 async def _openai_post(url: str, payload: dict, timeout: float,
                        max_retries: int | None = None) -> httpx.Response:
     """POST к OpenAI с ретраями на 429/5xx и сетевые сбои. Возвращает успешный Response.
@@ -183,6 +194,14 @@ async def _openai_post(url: str, payload: dict, timeout: float,
             logger.warning("OpenAI сеть %r — ретрай %d/%d", e, attempt + 1, retries)
             await asyncio.sleep(_backoff(attempt))
             continue
+        if is_quota_error(r):
+            # денег нет — повторы не помогут; сразу алерт и ошибка (2026-11-26: тесты съели баланс)
+            logger.error("OpenAI: кончились деньги на счёте (insufficient_quota)")
+            try:
+                await escalation.notify_openai_quota()
+            except Exception:
+                logger.exception("алерт «кончились деньги» не ушёл")
+            r.raise_for_status()
         if r.status_code in OPENAI_RETRY_STATUSES and attempt < retries:
             delay = _retry_after(r) or _backoff(attempt)
             logger.warning("OpenAI %d — ретрай %d/%d через %.1fs",

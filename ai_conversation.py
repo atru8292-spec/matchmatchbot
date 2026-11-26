@@ -851,6 +851,8 @@ def motivo_tecnico(e: BaseException) -> str:
         return "OpenAI не ответил вовремя (таймаут)"
     if isinstance(e, httpx.HTTPStatusError):
         code = e.response.status_code
+        if ai.is_quota_error(e.response):
+            return "у OpenAI кончились деньги на счёте — пополни баланс"
         if code == 429:
             return "OpenAI ограничил запросы (лимит, 429)"
         if code >= 500:
@@ -866,8 +868,10 @@ def motivo_tecnico(e: BaseException) -> str:
 
 
 def _retryable(e: BaseException) -> bool:
-    """4xx, кроме 429, повтором не лечится (ключ, формат запроса)."""
+    """4xx, кроме 429, повтором не лечится (ключ, формат запроса); 429 «нет денег» — тоже."""
     if isinstance(e, httpx.HTTPStatusError):
+        if ai.is_quota_error(e.response):
+            return False
         code = e.response.status_code
         return code == 429 or code >= 500
     return True
