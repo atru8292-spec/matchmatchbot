@@ -679,7 +679,7 @@ _DE_NEGOCIO_RE = re.compile(
     r"evento|boleto|precio|cuest|costo|pago|pagar|chica|mujer|eslava|rusa|agencia|servicio|b[uú]squeda|busco|pareja|"
     r"novia|esposa|cita|llamada|video|foto|soltero|casad|divorciad|edad|años|trabaj|dedic|profesi|cancun|cdmx|"
     r"d[oó]nde|cu[aá]ndo|c[oó]mo\s+funciona|lugar|fecha|hora|inscrib|registr|n[uú]mero|whats|correo|email|instagram|"
-    r"se\s+puede|puedo|vivo|pa[ií]s|ciudad|extranjer|argentin|gracias",
+    r"se\s+puede|puedo|vivo|pa[ií]s|ciudad|extranjer|argentin|gracias|tiempo|anya|anna|\bbot\b|real|fake|estafa",
     re.IGNORECASE)
 # вопросы про ивент без слова «evento»: как одеться, что взять, что входит, сколько длится, на каком языке
 _SOBRE_EVENTO_SIN_PALABRA_RE = re.compile(r"vestid|ropa|llevar|hay\s+que|incluye|dura\b|tarda|idioma|hablan|necesit",
@@ -2170,7 +2170,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
             falta_p = None
         if falta_p and not revisar(t, [falta_p], interes.tarjeta_evento(settings)):
             burb.append(falta_p)                                   # модель так и не добавила шаг — кодом
-    burb = sin_redoblar_datos(t, burb)
+    if not es_charla:
+        burb = sin_redoblar_datos(t, burb)             # на болтовню — без лёгкого вопроса (владелица: не продавать)
     literales = {x for ts in _textos().values() for x in ts} | set(t.suyos)
     mensajes = sin_repetir(sin_pagina_sin_link(list(saludo or []) + sin_emoji_seguido(sin_invertidos(t, burb), mem,
                                                                                          literales)))

@@ -97,6 +97,10 @@ async def test_every_answer_has_next_step(monkeypatch, ctx, texto, sin_paso):
     res = await d.say(texto)
     t = all_text(res)
     assert t and t[0].lower().startswith(sin_paso.lower()[:10]), t
+    if at.charla(texto):
+        # 2026-11-26 (владелица): на болтовню («¿cómo estás?», комплимент) — по-человечески, ничего не продавать
+        assert not any(at._pide_datos(b, set(at._DATOS)) for b in t), t
+        return
     assert _tiene_paso(d, res), f"нет шага: {t}"
     assert any("siguiente paso" in c for c in g.correcciones)          # самопроверка просила шаг
 
