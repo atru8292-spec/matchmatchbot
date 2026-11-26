@@ -488,6 +488,59 @@ def si_a_soltero(texto: str, ultimo_bot: str) -> bool:
     return bool(_SI_RE.match(t)) and bool(_PREGUNTA_SOLTERO_RE.search(ultimo_bot or ""))
 
 
+# Слова, которые не имя и не профессия, даже если стоят на их месте в ответе
+_NO_DATO = {"si", "sí", "sip", "no", "nop", "nel", "claro", "ok", "va", "gracias", "hola", "jaja", "bien", "listo",
+            "soltero", "soltera", "divorciado", "separado", "viudo", "casado", "anna", "ana", "aqui", "aquí"}
+_NO_PROFESION_RE = re.compile(r"\b(?:solter|casad|divorciad|separad|viud|novia|esposa|pareja|hijos?|años|edad|"
+                              r"foto|instagram|llamada|evento|boleto|precio|cuesta)\w*", re.IGNORECASE)
+_PREFIJO_PROF_RE = re.compile(r"^\W*(?:y\s+)?(?:soy|trabajo\s+(?:como|de|en)|me\s+dedico\s+a|me\s+dedico\s+al?|"
+                              r"a\s+(?:la|el)|de|en)\s+", re.IGNORECASE)
+_PREFIJO_NOMBRE_RE = re.compile(r"^\W*(?:hola[\s,!]*)?(?:soy|me\s+llamo|mi\s+nombre\s+es)?\s*", re.IGNORECASE)
+_NOMBRE_RE = re.compile(r"[A-Za-zÁÉÍÓÚÑáéíóúñ]{2,15}(?:\s+[A-Za-zÁÉÍÓÚÑáéíóúñ]{2,15})?")
+_NUM_RE = re.compile(r"\b\d+\b")
+
+
+def respuestas_sueltas(texto: str, mem: dict, ya: dict) -> dict:
+    """Ответ на только что заданный вопрос анкеты, разобранный по местам: имя, «si» (холост), профессия — то, чего
+    datos_de_texto не понял (он берёт только явные формы: «me llamo», «soy abogado»). Порядок её анкеты:
+    имя → холост → возраст → профессия, поэтому первый кусок — имя, последний — профессия. Осторожно: непонятное
+    не пишем (решит модель). Возраст здесь не трогаем — его ведёт edad_suelta (диапазон 28–76: ошибочный возраст
+    молча заблокировал бы лида). ya — что уже известно (профиль + разбор этого хода)."""
+    preguntas = set()
+    for x in (_turnos_bot(mem) or [[]])[0]:
+        preguntas |= antirepeticion.slots_preguntados(x)
+    t = re.sub(r"\[[^\]]*\]", " ", texto or "").strip()
+    if not preguntas or not t or "?" in t or len(re.findall(r"\w+", t)) > 25:
+        return {}
+    out: dict = {}
+    partes = [p.strip(" .!-") for p in re.split(r"[,;\n]+|\.\s+|\s+y\s+(?=[a-záéíóúñ])", t) if p.strip(" .!-")]
+    usadas = set()
+    niega = re.search(r"\bno\b|casad|tengo\s+(?:novia|esposa|pareja)|comprometid", t, re.IGNORECASE)
+    if "is_single" in preguntas and ya.get("is_single") is not True and not niega:
+        for i, p in enumerate(partes):
+            if re.fullmatch(r"(?:s[ií]+|sip|claro|soltero)(?:\s+soy\s+soltero)?", p, re.IGNORECASE) \
+                    or (i == 0 and _SI_RE.match(p)):
+                out["is_single"] = True
+                usadas.add(i)
+                break
+    if "name" in preguntas and not ya.get("name") and len(partes) >= (2 if "profession" in preguntas else 1):
+        p0 = _PREFIJO_NOMBRE_RE.sub("", partes[0]).strip()
+        if 0 not in usadas and _NOMBRE_RE.fullmatch(p0) and p0.lower() not in _NO_DATO \
+                and p0.lower() != str(ya.get("profession") or "").lower():
+            out["name"] = p0.title()
+            usadas.add(0)
+    if "profession" in preguntas and not ya.get("profession"):
+        resto = [p for i, p in enumerate(partes) if i not in usadas and not _NUM_RE.fullmatch(p)
+                 and p.lower() not in _NO_DATO]
+        if resto:
+            prof = _NUM_RE.sub("", _PREFIJO_PROF_RE.sub("", resto[-1])).strip(" ,.")
+            prof = re.sub(r"^\W*(?:s[ií]|tengo|años)\b\W*", "", prof, flags=re.IGNORECASE).strip()
+            if 3 <= len(prof) <= 60 and re.search(r"[a-záéíóúñ]{3}", prof, re.IGNORECASE) \
+                    and not _NO_PROFESION_RE.search(prof) and prof.lower() not in _NO_DATO:
+                out["profession"] = prof
+    return out
+
+
 def descripcion_evento(lead: dict, mem: dict, ruta: str, settings: dict) -> list[str]:
     """Её описание ивента (greeting_event без «Hola, soy Anna» и анкеты), с реальными датой и местом:
     лид после общего приветствия выбрал ивент, ивент впереди, описание ещё не звучало. Иначе []."""
@@ -1169,9 +1222,9 @@ Revisa solo esto:
    «eso lo vemos en la llamada, podemos encontrarte una chica que cumpla con lo que buscas» no es inventar: es la
    regla de la dueña para lo que busca en una chica.
 6. ¿Termina con UN paso suave hacia adelante, para que él sepa qué sigue (lo que falta de sus datos, fotos, la
-   llamada o una hora, nombre y email, el link del boleto, o una pregunta sobre lo que es importante para él)? Sin
-   paso es problema «sin_paso», salvo: la llamada ya está agendada y le mandaste los datos (ahí basta «nos vemos el
-   …😊»), o solo agradeció/se despidió después de eso.
+   llamada o una hora, nombre y email, su número de teléfono, el link del boleto, o una pregunta sobre lo que es
+   importante para él)? Sin paso es problema «sin_paso», salvo: la llamada ya está agendada y le mandaste los datos
+   (ahí basta «nos vemos el …»), o solo agradeció/se despidió después de eso.
 7. ¿Lo manda a la llamada («eso lo vemos en la llamada» y parecido) cuando ya lo hizo en uno de sus dos mensajes
    anteriores, o cuando las herramientas sí tienen algo que decir? Es «evasivo»: primero lo que sí se sabe, o una
    pregunta sobre él («que edad te gustaria?», «y tu tienes hijos?»). Ante «es caro», «no sé si funciona», «lo
@@ -1731,6 +1784,11 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         # «si» на её «eres soltero?» — холост; кодом, не ждём guardar_dato (живой тест 2026-11-26:
         # модель не сохранила «si», и бот спросил «eres soltero?» ещё раз)
         mem["datos_turno"] = {**(mem["datos_turno"] or {}), "is_single": True}
+    # ответы на только что заданный вопрос анкеты («Juan, si, 35, abogado», «Carlos», «manejo camiones propios»):
+    # имя / холост / профессия кодом, не ждём guardar_dato (этап 1 плана качества, 2026-11-26)
+    sueltas = respuestas_sueltas(texto, mem, {**lead, **(mem["datos_turno"] or {})})
+    if sueltas:
+        mem["datos_turno"] = {**(mem["datos_turno"] or {}), **sueltas}
     lead_turno = {**lead, **(mem.get("datos_turno") or {})}
     if "[фото одобрено" in texto:
         lead_turno["photo_received"] = True
@@ -1816,6 +1874,12 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         if saludo:
             meta["fuentes"].append("descripcion_evento")
     t = Turno(lead_turno, mem, texto, ruta, settings, recs, cost)
+    red = agente.red_social(texto)
+    if red and not lead_turno.get("photo_received"):
+        # @ или ссылка на соцсеть вместо фото — шаг фото пройден, Ане алерт с ником; кодом, как было в agente.py
+        # (решение 2026-10-31), не только через guardar_dato instagram (аудит 2026-11-26: регресс агентного режима)
+        t.red = red
+        t.datos["photo_received"] = True
     t.escribe_otro = situaciones.asistente(texto) or _lead_dijo_antes(mem, situaciones.asistente)
     if saludo and t.escribe_otro:
         saludo = [b for b in saludo if not _pide_datos(b, set(_DATOS))]   # её анкета — про клиента, не ассистенту
