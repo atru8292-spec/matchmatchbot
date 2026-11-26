@@ -31,6 +31,16 @@ export interface Lead {
   videocallAt: string | null;       // записанный созвон
   videocallAssignee: string | null; // кто ведёт созвон
   maritalStatus: string | null;
+  owner?: string | null;            // кто ведёт лида
+}
+
+// ===== Воронка (доска этапов) =====
+export interface PipelineColumn {
+  key: string;            // new | photo | qualified | pitched | call | bought | lost
+  label: string;
+  stage: FunnelStage;     // этап, который ставится при переносе карточки сюда
+  count: number;
+  leads: Lead[];
 }
 
 export interface LeadPhoto {
@@ -51,7 +61,10 @@ export type TimelineItem =
   | { kind: "message"; id: string; sender: MessageSender; author?: string | null; direction: MessageDirection; text: string; createdAt: string; status?: MessageStatus }
   | { kind: "stage"; id: string; fromStage: FunnelStage | null; toStage: FunnelStage; createdAt: string }
   | { kind: "action"; id: string; action: TimelineAction; createdAt: string }
-  | { kind: "note"; id: string; text: string; createdAt: string };
+  | { kind: "note"; id: string; text: string; createdAt: string }
+  | { kind: "call"; id: string; createdAt: string; status: CallStatus; durationSec: number | null;
+      summary: CallSummary | null; outcome: CallOutcome | null; outcomeReason: string | null; createdBy: string | null }
+  | { kind: "task"; id: string; createdAt: string; title: string; dueAt: string | null; doneAt: string | null; assignee: string | null };
 
 // Полная карточка лида: поля списка + детали + единый таймлайн + фото.
 export interface LeadDetail extends Lead {
@@ -63,6 +76,9 @@ export interface LeadDetail extends Lead {
   doNotContact: boolean; // «бот больше не пишет» (stop)
   clientReason: string | null; // причина, если в списке клиентов
   clientAddedBy: string | null;
+  owner: string | null;          // кто ведёт лида (Арина / Аня / Рита)
+  pendingOutcome: boolean;       // созвон прошёл, итог не отмечен
+  openTasks: number;
   timeline: TimelineItem[];
   photos: LeadPhoto[];
 }
@@ -188,6 +204,7 @@ export interface LeadsQuery {
   limit?: number;
   offset?: number;
   view?: "all" | "waiting";
+  owner?: string;            // «Мои»: кто ведёт
 }
 
 // ===== Тест переписки (/api/mini/test-chat) — песочница, не пишет в БД =====
@@ -232,6 +249,49 @@ export interface TestChatResponse {
 }
 
 // ===== Созвоны =====
+export type CallStatus = "none" | "processing" | "done" | "failed";
+export type CallOutcome = "bought" | "not_bought" | "thinking" | "no_show" | "rescheduled";
+
+// Разбор созвона (AI по расшифровке записи)
+export interface CallSummary {
+  brief: string;
+  goal: string;
+  important: string[];
+  objections: string[];
+  agreements: string[];
+  nextStep: string;
+  suggestedOutcome: "bought" | "not_bought" | "thinking";
+  followUp: { text: string; inDays: number } | null;
+}
+
+export interface CallRecord {
+  id: number;
+  phone: string;
+  callAt: string;
+  status: CallStatus;
+  durationSec: number | null;
+  summary: CallSummary | null;
+  error: string | null;
+  outcome: CallOutcome | null;
+  outcomeReason: string | null;
+  amount: number | null;
+  currency: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  transcript?: string | null;
+}
+
+export interface TaskItem {
+  id: number;
+  phone: string;
+  leadName: string | null;
+  title: string;
+  dueAt: string | null;
+  assignee: string | null;
+  doneAt: string | null;
+  createdAt: string;
+}
+
 export interface CallItem {
   phone: string;
   name: string | null;
@@ -243,4 +303,11 @@ export interface CallItem {
   at: string;
   assignee: string | null;
   hasPhoto: boolean;
+  callId?: number | null;                 // запись/итог по этому созвону уже есть
+  recordingStatus?: CallStatus | null;
+}
+
+export interface CallsResponse {
+  upcoming: CallItem[];
+  awaitingOutcome: CallItem[];
 }

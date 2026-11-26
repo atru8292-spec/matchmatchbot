@@ -5,6 +5,9 @@ import { CallsScreen } from "@/features/calls/CallsScreen";
 import { MoreScreen } from "@/features/settings/MoreScreen";
 import { BotScreen } from "@/features/settings/BotScreen";
 import { LeadsScreen } from "@/features/leads/LeadsScreen";
+import { LeadsWorkspace } from "@/features/leads/LeadsWorkspace";
+import { TodayScreen } from "@/features/today/TodayScreen";
+import { TasksScreen } from "@/features/tasks/TasksScreen";
 import { LeadCard } from "@/features/lead/LeadCard";
 import { ClientsScreen } from "@/features/clients/ClientsScreen";
 import { StatsScreen } from "@/features/stats/StatsScreen";
@@ -54,11 +57,11 @@ export default function App() {
 function readLocation(): { tab: TabId; lead: string | null } {
   const q = new URLSearchParams(window.location.search);
   const t = q.get("tab") as TabId | null;
-  return { tab: t && ALL_TABS.includes(t) ? t : "leads", lead: q.get("lead") };
+  return { tab: t && ALL_TABS.includes(t) ? t : "today", lead: q.get("lead") };
 }
 
 function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: boolean }) {
-  const initial = isTelegram ? { tab: "leads" as TabId, lead: null } : readLocation();
+  const initial = isTelegram ? { tab: "today" as TabId, lead: null } : readLocation();
   const [tab, setTabState] = useState<TabId>(initial.tab);
   const [openPhone, setOpenPhoneState] = useState<string | null>(initial.lead);
   const desktop = useMediaQuery(DESKTOP);
@@ -80,7 +83,7 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
     setOpenPhoneState(lead);
     if (isTelegram) return;
     const q = new URLSearchParams();
-    if (t !== "leads") q.set("tab", t);
+    if (t !== "today") q.set("tab", t);
     if (lead) q.set("lead", lead);
     const url = window.location.pathname + (q.toString() ? `?${q}` : "");
     if (url !== window.location.pathname + window.location.search) history.pushState(null, "", url);
@@ -99,20 +102,11 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
   return (
     <AppShell active={tab} onTabChange={setTab} userName={userName} fullBleed={leadsDesktop}>
       {leadsDesktop ? (
-        <div className="flex h-full">
-          <div className="w-[360px] shrink-0 overflow-y-auto border-r border-line 2xl:w-[400px]">
-            <LeadsScreen onOpenLead={openLead} selected={openPhone} />
-          </div>
-          <div className="min-w-0 flex-1">
-            {openPhone ? (
-              <LeadCard key={openPhone} phone={openPhone} embedded onBack={closeLead} />
-            ) : (
-              <div className="grid h-full place-items-center"><p className="text-[15px] text-muted">Выбери лида</p></div>
-            )}
-          </div>
-        </div>
+        <LeadsWorkspace openPhone={openPhone} onOpen={openLead} onClose={closeLead} userName={userName} />
       ) : (
         <>
+          {tab === "today" && <TodayScreen onOpenLead={openLead} onTab={setTab} userName={userName} />}
+          {tab === "tasks" && <TasksScreen onOpenLead={openLead} userName={userName} />}
           {tab === "leads" && <LeadsScreen onOpenLead={openLead} />}
           {tab === "calls" && <CallsScreen onOpenLead={openLead} />}
           {tab === "event" && <EventScreen />}

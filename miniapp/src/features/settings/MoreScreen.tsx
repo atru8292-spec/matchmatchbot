@@ -2,12 +2,13 @@ import { ChevronRight } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/lib/cn";
 import { fetchBotPaused } from "@/lib/api";
-import { ACCOUNT, SECONDARY, type TabId } from "@/components/nav";
+import { ACCOUNT, MAIN, PHONE_MAIN, SECONDARY, type TabId } from "@/components/nav";
 
 // «Ещё» на телефоне: всё, что нужно не каждый день.
 export function MoreScreen({ onOpen, userName }: { onOpen: (t: TabId) => void; userName?: string | null }) {
   const paused = useQuery({ queryKey: ["botPaused"], queryFn: fetchBotPaused });
-  const items = userName ? [...SECONDARY, { ...ACCOUNT, label: `Аккаунт · ${userName}` }] : SECONDARY;
+  const base = [...MAIN.filter((t) => !PHONE_MAIN.includes(t.id)), ...SECONDARY];
+  const items = userName ? [...base, { ...ACCOUNT, label: `Аккаунт · ${userName}` }] : base;
   return (
     <div className="px-4 py-4">
       <h1 className="text-xl text-ink">Ещё</h1>

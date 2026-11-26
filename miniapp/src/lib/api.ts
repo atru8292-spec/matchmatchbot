@@ -8,7 +8,8 @@ import {
   mockClients, mockGetEvent, mockLeadDetail, mockLeads, mockLeadsCsv, mockSetEvent, mockStats, USE_MOCKS,
 } from "./mock";
 import type {
-  AssigneesResponse, CallItem, DayOfPreview, DayOfRecipientsResponse, DayOfSendResult,
+  FunnelStage, PipelineColumn,
+  AssigneesResponse, CallOutcome, CallRecord, CallsResponse, TaskItem, DayOfPreview, DayOfRecipientsResponse, DayOfSendResult,
   EventMediaItem, EventSettings, LeadDetail, LeadsPage, LeadsQuery, Stats,
   TestChatRequest, TestChatResponse, TestNumber, TimelineItem, WhitelistClient,
 } from "./types";
@@ -85,7 +86,7 @@ export async function fetchLeads(q: LeadsQuery): Promise<LeadsPage> {
   }
   return apiFetch<LeadsPage>("/leads", {
     stage: q.stage, mode: q.mode, search: q.search, sort: q.sort,
-    limit: q.limit, offset: q.offset, view: q.view,
+    limit: q.limit, offset: q.offset, view: q.view, owner: q.owner,
   });
 }
 
@@ -365,14 +366,133 @@ export async function fetchMe(): Promise<Me> {
   return apiFetch<Me>("/me");
 }
 
-export async function fetchCalls(): Promise<CallItem[]> {
+export async function fetchCalls(): Promise<CallsResponse> {
   if (USE_MOCKS) {
     const t = (d: number, h: number) => { const x = new Date(); x.setDate(x.getDate() + d); x.setHours(h, 0, 0, 0); return x.toISOString(); };
+    return {
+      awaitingOutcome: [
+        { phone: "wa_5215512345678", name: "Carlos Mendoza", age: 42, profession: "Abogado", city: "CDMX", funnelStage: "videocall_set", funnelStageLabel: "Записан на звонок", at: t(0, 10), assignee: "Аня", hasPhoto: true, callId: 1, recordingStatus: "done" },
+      ],
+      upcoming: [
+        { phone: "wa_5218187654321", name: "Miguel Ángel Torres", age: 38, profession: "Arquitecto", city: "Monterrey", funnelStage: "videocall_set", funnelStageLabel: "Записан на звонок", at: t(1, 10), assignee: "Рита", hasPhoto: false },
+        { phone: "wa_5213322110099", name: "Ricardo Salinas", age: 51, profession: "Empresario", city: "Guadalajara", funnelStage: "videocall_set", funnelStageLabel: "Записан на звонок", at: t(3, 12), assignee: "Аня", hasPhoto: true },
+      ],
+    };
+  }
+  return apiFetch<CallsResponse>("/calls");
+}
+
+// ===== Созвоны: запись, разбор, итог, подготовка =====
+
+/** Загрузка записи с прогрессом (XHR: у fetch нет прогресса отправки). Ответ 202 — запись принята, разбор идёт. */
+export function uploadCallRecording(phone: string, file: File, onProgress: (pct: number) => void,
+                                    callAt?: string): Promise<CallRecord> {
+  if (USE_MOCKS) {
+    return new Promise((res) => {
+      let p = 0;
+      const t = setInterval(() => { p += 20; onProgress(p); if (p >= 100) { clearInterval(t); res({
+        id: 99, phone, callAt: new Date().toISOString(), status: "processing", durationSec: null, summary: null, error: null,
+        outcome: null, outcomeReason: null, amount: null, currency: null, createdBy: "Dev", createdAt: new Date().toISOString() }); } }, 200);
+    });
+  }
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${BASE}/lead/${encodeURIComponent(phone)}/calls/upload`);
+    for (const [k, v] of Object.entries(authHeaders())) xhr.setRequestHeader(k, v);
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)); };
+    xhr.onload = () => {
+      let body: any = null;
+      try { body = JSON.parse(xhr.responseText); } catch { /* не JSON */ }
+      if (xhr.status >= 200 && xhr.status < 300 && body?.call) resolve(body.call as CallRecord);
+      else reject(new ApiError(xhr.status, body?.detail || xhr.statusText || "Не загрузилось"));
+    };
+    xhr.onerror = () => reject(new ApiError(0, "Нет связи с сервером"));
+    const form = new FormData();
+    form.append("file", file);
+    if (callAt) form.append("callAt", callAt);
+    xhr.send(form);
+  });
+}
+
+export async function fetchCallItem(id: number): Promise<CallRecord> {
+  if (USE_MOCKS) {
+    return { id, phone: "wa_5215512345678", callAt: new Date().toISOString(), status: "done", durationSec: 2710,
+      summary: null, error: null, outcome: null, outcomeReason: null, amount: null, currency: null, createdBy: "Аня",
+      createdAt: new Date().toISOString(),
+      transcript: "— Hola Carlos, ¿cómo estás?\n— Muy bien, gracias Anna. Te cuento un poco lo que busco…" };
+  }
+  return apiFetch<CallRecord>(`/calls/item/${id}`);
+}
+
+export async function setCallOutcome(phone: string, body: { outcome: CallOutcome; reason?: string; amount?: number; callId?: number | null }): Promise<CallRecord> {
+  if (USE_MOCKS) {
+    return { id: body.callId ?? 1, phone, callAt: new Date().toISOString(), status: "none", durationSec: null, summary: null,
+      error: null, outcome: body.outcome, outcomeReason: body.reason ?? null, amount: body.amount ?? null, currency: null,
+      createdBy: "Dev", createdAt: new Date().toISOString() };
+  }
+  return (await apiSend<{ call: CallRecord }>(`/lead/${encodeURIComponent(phone)}/calls/outcome`, "POST",
+    { ...body, callId: body.callId ?? undefined })).call;
+}
+
+export async function fetchBrief(phone: string): Promise<string> {
+  if (USE_MOCKS) {
+    await new Promise((r) => setTimeout(r, 600));
+    return "- Карлос, 42, юрист, CDMX, холост\n- Ищет серьёзные отношения, хочет детей\n- Спрашивал, есть ли встречи вживую\n- Цену видел ($10,000), не возражал\n- На созвоне: показать примеры анкет, рассказать про переезд";
+  }
+  return (await apiSend<{ text: string }>(`/lead/${encodeURIComponent(phone)}/brief`, "POST")).text;
+}
+
+export async function setOwner(phone: string, owner: string | null): Promise<void> {
+  if (USE_MOCKS) return;
+  await apiSend(`/lead/${encodeURIComponent(phone)}/owner`, "PUT", { owner });
+}
+
+// ===== Задачи =====
+export async function fetchTasks(view: "today" | "overdue" | "upcoming" | "done", assignee?: string): Promise<TaskItem[]> {
+  if (USE_MOCKS) return [];
+  return (await apiFetch<{ tasks: TaskItem[] }>("/tasks", { view, assignee })).tasks;
+}
+export async function addTask(phone: string, body: { title: string; dueAt?: string; assignee?: string | null }): Promise<TaskItem> {
+  if (USE_MOCKS) return { id: Date.now(), phone, leadName: null, title: body.title, dueAt: body.dueAt ?? null,
+    assignee: body.assignee ?? null, doneAt: null, createdAt: new Date().toISOString() };
+  return apiSend<TaskItem>(`/lead/${encodeURIComponent(phone)}/tasks`, "POST", body);
+}
+export async function doneTask(id: number): Promise<void> {
+  if (USE_MOCKS) return;
+  await apiSend(`/tasks/${id}/done`, "POST");
+}
+
+// ===== Воронка и правка лида =====
+export async function fetchPipeline(): Promise<PipelineColumn[]> {
+  if (USE_MOCKS) {
+    const all = mockLeads({ limit: 100 }).leads;
+    const col = (key: string, label: string, stage: FunnelStage, codes: FunnelStage[]): PipelineColumn => {
+      const leads = all.filter((l) => codes.includes(l.funnelStage));
+      return { key, label, stage, count: leads.length, leads };
+    };
     return [
-      { phone: "wa_5215512345678", name: "Carlos Mendoza", age: 42, profession: "Abogado", city: "CDMX", funnelStage: "videocall_set", funnelStageLabel: "Записан на звонок", at: t(0, 17), assignee: "Аня", hasPhoto: true },
-      { phone: "wa_5218187654321", name: "Miguel Ángel Torres", age: 38, profession: "Arquitecto", city: "Monterrey", funnelStage: "videocall_set", funnelStageLabel: "Записан на звонок", at: t(1, 10), assignee: "Рита", hasPhoto: false },
-      { phone: "wa_5213322110099", name: "Ricardo Salinas", age: 51, profession: "Empresario", city: "Guadalajara", funnelStage: "videocall_set", funnelStageLabel: "Записан на звонок", at: t(3, 12), assignee: "Аня", hasPhoto: true },
+      col("new", "Новые", "qualifying", ["new", "qualifying"]),
+      col("photo", "Жду фото", "photo_pending", ["photo_pending"]),
+      col("qualified", "Прошёл проверку", "qualified", ["qualified"]),
+      col("pitched", "Показала цену", "pitched", ["pitched"]),
+      col("call", "Созвон", "videocall_set", ["videocall_set"]),
+      col("bought", "Купил", "client_agency", ["client_agency", "event_attended"]),
+      col("lost", "Не купил", "lost", ["lost"]),
     ];
   }
-  return (await apiFetch<{ calls: CallItem[] }>("/calls")).calls;
+  return (await apiFetch<{ columns: PipelineColumn[] }>("/pipeline")).columns;
+}
+
+export async function setStage(phone: string, stage: FunnelStage, extra?: { reason?: string; amount?: number }): Promise<void> {
+  if (USE_MOCKS) return;
+  await apiSend(`/lead/${encodeURIComponent(phone)}/stage`, "PUT", { stage, ...extra });
+}
+
+export interface LeadFieldsPatch {
+  name?: string | null; age?: number | null; profession?: string | null; city?: string | null;
+  maritalStatus?: string | null; interest?: string | null;
+}
+export async function patchLeadFields(phone: string, patch: LeadFieldsPatch): Promise<void> {
+  if (USE_MOCKS) return;
+  await apiSend(`/lead/${encodeURIComponent(phone)}/fields`, "PUT", patch);
 }

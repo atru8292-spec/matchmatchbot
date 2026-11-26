@@ -119,6 +119,25 @@ const TIMELINES: Record<string, TimelineItem[]> = {
   ],
 };
 
+// Созвон с разбором и задача — для оффлайн-разработки карточки
+const MOCK_CALL_ITEMS: TimelineItem[] = [
+  {
+    kind: "call", id: "call1", createdAt: ago(30), status: "done", durationSec: 2710, outcome: null, outcomeReason: null,
+    createdBy: "Аня",
+    summary: {
+      brief: "Карлос, 42, юрист из CDMX. Хочет серьёзные отношения и семью в ближайшие два года. Сомневается из-за цены, просит подумать до пятницы.",
+      goal: "Найти жену, готов к переезду партнёрши в Мексику",
+      important: ["возраст 30–38", "хочет детей", "важно, чтобы говорила по-испански или учила"],
+      objections: ["цена $10,000 кажется высокой", "не уверен, что девушки готовы переехать"],
+      agreements: ["Аня пришлёт 3 примера анкет", "созвон в пятницу в 18:00"],
+      nextStep: "Отправить примеры анкет до четверга",
+      suggestedOutcome: "thinking",
+      followUp: { text: "Написать Карлосу про решение", inDays: 2 },
+    },
+  },
+  { kind: "task", id: "task1", createdAt: ago(25), title: "Написать Карлосу про решение", dueAt: new Date(now + 2 * 86_400_000).toISOString(), doneAt: null, assignee: "Аня" },
+];
+
 function detailFor(lead: Lead): LeadDetail {
   return {
     ...lead,
@@ -130,7 +149,11 @@ function detailFor(lead: Lead): LeadDetail {
     doNotContact: false,
     clientReason: lead.isClient ? "Клиент агентства" : null,
     clientAddedBy: lead.isClient ? "@arinashrr" : null,
-    timeline: TIMELINES[lead.phone] ?? [
+    owner: lead.videocallAssignee ?? (lead.mode === "manual" ? "Аня" : null),
+    pendingOutcome: lead.phone === "wa_5215512345678",
+    openTasks: lead.phone === "wa_5215512345678" ? 1 : 0,
+    timeline: [...(TIMELINES[lead.phone] ?? []), ...(lead.phone === "wa_5215512345678" ? MOCK_CALL_ITEMS : [])].length
+      ? [...(TIMELINES[lead.phone] ?? []), ...(lead.phone === "wa_5215512345678" ? MOCK_CALL_ITEMS : [])] : [
       { kind: "message", id: "m1", direction: "inbound", sender: "lead", text: lead.lastMessagePreview ?? "—", createdAt: lead.lastMessageAt ?? ago(10) },
     ],
     photos: [],

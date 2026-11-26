@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Send, Loader2, MoreHorizontal, MessageCircle, Star, StarOff, Ban, RotateCcw, Hand } from "lucide-react";
+import { ArrowLeft, Send, Loader2, MoreHorizontal, MessageCircle, Star, StarOff, Ban, RotateCcw, Hand, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -11,7 +11,8 @@ import { ApiError, fetchLeadDetail, leadActions, sendMessage } from "@/lib/api";
 import { escalateLabel, initials, isTelegramLead, profileLine } from "@/lib/format";
 import { useMediaQuery, WIDE } from "@/lib/useMediaQuery";
 import type { LeadDetail, LeadMode, LeadPhoto, TimelineItem } from "@/lib/types";
-import { LeadProfile } from "./LeadProfile";
+import { LeadSide } from "./LeadSide";
+import { OutcomeDialog } from "@/features/calls/callUi";
 import { Timeline } from "./Timeline";
 
 // Аватар лида = последнее по дате фото с вердиктом «Проверено» (ok). Иначе null → инициалы.
@@ -50,7 +51,8 @@ export function LeadCard({ phone, onBack, embedded }: Props) {
           <EmptyState title="Не загрузилось" action={<Button variant="secondary" size="sm" onClick={() => refetch()}>Повторить</Button>} />
         </>
       ) : (
-        <LeadCardInner detail={data} embedded={embedded} onBack={embedded ? undefined : onBack} />
+        <LeadCardInner detail={data} embedded={embedded} onBack={embedded ? undefined : onBack}
+                       onClose={embedded ? onBack : undefined} />
       )}
     </div>
   );
@@ -75,13 +77,16 @@ function BackButton({ onBack }: { onBack: () => void }) {
 
 type Confirm = null | "client" | "stop" | { optOutText: string };
 
-function LeadCardInner({ detail, embedded, onBack }: { detail: LeadDetail; embedded?: boolean; onBack?: () => void }) {
+function LeadCardInner({ detail, embedded, onBack, onClose }: {
+  detail: LeadDetail; embedded?: boolean; onBack?: () => void; onClose?: () => void;
+}) {
   const wide = useMediaQuery(WIDE) && Boolean(embedded);
   const qc = useQueryClient();
   const phone = detail.phone;
   const key = ["lead", phone];
   const [tab, setTab] = useState<"chat" | "profile">("chat");
   const [confirm, setConfirm] = useState<Confirm>(null);
+  const [outcomeOpen, setOutcomeOpen] = useState(false);
 
   const optimistic = (mutationFn: () => Promise<unknown>, patch: Partial<LeadDetail>) => ({
     mutationFn,
@@ -186,6 +191,12 @@ function LeadCardInner({ detail, embedded, onBack }: { detail: LeadDetail; embed
             onClient={() => (detail.isClient ? wlRemoveM.mutate() : setConfirm("client"))}
             onStop={() => (detail.doNotContact ? resumeM.mutate() : setConfirm("stop"))}
           />
+          {onClose && (
+            <button onClick={onClose} aria-label="Закрыть"
+                    className="grid h-9 w-9 place-items-center rounded-control text-muted hover:bg-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+              <X size={18} />
+            </button>
+          )}
         </div>
       </header>
 
@@ -196,18 +207,23 @@ function LeadCardInner({ detail, embedded, onBack }: { detail: LeadDetail; embed
       ) : reason ? (
         <Notice tone="danger" icon={<Hand size={15} />} text={`Бот передал: ${reason}`} />
       ) : null}
+      {detail.pendingOutcome && !wide && (
+        <Notice tone="danger" text="Созвон прошёл, итога нет"
+                action={<Button size="sm" onClick={() => setOutcomeOpen(true)}>Итог</Button>} />
+      )}
+      <OutcomeDialog phone={phone} open={outcomeOpen} onOpenChange={setOutcomeOpen} />
 
       {wide ? (
         <div className="flex min-h-0 flex-1">
           <section className="flex min-w-0 flex-1 flex-col">{chat}</section>
-          <aside className="w-[320px] shrink-0 overflow-y-auto border-l border-line px-5 py-4">
-            <LeadProfile lead={detail} />
+          <aside className="w-[340px] shrink-0 overflow-y-auto border-l border-line px-5 py-4">
+            <LeadSide lead={detail} />
           </aside>
         </div>
       ) : (
         <>
           <div role="tablist" className="flex border-b border-line px-2">
-            {([["chat", "Переписка"], ["profile", "Анкета"]] as const).map(([id, label]) => (
+            {([["chat", "Переписка"], ["profile", "О нём"]] as const).map(([id, label]) => (
               <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
                       className={cn("relative h-11 px-4 text-[14px] font-medium transition-colors duration-150 ease-standard",
                                     tab === id ? "text-ink" : "text-muted hover:text-ink")}>
@@ -217,7 +233,7 @@ function LeadCardInner({ detail, embedded, onBack }: { detail: LeadDetail; embed
             ))}
           </div>
           {tab === "chat" ? chat : (
-            <div className="flex-1 overflow-y-auto px-4 py-4"><LeadProfile lead={detail} /></div>
+            <div className="flex-1 overflow-y-auto px-4 py-4"><LeadSide lead={detail} /></div>
           )}
         </>
       )}
@@ -336,7 +352,7 @@ function Chat({ detail, onSend, onNote, sending }: {
   return (
     <>
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 lg:px-5">
-        {count ? <Timeline items={detail.timeline} photos={detail.photos} /> : <EmptyState title="Сообщений нет" />}
+        {count ? <Timeline items={detail.timeline} photos={detail.photos} phone={detail.phone} /> : <EmptyState title="Сообщений нет" />}
       </div>
       <Composer onSend={onSend} onNote={onNote} sending={sending} />
     </>

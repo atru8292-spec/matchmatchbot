@@ -1,5 +1,5 @@
 import { cn } from "@/lib/cn";
-import { isSecondary, MAIN, MORE, type TabId } from "./nav";
+import { isSecondary, MAIN, MORE, PHONE_MAIN, type TabId } from "./nav";
 
 export type { TabId } from "./nav";
 
@@ -9,13 +9,13 @@ interface Props {
   className?: string;
 }
 
-// Нижнее меню телефона: Лиды, Созвоны, Ивент, Ещё. Всё редкое — внутри «Ещё».
+// Нижнее меню телефона: Сегодня, Лиды, Созвоны, Задачи, Ещё. Остальное — внутри «Ещё».
 export function TabBar({ active, onChange, className }: Props) {
   return (
     <nav className={cn("shrink-0 border-t border-line bg-surface", className)}
          style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
       <ul className="mx-auto flex max-w-lg">
-        {[...MAIN, MORE].map(({ id, label, icon: Icon }) => {
+        {[...MAIN.filter((t) => PHONE_MAIN.includes(t.id)), MORE].map(({ id, label, icon: Icon }) => {
           const on = id === active || (id === "more" && isSecondary(active));
           return (
             <li key={id} className="flex-1">

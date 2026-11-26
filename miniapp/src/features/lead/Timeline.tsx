@@ -1,4 +1,5 @@
-import { Milestone, UserCog, Bot, Ban, RotateCcw, Star, StarOff } from "lucide-react";
+import { Milestone, UserCog, Bot, Ban, RotateCcw, Star, StarOff, ListTodo } from "lucide-react";
+import { CallItemCard } from "./CallItemCard";
 import { formatDay } from "@/lib/format";
 import { ACTION_TEXT, stageChangeText } from "@/lib/timeline";
 import type { LeadPhoto, TimelineAction, TimelineItem } from "@/lib/types";
@@ -29,7 +30,7 @@ function isPhotoPlaceholder(item: TimelineItem): boolean {
 // photos сопоставляются с "[photo received]"-заглушками ПОЗИЦИОННО, по порядку —
 // у messages/lead_photos нет общего id, но обе стороны пишутся в том же порядке,
 // в котором лид прислал фото (см. main._process_photos).
-export function Timeline({ items, photos }: { items: TimelineItem[]; photos: LeadPhoto[] }) {
+export function Timeline({ items, photos, phone }: { items: TimelineItem[]; photos: LeadPhoto[]; phone: string }) {
   const photoQueue = [...photos].sort((a, b) => (a.receivedAt || "").localeCompare(b.receivedAt || ""));
   let photoIdx = 0;
   let lastDay = "";
@@ -49,7 +50,7 @@ export function Timeline({ items, photos }: { items: TimelineItem[]; photos: Lea
                 </span>
               </div>
             )}
-            {renderItem(item, photo)}
+            {renderItem(item, phone, photo)}
           </div>
         );
       })}
@@ -57,7 +58,7 @@ export function Timeline({ items, photos }: { items: TimelineItem[]; photos: Lea
   );
 }
 
-function renderItem(item: TimelineItem, photo?: LeadPhoto) {
+function renderItem(item: TimelineItem, phone: string, photo?: LeadPhoto) {
   switch (item.kind) {
     case "message":
       if (photo) return <PhotoMessageBubble photo={photo} createdAt={item.createdAt} />;
@@ -70,5 +71,13 @@ function renderItem(item: TimelineItem, photo?: LeadPhoto) {
     }
     case "note":
       return <NoteCard text={item.text} createdAt={item.createdAt} />;
+    case "call":
+      return <CallItemCard item={item} phone={phone} />;
+    case "task":
+      return (
+        <SystemRow icon={<ListTodo size={12} />} createdAt={item.createdAt}
+                   text={`${item.doneAt ? "Сделано" : "Задача"}: ${item.title}${item.dueAt && !item.doneAt
+                     ? `, до ${new Date(item.dueAt).toLocaleDateString("ru-RU", { day: "numeric", month: "short" })}` : ""}`} />
+      );
   }
 }

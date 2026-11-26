@@ -1,0 +1,140 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CalendarClock, Loader2 } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { cn } from "@/lib/cn";
+import { fetchPipeline, setStage } from "@/lib/api";
+import { callWhen, initials, profileLine, relativeTime, waitedLabel, waitedTone } from "@/lib/format";
+import type { Lead, PipelineColumn } from "@/lib/types";
+
+const WAIT = { calm: "text-muted", warn: "text-accent-ink", late: "text-danger" } as const;
+
+// Воронка: колонки этапов, карточку тянем мышкой в другой этап. «Купил» спросит сумму, «Не купил» — почему.
+export function PipelineBoard({ onOpen, selected }: { onOpen: (phone: string) => void; selected: string | null }) {
+  const qc = useQueryClient();
+  const { data, isPending, isError, refetch } = useQuery({ queryKey: ["pipeline"], queryFn: fetchPipeline, refetchInterval: 30_000 });
+  const [drag, setDrag] = useState<{ phone: string; from: string } | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const [ask, setAsk] = useState<{ lead: Lead; col: PipelineColumn } | null>(null);
+
+  const move = useMutation({
+    mutationFn: (v: { phone: string; col: PipelineColumn; reason?: string; amount?: number }) =>
+      setStage(v.phone, v.col.stage, { reason: v.reason, amount: v.amount }),
+    onMutate: async (v) => {
+      await qc.cancelQueries({ queryKey: ["pipeline"] });
+      const prev = qc.getQueryData<PipelineColumn[]>(["pipeline"]);
+      if (prev) {
+        const lead = prev.flatMap((c) => c.leads).find((l) => l.phone === v.phone);
+        qc.setQueryData<PipelineColumn[]>(["pipeline"], prev.map((c) => {
+          const leads = c.leads.filter((l) => l.phone !== v.phone);
+          if (c.key === v.col.key && lead) leads.unshift({ ...lead, funnelStage: v.col.stage, funnelStageLabel: v.col.label });
+          return { ...c, leads, count: c.count - (c.leads.length - leads.length) + (c.key === v.col.key && lead ? 1 : 0) };
+        }));
+      }
+      return { prev };
+    },
+    onError: (_e, _v, ctx) => { if (ctx?.prev) qc.setQueryData(["pipeline"], ctx.prev); },
+    onSettled: () => { qc.invalidateQueries({ queryKey: ["pipeline"] }); qc.invalidateQueries({ queryKey: ["leads"] }); },
+  });
+
+  const drop = (col: PipelineColumn) => {
+    setOver(null);
+    if (!drag || drag.from === col.key) return;
+    const lead = data?.flatMap((c) => c.leads).find((l) => l.phone === drag.phone);
+    setDrag(null);
+    if (!lead) return;
+    if (col.key === "bought" || col.key === "lost") setAsk({ lead, col });
+    else move.mutate({ phone: lead.phone, col });
+  };
+
+  if (isPending) return <div className="flex gap-3 p-5">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-80 w-64 rounded-card" />)}</div>;
+  if (isError || !data) return <EmptyState title="Не загрузилось" action={<Button variant="secondary" size="sm" onClick={() => refetch()}>Повторить</Button>} />;
+
+  return (
+    <div className="flex h-full gap-3 overflow-x-auto p-4">
+      {data.map((col) => (
+        <section key={col.key}
+                 onDragOver={(e) => { e.preventDefault(); setOver(col.key); }}
+                 onDragLeave={() => setOver((o) => (o === col.key ? null : o))}
+                 onDrop={() => drop(col)}
+                 className={cn("flex w-64 shrink-0 flex-col rounded-card bg-elevated/60 transition-colors duration-150 ease-standard",
+                               over === col.key && "bg-primary/10 ring-2 ring-primary/30")}>
+          <header className="flex items-baseline justify-between px-3 pb-2 pt-3">
+            <h2 className={cn("text-[14px] font-semibold", col.key === "bought" ? "text-success" : col.key === "lost" ? "text-muted" : "text-ink")}>
+              {col.label}
+            </h2>
+            <span className="text-[13px] text-muted tabnums">{col.count}</span>
+          </header>
+          <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-3">
+            {col.leads.map((l) => (
+              <li key={l.phone} draggable onDragStart={() => setDrag({ phone: l.phone, from: col.key })} onDragEnd={() => setDrag(null)}>
+                <button onClick={() => onOpen(l.phone)}
+                        className={cn("w-full cursor-grab rounded-[10px] border bg-surface p-2.5 text-left shadow-soft active:cursor-grabbing",
+                                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+                                      l.phone === selected ? "border-primary" : "border-line hover:border-primary/40")}>
+                  <div className="flex items-center gap-2">
+                    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-elevated text-[11px] font-semibold text-muted">
+                      {initials(l.name || l.whatsappName, l.phone)}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-ink">{l.name || l.whatsappName || "Без имени"}</span>
+                  </div>
+                  {profileLine(l) && <p className="mt-1 truncate text-[12px] text-muted">{profileLine(l)}</p>}
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[12px]">
+                    {l.videocallAt && new Date(l.videocallAt).getTime() > Date.now() && (
+                      <span className="inline-flex items-center gap-1 text-primary"><CalendarClock size={12} />{callWhen(l.videocallAt)}</span>
+                    )}
+                    {l.waitingSince ? (
+                      <span className={cn("font-semibold", WAIT[waitedTone(l.waitingSince)])}>ждёт {waitedLabel(l.waitingSince)}</span>
+                    ) : (
+                      <span className="text-muted">{relativeTime(l.lastMessageAt)}</span>
+                    )}
+                    {(l.owner || l.videocallAssignee) && <span className="ml-auto text-muted">{l.owner || l.videocallAssignee}</span>}
+                  </div>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {ask && <ResultDialog ask={ask} pending={move.isPending} onClose={() => setAsk(null)}
+                            onSave={(extra) => { move.mutate({ phone: ask.lead.phone, col: ask.col, ...extra }); setAsk(null); }} />}
+    </div>
+  );
+}
+
+function ResultDialog({ ask, pending, onClose, onSave }: {
+  ask: { lead: Lead; col: PipelineColumn }; pending: boolean; onClose: () => void;
+  onSave: (extra: { reason?: string; amount?: number }) => void;
+}) {
+  const bought = ask.col.key === "bought";
+  const [v, setV] = useState("");
+  return (
+    <Dialog.Root open onOpenChange={(o) => !o && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-ink/40" />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,24rem)] -translate-x-1/2 -translate-y-1/2 rounded-card border border-line bg-surface p-5 shadow-lift focus:outline-none">
+          <Dialog.Title className="font-display text-lg font-semibold text-ink">
+            {ask.lead.name || "Лид"}: {bought ? "купил" : "не купил"}
+          </Dialog.Title>
+          <label className="mt-4 block">
+            <span className="mb-1 block text-sm text-muted">{bought ? "Сумма, USD (можно пусто)" : "Почему (можно пусто)"}</span>
+            <input autoFocus value={v} onChange={(e) => setV(e.target.value)} inputMode={bought ? "decimal" : "text"}
+                   placeholder={bought ? "" : "дорого, не сейчас, пропал…"}
+                   className="h-11 w-full rounded-control border border-line bg-paper px-3 text-[15px] outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/20" />
+          </label>
+          <div className="mt-5 flex justify-end gap-2">
+            <Button variant="secondary" size="sm" onClick={onClose}>Отмена</Button>
+            <Button size="sm" disabled={pending} onClick={() => onSave(bought
+              ? { amount: v.trim() ? Number(v.replace(/[^\d.]/g, "")) : undefined }
+              : { reason: v.trim() || undefined })}>
+              {pending ? <Loader2 size={16} className="animate-spin" /> : "Сохранить"}
+            </Button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

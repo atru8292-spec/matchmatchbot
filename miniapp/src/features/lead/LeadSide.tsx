@@ -1,0 +1,173 @@
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { CalendarClock, Check, ClipboardList, Plus } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { cn } from "@/lib/cn";
+import { addTask, doneTask, setOwner } from "@/lib/api";
+import { callWhen } from "@/lib/format";
+import type { LeadDetail, TimelineItem } from "@/lib/types";
+import { OutcomeDialog, PrepDialog, UploadRecording } from "@/features/calls/callUi";
+import { LeadProfile } from "./LeadProfile";
+
+const TEAM = ["Арина", "Аня", "Рита"];
+
+// Правая колонка карточки (на телефоне — вкладка «Анкета»): созвон, кто ведёт, задачи, анкета и фото.
+export function LeadSide({ lead }: { lead: LeadDetail }) {
+  return (
+    <div className="space-y-5">
+      <CallBlock lead={lead} />
+      <OwnerBlock lead={lead} />
+      <TasksBlock lead={lead} />
+      <LeadProfile lead={lead} />
+    </div>
+  );
+}
+
+function CallBlock({ lead }: { lead: LeadDetail }) {
+  const [prep, setPrep] = useState(false);
+  const [outcome, setOutcome] = useState(false);
+  const future = lead.videocallAt && new Date(lead.videocallAt).getTime() > Date.now();
+  if (lead.pendingOutcome) {
+    return (
+      <section className="rounded-card bg-danger-bg/70 p-3.5">
+        <p className="text-[14px] font-semibold text-danger">Созвон прошёл, итога нет</p>
+        {lead.videocallAt && <p className="text-[13px] text-ink/70">{callWhen(lead.videocallAt)}{lead.videocallAssignee ? ` · ${lead.videocallAssignee}` : ""}</p>}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button size="sm" onClick={() => setOutcome(true)}>Итог</Button>
+          <UploadRecording phone={lead.phone} callAt={lead.videocallAt} />
+        </div>
+        <OutcomeDialog phone={lead.phone} open={outcome} onOpenChange={setOutcome} />
+      </section>
+    );
+  }
+  return (
+    <section>
+      <h2 className="pb-1.5 text-[13px] font-semibold text-muted">Созвон</h2>
+      {future ? (
+        <>
+          <p className="flex items-center gap-2 text-[15px] font-medium text-ink">
+            <CalendarClock size={16} className="text-primary" /> {callWhen(lead.videocallAt)}
+          </p>
+          {lead.videocallAssignee && <p className="text-[13px] text-muted">ведёт {lead.videocallAssignee}</p>}
+          <div className="mt-2.5">
+            <Button variant="secondary" size="sm" icon={<ClipboardList size={15} />} onClick={() => setPrep(true)}>Подготовка</Button>
+          </div>
+          <PrepDialog phone={lead.phone} open={prep} onOpenChange={setPrep} />
+        </>
+      ) : (
+        <div className="space-y-2">
+          <p className="text-[14px] text-muted">Не назначен</p>
+          <UploadRecording phone={lead.phone} label="Загрузить запись созвона" />
+        </div>
+      )}
+    </section>
+  );
+}
+
+function OwnerBlock({ lead }: { lead: LeadDetail }) {
+  const qc = useQueryClient();
+  const m = useMutation({
+    mutationFn: (owner: string | null) => setOwner(lead.phone, owner),
+    onMutate: (owner) => {
+      const prev = qc.getQueryData<LeadDetail>(["lead", lead.phone]);
+      if (prev) qc.setQueryData<LeadDetail>(["lead", lead.phone], { ...prev, owner });
+      return { prev };
+    },
+    onError: (_e, _v, ctx) => { if (ctx?.prev) qc.setQueryData(["lead", lead.phone], ctx.prev); },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["leads"] }),
+  });
+  return (
+    <section>
+      <h2 className="pb-1.5 text-[13px] font-semibold text-muted">Кто ведёт</h2>
+      <div className="flex gap-1.5">
+        {TEAM.map((n) => {
+          const on = lead.owner === n;
+          return (
+            <button key={n} onClick={() => m.mutate(on ? null : n)} aria-pressed={on}
+                    className={cn("h-8 rounded-full border px-3 text-[13px] font-medium transition-colors duration-150 ease-standard",
+                                  on ? "border-primary bg-primary text-on-primary" : "border-line bg-surface text-muted hover:text-ink")}>
+              {n}
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+const DUE: { label: string; days: number }[] = [
+  { label: "Сегодня", days: 0 }, { label: "Завтра", days: 1 }, { label: "Через 3 дня", days: 3 }, { label: "Неделя", days: 7 },
+];
+
+function dueAt(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  d.setHours(18, 0, 0, 0);
+  return d.toISOString();
+}
+
+function TasksBlock({ lead }: { lead: LeadDetail }) {
+  const qc = useQueryClient();
+  const tasks = lead.timeline.filter((i): i is Extract<TimelineItem, { kind: "task" }> => i.kind === "task" && !i.doneAt);
+  const [adding, setAdding] = useState(false);
+  const [title, setTitle] = useState("");
+  const [days, setDays] = useState(1);
+  const refresh = () => { qc.invalidateQueries({ queryKey: ["lead", lead.phone] }); qc.invalidateQueries({ queryKey: ["tasks"] }); };
+  const addM = useMutation({
+    mutationFn: () => addTask(lead.phone, { title: title.trim(), dueAt: dueAt(days), assignee: lead.owner }),
+    onSuccess: () => { setTitle(""); setAdding(false); refresh(); },
+  });
+  const doneM = useMutation({ mutationFn: (id: number) => doneTask(id), onSuccess: refresh });
+  return (
+    <section>
+      <div className="flex items-center justify-between pb-1.5">
+        <h2 className="text-[13px] font-semibold text-muted">Задачи</h2>
+        {!adding && (
+          <button onClick={() => setAdding(true)} className="inline-flex items-center gap-1 text-[13px] font-medium text-primary hover:underline">
+            <Plus size={14} /> Добавить
+          </button>
+        )}
+      </div>
+      {tasks.length === 0 && !adding && <p className="text-[14px] text-muted">Нет</p>}
+      <ul className="space-y-1">
+        {tasks.map((t) => {
+          const id = Number(t.id.replace(/\D/g, ""));
+          const late = t.dueAt && new Date(t.dueAt).getTime() < Date.now();
+          return (
+            <li key={t.id} className="flex items-start gap-2.5">
+              <button onClick={() => doneM.mutate(id)} aria-label="Готово"
+                      className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full border border-line text-transparent hover:border-success hover:text-success">
+                <Check size={12} />
+              </button>
+              <span className="min-w-0 flex-1 text-[14px] leading-snug text-ink">
+                {t.title}
+                {t.dueAt && <span className={cn("ml-1.5 text-[12px]", late ? "text-danger" : "text-muted")}>
+                  {new Date(t.dueAt).toLocaleDateString("ru-RU", { day: "numeric", month: "short" })}
+                </span>}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {adding && (
+        <form onSubmit={(e) => { e.preventDefault(); if (title.trim()) addM.mutate(); }} className="mt-1 space-y-2">
+          <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Что сделать"
+                 className="h-10 w-full rounded-control border border-line bg-paper px-3 text-[14px] outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/20" />
+          <div className="flex flex-wrap gap-1.5">
+            {DUE.map((d) => (
+              <button type="button" key={d.days} onClick={() => setDays(d.days)} aria-pressed={days === d.days}
+                      className={cn("h-7 rounded-full border px-2.5 text-[12px] font-medium",
+                                    days === d.days ? "border-primary bg-primary text-on-primary" : "border-line text-muted hover:text-ink")}>
+                {d.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <Button type="submit" size="sm" disabled={!title.trim() || addM.isPending}>Сохранить</Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => { setAdding(false); setTitle(""); }}>Отмена</Button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}

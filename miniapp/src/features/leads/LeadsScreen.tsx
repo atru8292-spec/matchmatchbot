@@ -15,6 +15,7 @@ import { LeadRow } from "./LeadRow";
 interface Props {
   onOpenLead: (phone: string) => void;
   selected?: string | null;   // компьютер: открытый справа лид подсвечен в списке
+  hideTitle?: boolean;        // компьютер: заголовок «Лиды» уже в шапке рабочего места
 }
 
 type View = "waiting" | "all";
@@ -26,7 +27,7 @@ function readView(): View {
 
 // «Лиды» как входящие: сначала те, кто ждёт ответа человека (дольше ждущие сверху), рядом все.
 // Список обновляется сам каждые 20 секунд.
-export function LeadsScreen({ onOpenLead, selected }: Props) {
+export function LeadsScreen({ onOpenLead, selected, hideTitle }: Props) {
   const [view, setViewState] = useState<View>(readView);
   const [search, setSearch] = useState("");
   const [stage, setStage] = useState<FunnelStage | "">("");
@@ -63,8 +64,8 @@ export function LeadsScreen({ onOpenLead, selected }: Props) {
   return (
     <div className="flex flex-col">
       <header className="sticky top-0 z-10 border-b border-line bg-paper/95 backdrop-blur">
-        <div className="flex items-center justify-between px-4 pb-3 pt-4">
-          <h1 className="text-xl text-ink">Лиды</h1>
+        <div className={cn("flex items-center justify-between px-4 pb-3 pt-4", hideTitle && "pb-0 pt-2")}>
+          {hideTitle ? <span /> : <h1 className="text-xl text-ink">Лиды</h1>}
           <Button variant="ghost" size="sm" className="px-2" aria-label="Скачать таблицу" title="Скачать таблицу (CSV)"
                   onClick={onExport} disabled={exporting || leads.length === 0}>
             <Download size={18} className={cn(exporting && "animate-pulse")} />
