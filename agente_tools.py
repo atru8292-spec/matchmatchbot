@@ -1226,10 +1226,13 @@ def tiene_paso(t: "Turno", burbujas: list[str]) -> bool:
     lead = t._lead_q()
     faltan = set(agente.faltan_datos(lead)) | ({"photo"} if not lead.get("photo_received") else set()) \
         | ({"email"} if not lead.get("email") else set()) | ({"name"} if not lead.get("name") else set())
+    # лид из Telegram без номера: просьба о WhatsApp — тоже шаг (решение владелицы 2026-11-26)
+    pide_whatsapp = is_tg(lead.get("phone") or "") and not tg_keyboards.contact_phone(lead)
     for b in burbujas:
         if b in pasos or _es_oferta(b, t) or antirepeticion.slots_preguntados(b) & faltan or rag.pide_foto(b) \
                 or ("?" in b and _PIDE_DIA_RE.search(b)) or rag._URL_RE.search(b) \
-                or ("?" in b and (_PREF_RE.search(b) or _INVITA_LLAMADA_RE.search(b))):
+                or ("?" in b and (_PREF_RE.search(b) or _INVITA_LLAMADA_RE.search(b))) \
+                or (pide_whatsapp and "?" in b and tg_keyboards.asks_phone(b)):
             return True
     return False
 
