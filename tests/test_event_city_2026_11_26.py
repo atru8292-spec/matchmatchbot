@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
 import ai_conversation as rag
@@ -109,14 +111,27 @@ def test_patch_idempotent():
     assert patch.plan(CANCUN, revert=False) == ({}, [])
 
 
-def test_patch_revert():
+def test_patch_revert_restores_text_valid_to_and_updated_by():
     changes, errors = patch.plan(CANCUN, revert=True)
     assert errors == [] and changes == CDMX
+    assert changes["event_women_profile"][1] == date(2026, 11, 18)
+    assert all(v[2] is None for v in changes.values())
 
 
 def test_patch_refuses_unexpected_text():
-    changes, errors = patch.plan({**CDMX, "event_city": "otro texto"}, revert=False)
-    assert errors and "event_city" in errors[0]
+    changes, errors = patch.plan({**CDMX, "event_city": ("otro texto", None, None)}, revert=False)
+    assert errors and "event_city" in errors[0] and "event_city" not in changes
+
+
+def test_patch_refuses_unexpected_valid_to():
+    cur = {**CDMX, "event_city": (CDMX["event_city"][0], date(2026, 1, 1), None)}
+    assert patch.plan(cur, revert=False)[1]
+
+
+def test_patch_ignores_updated_by_when_matching():
+    cur = {**CDMX, "event_city": (CDMX["event_city"][0], None, "someone")}
+    changes, errors = patch.plan(cur, revert=False)
+    assert errors == [] and "event_city" in changes
 
 
 def test_patch_missing_record_is_error():
@@ -125,9 +140,15 @@ def test_patch_missing_record_is_error():
     assert patch.plan(cur, revert=False)[1] == ["event_frequency: записи нет"]
 
 
-def test_cancun_facts_no_cdmx_women():
-    assert "CDMX" not in CANCUN["event_women_profile"] and "Ciudad" not in CANCUN["event_women_location"]
-    assert "enero en CDMX" in CANCUN["event_city"] and "Cancún" in CANCUN["event_city"]
+def test_cancun_facts_expire_on_event_day():
+    assert all(v[1] == patch.EVENT_DAY == date(2026, 12, 9) for v in CANCUN.values())
+    assert all(v[2] == patch.UPDATED_BY for v in CANCUN.values())
+
+
+def test_cancun_facts_no_city_for_women():
+    for fid in ("event_women_profile", "event_women_location"):
+        assert not any(w in CANCUN[fid][0] for w in ("CDMX", "Ciudad", "México", "Cancún"))
+    assert "enero en CDMX" in CANCUN["event_city"][0] and "Cancún" in CANCUN["event_city"][0]
 
 
 def test_ambos_primero_no_city_for_women():

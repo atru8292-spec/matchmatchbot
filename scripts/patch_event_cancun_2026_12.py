@@ -3,11 +3,14 @@
 Ивент в Канкуне анонсируем всем, не только тем, кто там живёт. Если лид не в Канкуне или не
 может поехать — следующий ивент в январе в CDMX. Про девушек город не называем.
 
-Меняется только contenido_es четырёх фактов (поиск идёт по cuando_usar — эмбеддинги не
-пересчитываются). Замена только если текущий текст ровно тот, что ожидаем (иначе ничего не
-пишем). Перед записью — бэкап строк в docs/backups/. Кэш знаний живёт 60 с — рестарт не нужен.
+Меняются contenido_es и valid_to четырёх фактов (поиск идёт по cuando_usar — эмбеддинги не
+пересчитываются). valid_to = день ивента: если откат 10 декабря забудут, бот просто перестанет
+подавать эти факты, а не будет говорить «el próximo es en Cancún» после ивента.
+Запись — только если текущее состояние ровно то, что ожидаем; проверка и запись в одной
+транзакции (SELECT … FOR UPDATE). Перед записью — бэкап строк в docs/backups/. Кэш знаний
+живёт 60 с — рестарт не нужен.
 
-10 декабря (после ивента) — откат к текстам про CDMX: --revert.
+10 декабря (после ивента) — откат к текстам про CDMX, прежним valid_to и updated_by: --revert.
 
 venv/bin/python -m scripts.patch_event_cancun_2026_12               # сухой прогон
 venv/bin/python -m scripts.patch_event_cancun_2026_12 --force       # запись
@@ -20,7 +23,7 @@ import argparse
 import asyncio
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, ".")
@@ -29,42 +32,54 @@ import db
 
 ROOT = Path(__file__).resolve().parent.parent
 UPDATED_BY = "patch_event_cancun_2026_12"
+EVENT_DAY = date(2026, 12, 9)
 
-# id: (текст про CDMX — как в проде 2026-11-26, текст под Канкун)
+# Состояние записи: (contenido_es, valid_to, updated_by).
+# CDMX — как в проде 2026-11-26 (сверено), CANCUN — после патча.
 FACTS = {
     "event_city": (
-        "Por ahora los eventos son en Ciudad de México.",
-        "El próximo evento es en Cancún. Si el cliente no está en Cancún o no puede ir, "
-        "el siguiente evento es en enero en CDMX.",
+        ("Por ahora los eventos son en Ciudad de México.", None, None),
+        ("El próximo evento es en Cancún. Si el cliente no está en Cancún o no puede ir, "
+         "el siguiente evento es en enero en CDMX.", EVENT_DAY, UPDATED_BY),
     ),
     "event_frequency": (
-        "Hacemos eventos aproximadamente una vez al mes en CDMX.",
-        "Hacemos eventos aproximadamente una vez al mes. El próximo es en Cancún y en enero "
-        "volvemos a CDMX.",
+        ("Hacemos eventos aproximadamente una vez al mes en CDMX.", None, None),
+        ("Hacemos eventos aproximadamente una vez al mes. El próximo es en Cancún y en enero "
+         "volvemos a CDMX.", EVENT_DAY, UPDATED_BY),
     ),
     "event_women_location": (
-        "Las mujeres que vienen al evento viven en la Ciudad de México o cerca.",
-        "Las mujeres que vienen al evento son eslavas, solteras y viven en México.",
+        ("Las mujeres que vienen al evento viven en la Ciudad de México o cerca.", None, None),
+        # город/страну девушек не называем (не подтверждено владелицей)
+        ("Las mujeres que vienen al evento son eslavas, solteras y buscan una relación seria.",
+         EVENT_DAY, UPDATED_BY),
     ),
     "event_women_profile": (
-        "Las mujeres son eslavas, educadas, viven en CDMX y buscan una relación seria.",
-        "Las mujeres son eslavas, educadas y buscan una relación seria.",
+        # в проде запись была привязана к ивенту 18.11 и истекла (valid_to)
+        ("Las mujeres son eslavas, educadas, viven en CDMX y buscan una relación seria.",
+         date(2026, 11, 18), None),
+        ("Las mujeres son eslavas, educadas y buscan una relación seria.", EVENT_DAY, UPDATED_BY),
     ),
 }
 
 
-def plan(current: dict[str, str], revert: bool) -> tuple[dict[str, str], list[str]]:
-    """Чистая функция: {id: новый текст} и ошибки. Уже применённое — пропуск, не ошибка."""
+def _same(cur: tuple, want: tuple) -> bool:
+    """Совпадение текста и valid_to (updated_by не сравниваем: его могли не трогать)."""
+    return (cur[0] or "").strip() == want[0] and cur[1] == want[1]
+
+
+def plan(current: dict[str, tuple], revert: bool) -> tuple[dict[str, tuple], list[str]]:
+    """Чистая функция: {id: новое состояние} и ошибки. Уже применённое — пропуск, не ошибка."""
     changes, errors = {}, []
     for fid, (cdmx, cancun) in FACTS.items():
         old, new = (cancun, cdmx) if revert else (cdmx, cancun)
-        text = current.get(fid)
-        if text is None:
+        cur = current.get(fid)
+        if cur is None:
             errors.append(f"{fid}: записи нет")
-        elif text.strip() == new:
+        elif _same(cur, new):
             continue
-        elif text.strip() != old:
-            errors.append(f"{fid}: текст не тот, что ожидали: {text[:80]!r}")
+        elif not _same(cur, old):
+            errors.append(f"{fid}: состояние не то, что ожидали: {(cur[0] or '')[:80]!r}, "
+                          f"valid_to={cur[1]}")
         else:
             changes[fid] = new
     return changes, errors
@@ -75,40 +90,45 @@ async def main() -> int:
     ap.add_argument("--force", action="store_true", help="записать (без флага — сухой прогон)")
     ap.add_argument("--revert", action="store_true", help="вернуть тексты про CDMX")
     args = ap.parse_args()
+    write_cmd = "--revert --force" if args.revert else "--force"
 
     await db.init_pool()
     pool = db._get_pool()
-    rows = await pool.fetch("SELECT id, contenido_es FROM knowledge WHERE id = ANY($1::text[])",
-                            list(FACTS))
-    current = {r["id"]: r["contenido_es"] or "" for r in rows}
-    changes, errors = plan(current, args.revert)
-    for e in errors:
-        print("ОШИБКА:", e)
-    if errors:
-        print("Ничего не записано.")
-        return 1
-    if not changes:
-        print("Уже применено — менять нечего.")
-        return 0
-    for fid, new in changes.items():
-        print(f"{fid}:\n  было:   {current[fid]}\n  станет: {new}")
-    if not args.force:
-        print("Сухой прогон: ничего не записано. Для записи: --force")
-        return 0
-
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    backup = ROOT / "docs" / "backups" / f"knowledge_event_cancun_before_{stamp}.json"
-    backup.parent.mkdir(parents=True, exist_ok=True)
-    full = await pool.fetch("SELECT id, contenido_es, updated_by, updated_at FROM knowledge "
-                            "WHERE id = ANY($1::text[])", list(changes))
-    backup.write_text(json.dumps([{k: str(v) if v is not None else None for k, v in dict(r).items()}
-                                  for r in full], ensure_ascii=False, indent=1))
-    print("Бэкап:", backup)
     async with pool.acquire() as conn:
         async with conn.transaction():
+            rows = await conn.fetch(
+                "SELECT id, contenido_es, valid_to, updated_by, updated_at FROM knowledge "
+                "WHERE id = ANY($1::text[]) FOR UPDATE", list(FACTS))
+            current = {r["id"]: (r["contenido_es"], r["valid_to"], r["updated_by"]) for r in rows}
+            changes, errors = plan(current, args.revert)
+            for e in errors:
+                print("ОШИБКА:", e)
+            if errors:
+                print("Ничего не записано.")
+                return 1
+            if not changes:
+                print("Уже применено — менять нечего.")
+                return 0
             for fid, new in changes.items():
-                await conn.execute("UPDATE knowledge SET contenido_es = $2, updated_by = $3, "
-                                   "updated_at = now() WHERE id = $1", fid, new, UPDATED_BY)
+                print(f"{fid}:\n  было:   {current[fid][0]} (valid_to={current[fid][1]})\n"
+                      f"  станет: {new[0]} (valid_to={new[1]})")
+            if not args.force:
+                print(f"Сухой прогон: ничего не записано. Для записи: {write_cmd}")
+                return 0
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            kind = "revert" if args.revert else "apply"
+            backup = ROOT / "docs" / "backups" / f"knowledge_event_cancun_{kind}_before_{stamp}.json"
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            backup.write_text(json.dumps(
+                [{k: str(v) if v is not None else None for k, v in dict(r).items()} for r in rows],
+                ensure_ascii=False, indent=1))
+            print("Бэкап:", backup)
+            for fid, (text, valid_to, updated_by) in changes.items():
+                status = await conn.execute(
+                    "UPDATE knowledge SET contenido_es = $2, valid_to = $3, updated_by = $4, "
+                    "updated_at = now() WHERE id = $1", fid, text, valid_to, updated_by)
+                if status != "UPDATE 1":
+                    raise RuntimeError(f"{fid}: {status} — откатываю транзакцию")
     print(f"Записано: {len(changes)}")
     return 0
 
