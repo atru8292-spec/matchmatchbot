@@ -70,7 +70,8 @@ def _textos() -> dict[str, list[str]]:
         # подбор и около 180 пар и один шаг, без звонка о цене (решение владелицы 2026-11-03)
         "catalogo": [servicio.CATALOGO],
         # «дорого» / «подорожало?» / «нет денег» про ивент — по её перепискам (разбор 2026-11-26, ок владелицы)
-        "caro_evento": ["ah ok ok, te entiendo. en el boleto vienen la bebida de bienvenida y las botanas, y conoces en "
+        # без «ah ok ok»: так Аня отвечала про подбор, на «дорого» про ивент — сразу что входит (владелица 2026-11-26)
+        "caro_evento": ["te entiendo. en el boleto vienen la bebida de bienvenida y las botanas, y conoces en "
                         "persona a 30 mujeres eslavas solteras que buscan algo serio, todas en una noche"],
         "precio_subio": ["el precio original es [event_price_old] MXN, pero ahorita esta en [precio_plano]"],
         "sin_dinero": ["uff que lastima. si cambia algo, aqui estoy"],

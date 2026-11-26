@@ -254,7 +254,7 @@ S_EV2 = {**S_EV, "event_address": "Zona Hotelera, Cancún"}
 
 def test_caro_event_value_answer():
     out = at.textos_por_pregunta("esta muy caro", "sin_definir", S_EV2)
-    assert list(out) == ["caro_evento"] and out["caro_evento"][0].startswith("ah ok ok, te entiendo")
+    assert list(out) == ["caro_evento"] and out["caro_evento"][0].startswith("te entiendo.")
     assert at.textos_por_pregunta("esta muy caro", "agencia", S_EV2) == {}      # подбор — как решено 2026-11-03
 
 
