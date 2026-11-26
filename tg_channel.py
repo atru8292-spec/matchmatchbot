@@ -147,6 +147,7 @@ def normalize_update(update: dict) -> NormalizedMessage | None:
         if m:
             # «Старт» = лид начал разговор; метка из ссылки t.me/bot?start=<метка> — источник
             text = START_TEXT
+            meta_extra["is_start"] = True      # main отвечает без минутного ожидания (debounce)
             if m.group(1):
                 meta_extra["start_param"] = m.group(1)[:64]
         elif _COMMAND_RE.match(text):

@@ -1629,5 +1629,20 @@ async def _ingest(nm) -> None:
         if await _close_before_live(nm.phone):
             return
     if inserted and debouncer is not None:
-        delay, cap = await _debounce_window(nm.content_type)
+        delay, cap = (TG_QUICK_DELAY, TG_QUICK_CAP) if _tg_no_more_coming(nm) \
+            else await _debounce_window(nm.content_type)
         await debouncer.trigger(nm.phone, delay, cap)
+
+
+# «Начать», нажатая кнопка, «поделиться номером» в Telegram — лид ничего не допишет: отвечаем
+# через пару секунд, а не через минуту тишины (живой тест 2026-11-26: «Начать» → ответ через 1,5 мин)
+TG_QUICK_DELAY = 2.0
+TG_QUICK_CAP = 5.0
+
+
+def _tg_no_more_coming(nm) -> bool:
+    if getattr(nm, "channel", "whatsapp") != "telegram":
+        return False
+    info = nm.media_info or {}
+    return bool(info.get("is_start") or info.get("contact_phone")
+                or nm.user_text in tg_keyboards.INTEREST_LABELS)

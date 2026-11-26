@@ -67,11 +67,11 @@ class TestNormalize:
     def test_start_is_greeting_with_param(self):
         nm = tg_channel.normalize_update(_upd(text="/start ig_reel"))
         assert nm.user_text == "Hola"
-        assert nm.media_info == {"start_param": "ig_reel"}
+        assert nm.media_info == {"start_param": "ig_reel", "is_start": True}
 
     def test_plain_start(self):
         nm = tg_channel.normalize_update(_upd(text="/start"))
-        assert nm.user_text == "Hola" and nm.media_info is None
+        assert nm.user_text == "Hola" and nm.media_info == {"is_start": True}
 
     def test_other_command_dropped(self):
         assert tg_channel.normalize_update(_upd(text="/help")) is None

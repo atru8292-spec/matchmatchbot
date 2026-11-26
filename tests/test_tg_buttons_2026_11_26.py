@@ -545,3 +545,30 @@ def test_event_card_no_next_note_key_absent():
 def test_event_next_note_reaches_agent_settings():
     import memory
     assert "event_next_note" in memory.EVENT_KEYS
+
+
+# ===== «Начать» и кнопки — ответ без минутного ожидания =====
+
+def _tgnm(text, media_info=None, channel="telegram"):
+    return SimpleNamespace(channel=channel, user_text=text, media_info=media_info)
+
+
+@pytest.mark.parametrize("nm,quick", [
+    (_tgnm("Hola", {"is_start": True}), True),
+    (_tgnm(kb.INTEREST_LABELS[1]), True),
+    (_tgnm("[compartió su número: +52155]", {"contact_phone": "+52155"}), True),
+    (_tgnm("hola, busco pareja"), False),
+    (_tgnm("Hola", {"is_start": True}, channel="whatsapp"), False),
+])
+def test_tg_no_more_coming(nm, quick):
+    assert main._tg_no_more_coming(nm) is quick
+
+
+def test_start_marked():
+    nm = tg_channel.normalize_update(_upd(text="/start"))
+    assert nm.user_text == "Hola" and nm.media_info.get("is_start") is True
+
+
+def test_plain_hola_not_start():
+    nm = tg_channel.normalize_update(_upd(text="hola"))
+    assert not (nm.media_info or {}).get("is_start")
