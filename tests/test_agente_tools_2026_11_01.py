@@ -178,9 +178,11 @@ async def test_anketa_second_time_allowed_after_three_turns_third_not(monkeypatc
     res = await d.say("x ¿y cómo eligen?")
     assert all_text(res) == ["Claro, Eres soltero?"]                 # второй раз — через три ответа, можно
     res = await d.say("x ok, interesante")
-    assert all_text(res) == ["Claro, Eres soltero?"]                 # короткий вопрос — шаг (2026-11-03)
+    # 2026-11-26 (владелица): «ok, interesante» — болтовня, по-человечески и без анкеты
+    assert all_text(res) == ["Claro"]
     res = await d.say("x ya veo")
-    assert all_text(res)[-1] == "Claro 😊" and "dos veces" in g.correcciones[-1]   # третий раз подряд — нет
+    # третий раз подряд анкету не спрашивает; «ya veo» — болтовня (2026-11-26), вопрос снят сразу, без переписывания
+    assert all_text(res)[-1] == "Claro" and not any("soltero" in b for b in all_text(res))
 
 
 @pytest.mark.asyncio

@@ -716,9 +716,14 @@ def sin_venta(t: "Turno", burbujas: list) -> list:
         if tg_keyboards.asks_phone(b):
             continue                                   # просьба номера — пузырь целиком («…asi te tengo agendado»)
         frases = [f for f in _FRASE_RE.split(b) if f.strip()]      # и после смайлика — новая фраза
+        sep = " "
+        if len(frases) == 1 and "," in b:
+            frases, sep = [f.strip() for f in b.split(",") if f.strip()], ", "   # «jaja ok, eres soltero?» — по запятой
         keep = [f for f in frases if not (_pide_datos(f, falta) or rag.pide_foto(f) or _es_oferta(f, t))]
-        if keep:
-            out.append(" ".join(keep))
+        if len(keep) == len(frases):
+            out.append(b)                                  # выкидывать нечего — пузырь как был
+        elif keep:
+            out.append(sep.join(keep))
     return out or burbujas
 
 
@@ -1344,6 +1349,11 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
                      f"(«{servicio.PARA_QUE_FOTO}»).")
     if t.link and t.suyos and t.suyos[-1] not in burbujas:
         notas.append(f"Mándale los datos de la llamada tal cual: «{t.suyos[-1]}». Nada más.")
+    # «сколько стоит» без контекста — как Аня, про ивент; цена подбора тут — не то (живая проверка 2026-11-26)
+    if "precio_generico" in t.listos and any("depende de tus necesidades" in b for b in burbujas) \
+            and not any(re.search(r"6[,.]?000|boleto", b) for b in burbujas):
+        notas.append(f"Preguntó el precio sin decir de qué: contesta como Anna, con el evento y su precio "
+                     f"(«{t.listos['precio_generico'][0]}»), no con el precio de la búsqueda personalizada.")
     oficina = [b for b in propios if _OFICINA_DATOS_RE.search(b)]
     if oficina:
         notas.append(f"Suena a oficina: {oficina}. Pregunta como en un chat, por ejemplo «¿Eres soltero? ¿Cuántos años "
@@ -2157,7 +2167,9 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
 
     burb = _burbujas(out)
     # «не про дело», а также «дорого» / «нет денег» про ивент — без анкеты, номера и шага кодом (владелица 2026-11-26)
-    es_charla = (not es_saludo) and (charla(texto) or any(k in t.listos for k in SIN_VENTA_CLAVES))
+    # дал данные о себе («soy abogado») — это ответ на анкету, не болтовня
+    es_charla = (not es_saludo) and ((charla(texto) and not (mem.get("datos_turno") or {}) and not t.datos)
+                                     or any(k in t.listos for k in SIN_VENTA_CLAVES))
     if es_charla:
         # он пишет не про дело («jaja ok», «me retiro de molestarte») — ответить по-человечески, ничего не продавать
         # (владелица 2026-11-26: «чтобы продаваном не чувствовалось»): без анкеты, номера и шага кодом

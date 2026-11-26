@@ -265,3 +265,17 @@ def test_subio_honest_price():
 
 def test_sin_dinero_no_selling():
     assert at.textos_por_pregunta("plata no hay", "evento", S_EV2) == {"sin_dinero": ["uff que lastima. si cambia algo, aqui estoy"]}
+
+
+def test_sin_venta_splits_by_comma():
+    t = _turno("jaja ok", ANK)
+    assert at.sin_venta(t, ["jaja ok, eres soltero?"]) == ["jaja ok"]
+
+
+def test_revisar_flags_service_price_for_generic_question():
+    t = _turno("cuanto cuesta?", "hola")
+    t.listos["precio_generico"] = ["el evento es una noche…, el boleto cuesta $6,000 MXN"]
+    notas = at.revisar(t, ["es un servicio 100% personalizado, se depende de tus necesidades"], {})
+    assert any("sin decir de qué" in n for n in notas)
+    ok = at.revisar(t, ["el evento es una noche…, el boleto cuesta $6,000 MXN"], {})
+    assert not any("sin decir de qué" in n for n in ok)
