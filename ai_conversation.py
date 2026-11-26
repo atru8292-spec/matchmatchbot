@@ -3478,15 +3478,31 @@ _BARE_GREETING_RE = re.compile(
 # его дата не прошла (по Мехико), в конец абзаца про ивент добавляется одна фраза (решение
 # владелицы 2026-10-22). Сценарий №1 в БД не меняется.
 # Тема ивента 18 ноября — маскарад (решение владелицы 2026-10-27, было Halloween). Берётся из настроек
-# (event_theme_phrase), эта фраза — запасная, если настройка пуста. Имя константы прежнее.
+# (event_theme_phrase). Пустая настройка — без фразы (2026-11-26); константа осталась для
+# emojis_sin_tema и старых тестов. Имя константы прежнее.
 HALLOWEEN_PHRASE = "Esta vez es una noche de máscaras 🎭"
 _EVENT_PARAGRAPH_END = "una relación seria."
+_EVENT_CITY_DEFAULT = "evento en CDMX"
 
 
 def halloween_activo(settings: dict) -> bool:
     if settings.get("event_active") != "1":
         return False
     return (settings.get("event_date") or "") >= knowledge.today_cdmx()
+
+
+# Города ивентов вне CDMX, которые узнаём в адресе (ревью 2026-11-26: «последняя часть после
+# запятой» давала «evento en Q. Roo» / «evento en 77500»). Нет в списке — текст с CDMX как есть.
+_EVENT_CITIES = ((re.compile(r"\bcanc[uú]n\b", re.IGNORECASE), "Cancún"),)
+
+
+def event_city(settings: dict) -> str:
+    """Город ивента вне CDMX, найденный в event_address по списку; иначе ''."""
+    address = settings.get("event_address") or ""
+    for pattern, name in _EVENT_CITIES:
+        if pattern.search(address):
+            return name
+    return ""
 
 
 def greeting_hola_bubbles(rec: dict | None, settings: dict) -> list[str]:
@@ -3497,11 +3513,21 @@ def greeting_hola_bubbles(rec: dict | None, settings: dict) -> list[str]:
         # остальной текст дословно
         out = [_drop_sentences(b, lambda x: bool(re.search(r"\bevento\b", x, re.IGNORECASE))) for b in bubbles]
         return [b for b in out if b.strip()]
+    # Город ивента (2026-11-26: ивент 9 декабря в Канкуне): в её фразе «próximo evento en CDMX»
+    # CDMX меняется на город, узнанный в адресе ивента (event_city: «Zona Hotelera, Cancún» →
+    # Cancún). Город берём из адреса, а не из отдельной настройки: адрес правят в форме
+    # мини-CRM, и город сменится вместе с ним.
+    ciudad = event_city(settings)
+    # Тема — только из настроек; пусто = без фразы (решение владелицы 2026-11-26: «темы нет»)
+    tema = (settings.get("event_theme_phrase") or "").strip()
     out, added = [], False
     for b in bubbles:
         if not added and "evento" in b and b.endswith(_EVENT_PARAGRAPH_END):
-            tema = (settings.get("event_theme_phrase") or "").strip() or HALLOWEEN_PHRASE
-            b, added = f"{b} {tema}", True
+            if ciudad:
+                b = b.replace(_EVENT_CITY_DEFAULT, f"evento en {ciudad}")
+            if tema:
+                b = f"{b} {tema}"
+            added = True
         out.append(b)
     return out
 
