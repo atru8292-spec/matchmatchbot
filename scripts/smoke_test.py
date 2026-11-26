@@ -250,29 +250,58 @@ async def check_no_repitch_on_third_repeat():
     check("'hola' repetido 3ra vez → NO repite el gancho/pitch completo", ok, text)
 
 
-async def check_tg_asks_whatsapp_after_interest():
-    """2026-11-26: лид из Telegram выбрал интерес (кнопка «🎉 El evento») — AI в этом же ответе
-    своими словами просит WhatsApp (номер пораньше, чтобы лид не потерялся). Кнопку «поделиться»
-    ставит код под такой просьбой (tg_keyboards.asks_phone) — проверяем ровно этот сигнал.
-    tg_900000001 — несуществующий лид (истории в БД нет)."""
+_SALUDO_1 = [
+    "¡Hola! 🤍",
+    "Soy Anna, fundadora de Match Match Agency. Cuéntame qué estás buscando y yo te digo qué creo que te "
+    "conviene más. 😉 Puedo presentarte personalmente mujeres que seleccione para ti, tomando en cuenta tu "
+    "personalidad, tu estilo de vida y lo que realmente quieres encontrar. O, si prefieres algo más "
+    "espontáneo, tenemos nuestro próximo evento en CDMX, donde vas a poder conocer en persona a varias "
+    "mujeres solteras que también están buscando una relación seria.",
+    "La idea no es que conozcas a muchas mujeres, sino que conozcas a las correctas. ❤️",
+]
+
+
+async def _reply_after_greeting(phone: str, text: str) -> list[str]:
+    """Новый агент (ai_conversation) отвечает на `text` лида, которому уже ушло приветствие №1.
+    История подставляется в памяти (в БД ничего не пишем; лида phone в БД нет). Напрямую, не
+    через ai.generate_reply: при reply_mode=rag_test тот отдал бы чужой номер старому пути, а
+    лиды Telegram у тестеров и после запуска отвечает новый агент."""
+    from datetime import datetime, timedelta, timezone
     import ai_conversation
+    now = datetime.now(timezone.utc)
+    rows = [{"id": 1, "direction": "inbound", "sender": "lead", "text": "Hola", "meta": {},
+             "created_at": now - timedelta(minutes=3), "processed": True}]
+    rows += [{"id": 2 + i, "direction": "outbound", "sender": "anna", "text": b, "meta": {},
+              "created_at": now - timedelta(minutes=2, seconds=-i), "processed": True}
+             for i, b in enumerate(_SALUDO_1)]
+    real = db.get_conversation_history
+
+    async def history(p, limit=30):
+        return list(rows) if p == phone else await real(p, limit)
+    db.get_conversation_history = history
+    try:
+        r = await ai_conversation.generate_reply({"phone": phone, "funnel_stage": "new"}, [], text)
+    finally:
+        db.get_conversation_history = real
+    return [m for m in (r.get("messages") or []) if isinstance(m, str)]
+
+
+async def check_tg_asks_whatsapp_after_interest():
+    """2026-11-26: лид из Telegram после приветствия выбрал интерес (кнопка «🎉 El evento») — AI в
+    этом же ответе своими словами просит WhatsApp (номер пораньше, чтобы лид не потерялся). Кнопку
+    «поделиться» ставит код под такой просьбой (tg_keyboards.asks_phone) — проверяем этот сигнал."""
     import tg_keyboards
-    # напрямую новый агент (ai_conversation): при reply_mode=rag_test ai.generate_reply отдал бы
-    # несуществующего лида старому пути, а Telegram-лиды тестеров и после запуска — новый агент
-    r = await ai_conversation.generate_reply({"phone": "tg_900000001", "funnel_stage": "new"}, [], "🎉 El evento")
-    msgs = r.get("messages") or []
-    ok = any(tg_keyboards.asks_phone(m) for m in msgs if isinstance(m, str))
-    check("Telegram: выбрал интерес → AI просит WhatsApp (будет кнопка)", ok, " | ".join(map(str, msgs)))
+    msgs = await _reply_after_greeting("tg_900000001", "🎉 El evento")
+    ok = any(tg_keyboards.asks_phone(m) for m in msgs)
+    check("Telegram: выбрал интерес → AI просит WhatsApp (будет кнопка)", ok, " | ".join(msgs))
 
 
 async def check_wa_never_asks_whatsapp():
     """Контроль: лиду из WhatsApp номер не нужен — AI его не просит."""
-    import ai_conversation
     import tg_keyboards
-    r = await ai_conversation.generate_reply({"phone": "wa_5215599990001", "funnel_stage": "new"}, [], "El evento")
-    msgs = r.get("messages") or []
-    ok = not any(tg_keyboards.asks_phone(m) for m in msgs if isinstance(m, str))
-    check("WhatsApp: номер не просит", ok, " | ".join(map(str, msgs)))
+    msgs = await _reply_after_greeting("wa_5215599990001", "El evento")
+    ok = not any(tg_keyboards.asks_phone(m) for m in msgs)
+    check("WhatsApp: номер не просит", ok, " | ".join(msgs))
 
 
 async def main() -> None:
