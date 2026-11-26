@@ -311,3 +311,17 @@ export interface CallsResponse {
   upcoming: CallItem[];
   awaitingOutcome: CallItem[];
 }
+
+// ===== Отчёт за месяц =====
+export interface MonthReport {
+  month: string;   // YYYY-MM
+  leads: { total: number; whatsapp: number; telegram: number };
+  funnel: { key: string; label: string; value: number }[];
+  calls: Record<"bought" | "not_bought" | "thinking" | "no_show" | "rescheduled", number>;
+  notBought: number;
+  amount: number;
+  avgDaysToBuy: number | null;
+  reasons: { reason: string; count: number }[];
+  byManager: { name: string; calls: number; bought: number }[];
+  trend: { month: string; leads: number; bought: number }[];
+}

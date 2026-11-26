@@ -1531,6 +1531,10 @@ async def report_month(start, end) -> dict:
         out["reached"] = {r["to_stage"]: int(r["n"]) for r in await pool.fetch(
             "SELECT to_stage, count(DISTINCT lead_phone) AS n FROM funnel_events "
             "WHERE changed_at >= $1 AND changed_at < $2 GROUP BY to_stage", start, end)}
+        # купили — разные лиды (event_attended и client_agency у одного лида — одна покупка)
+        out["bought"] = await pool.fetchval(
+            "SELECT count(DISTINCT lead_phone) FROM funnel_events WHERE to_stage IN ('client_agency','event_attended') "
+            "AND changed_at >= $1 AND changed_at < $2", start, end)
         out["days_to_buy"] = await pool.fetchval(
             "SELECT avg(EXTRACT(epoch FROM fe.changed_at - l.created_at) / 86400) FROM funnel_events fe "
             "JOIN leads l ON l.phone = fe.lead_phone WHERE fe.to_stage IN ('client_agency','event_attended') "
@@ -1544,16 +1548,20 @@ async def report_month(start, end) -> dict:
                 "SELECT COALESCE(created_by, '—') AS name, count(*) AS calls, "
                 "count(*) FILTER (WHERE outcome = 'bought') AS bought FROM lead_calls "
                 "WHERE call_at >= $1 AND call_at < $2 GROUP BY 1 ORDER BY 2 DESC", start, end)]
-            calls_union = ("SELECT lead_phone, outcome_reason AS reason, NULL::numeric AS amount, outcome FROM lead_calls "
-                           "WHERE call_at >= $1 AND call_at < $2 UNION ALL ")
+            calls_union = ("SELECT lead_phone, outcome_reason AS reason, amount, outcome FROM lead_calls "
+                           "WHERE call_at >= $1 AND call_at < $2 AND outcome IS NOT NULL UNION ALL ")
         else:
             out["calls"], out["by_manager"] = {}, []
             calls_union = ""
-        # итоги сделок: из созвонов и из воронки (перенос в «Купил» / «Не купил» с суммой или причиной)
+        # итоги сделок: из созвонов, из воронки (перенос в «Купил» / «Не купил») и из extra_data.deal
+        # (сумму или причину дописали, а этап не менялся — события воронки тогда нет)
         deals = calls_union + (
             "SELECT lead_phone, meta->>'reason' AS reason, NULLIF(meta->>'amount','')::numeric AS amount, "
             "CASE WHEN to_stage = 'lost' THEN 'not_bought' ELSE 'bought' END AS outcome FROM funnel_events "
-            "WHERE to_stage IN ('lost','client_agency','event_attended') AND changed_at >= $1 AND changed_at < $2")
+            "WHERE to_stage IN ('lost','client_agency','event_attended') AND changed_at >= $1 AND changed_at < $2 "
+            "UNION ALL SELECT phone, extra_data->'deal'->>'reason', NULLIF(extra_data->'deal'->>'amount','')::numeric, "
+            "extra_data->'deal'->>'result' FROM leads WHERE extra_data ? 'deal' "
+            "AND (extra_data->'deal'->>'at')::timestamptz >= $1 AND (extra_data->'deal'->>'at')::timestamptz < $2")
         out["reasons"] = [dict(r) for r in await pool.fetch(
             f"SELECT reason, count(DISTINCT lead_phone) AS n FROM ({deals}) d WHERE outcome = 'not_bought' "
             "AND reason IS NOT NULL AND reason <> '' GROUP BY reason ORDER BY 2 DESC LIMIT 10", start, end)]
@@ -1570,11 +1578,15 @@ async def report_trend(since) -> list[dict]:
     """Лиды и покупки по месяцам с since (для строки «по месяцам» в отчёте)."""
     try:
         rows = await _get_pool().fetch(
+            # месяцы по Мехико (как в отчёте): границы — местная полночь 1-го числа
             "SELECT to_char(m, 'YYYY-MM') AS month, "
-            "(SELECT count(*) FROM leads WHERE created_at >= m AND created_at < m + interval '1 month') AS leads, "
+            "(SELECT count(*) FROM leads WHERE created_at >= (m AT TIME ZONE 'America/Mexico_City') "
+            " AND created_at < ((m + interval '1 month') AT TIME ZONE 'America/Mexico_City')) AS leads, "
             "(SELECT count(DISTINCT lead_phone) FROM funnel_events WHERE to_stage IN ('client_agency','event_attended') "
-            " AND changed_at >= m AND changed_at < m + interval '1 month') AS bought "
-            "FROM generate_series(date_trunc('month', $1::timestamptz), date_trunc('month', now()), interval '1 month') m "
+            " AND changed_at >= (m AT TIME ZONE 'America/Mexico_City') "
+            " AND changed_at < ((m + interval '1 month') AT TIME ZONE 'America/Mexico_City')) AS bought "
+            "FROM generate_series(date_trunc('month', $1::timestamptz AT TIME ZONE 'America/Mexico_City'), "
+            "date_trunc('month', now() AT TIME ZONE 'America/Mexico_City'), interval '1 month') m "
             "ORDER BY m", since)
     except Exception:
         logger.exception("report_trend failed")
@@ -1904,6 +1916,7 @@ _LEADS_SELECT = (
     "l.age, l.profession, l.city, l.last_message_at, l.last_inbound_at, "
     "l.is_single, l.marital_status, l.manual_until, l.videocall_at, l.do_not_contact, "
     "l.extra_data->>'videocall_assignee' AS videocall_assignee, l.extra_data->'handoff' AS handoff, "
+    "l.extra_data->>'owner' AS owner, "
     "(w.phone IS NOT NULL) AS is_client, "
     "m.text AS last_message_text, m.sender AS last_message_sender, "
     "m.direction AS last_message_direction, m.created_at AS last_message_created_at "
@@ -1930,7 +1943,7 @@ WAITING_SQL = (
 
 
 def _leads_where(stages, mode, interest, since, search, exclude_clients=False,
-                 waiting=False) -> tuple[str, list]:
+                 waiting=False, owner=None) -> tuple[str, list]:
     """Собрать WHERE + args для фильтра лидов (общее для листинга и экспорта).
 
     exclude_clients: не показывать whitelisted-номера (у них свой экран «Клиенты»,
@@ -1943,6 +1956,10 @@ def _leads_where(stages, mode, interest, since, search, exclude_clients=False,
     args: list = []
     if waiting:
         where.append(WAITING_SQL)
+    if owner:
+        # «Мои»: кто ведёт (extra_data.owner), а если не назначен — кто ведёт созвон
+        args.append(owner)
+        where.append(f"COALESCE(l.extra_data->>'owner', l.extra_data->>'videocall_assignee') = ${len(args)}")
     if exclude_clients:
         where.append("NOT EXISTS (SELECT 1 FROM bot_whitelist bw "
                      f"WHERE {sql_canonical('bw.phone')} = {sql_canonical('l.phone')})")
@@ -1988,6 +2005,7 @@ async def list_leads_page(
     limit: int = 20,
     offset: int = 0,
     waiting: bool = False,
+    owner: str | None = None,
 ) -> dict:
     """Страница лидов для мини-CRM. Возвращает {"leads": [...], "total": int, "waiting": int}.
     waiting=True — только «ждут ответа» (WAITING_SQL), дольше ждущие сверху; "waiting" в ответе — их число
@@ -2006,11 +2024,12 @@ async def list_leads_page(
     Whitelisted-номера (клиенты) в этот список НЕ попадают — у них свой экран
     «Клиенты» (/api/mini/whitelist), не нужно дублировать.
     """
-    where_sql, args = _leads_where(stages, mode, interest, since, search, exclude_clients=True, waiting=waiting)
+    where_sql, args = _leads_where(stages, mode, interest, since, search, exclude_clients=True, waiting=waiting,
+                                   owner=owner)
     order_sql = _LEADS_SORT_SQL["waiting"] if waiting else _LEADS_SORT_SQL.get(sort, _LEADS_SORT_SQL["recent"])
     waiting_where, _ = _leads_where(None, None, None, None, None, exclude_clients=True, waiting=True)
 
-    limit = max(1, min(int(limit), 100))  # жёсткий потолок страницы
+    limit = max(1, min(int(limit), 500))  # жёсткий потолок страницы (таблица CRM — до 500)
     offset = max(0, int(offset))
     data_args = args + [limit, offset]
     data_sql = _LEADS_SELECT + (

@@ -33,8 +33,10 @@ PIPELINE = (
     ("lost", "Не купил", "lost", ("lost",)),
 )
 
-_SINGLE_RE = re.compile(r"solter|divorci|separad|viud|холост|разведен|в разводе|вдов", re.IGNORECASE)
-_NOT_SINGLE_RE = re.compile(r"casad|женат|замуж|uni[oó]n libre|pareja", re.IGNORECASE)
+# is_single ставим только по ясному слову и без отрицания («sin pareja», «no casado» — не трогаем)
+_SINGLE_RE = re.compile(r"\b(solter[oa]|divorciad[oa]|separad[oa]|viud[oa]|холост|разведен|в разводе|вдов)", re.IGNORECASE)
+_NOT_SINGLE_RE = re.compile(r"\b(casad[oa]|женат|замужем|uni[oó]n libre)\b", re.IGNORECASE)
+_NEG_RE = re.compile(r"\b(no|sin|не|нет)\b", re.IGNORECASE)
 
 
 def _norm_phone(phone: str) -> str:
@@ -133,10 +135,11 @@ async def set_fields(phone: str, body: FieldsIn, user: dict = Depends(require_ad
             fields["interest"] = v
         elif k == "maritalStatus":
             fields["marital_status"] = v
-            if v and _NOT_SINGLE_RE.search(v):
-                fields["is_single"] = False
-            elif v and _SINGLE_RE.search(v):
-                fields["is_single"] = True
+            if v and not _NEG_RE.search(v):
+                if _SINGLE_RE.search(v):
+                    fields["is_single"] = True
+                elif _NOT_SINGLE_RE.search(v):
+                    fields["is_single"] = False
         else:
             fields[k] = v
     if not fields:

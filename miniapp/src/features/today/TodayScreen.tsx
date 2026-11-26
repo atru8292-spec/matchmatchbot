@@ -21,8 +21,9 @@ export function TodayScreen({ onOpenLead, onTab, userName }: {
   const overdue = useQuery({ queryKey: ["tasks", "overdue", "all"], queryFn: () => fetchTasks("overdue"), refetchInterval: 60_000 });
 
   const todayKey = day(new Date().toISOString());
-  const callsToday = (calls.data?.upcoming ?? []).filter((c) => day(c.at) === todayKey);
   const awaiting = calls.data?.awaitingOutcome ?? [];
+  const awaitingPhones = new Set(awaiting.map((c) => c.phone));
+  const callsToday = (calls.data?.upcoming ?? []).filter((c) => day(c.at) === todayKey && !awaitingPhones.has(c.phone));
   const tasks = [...(overdue.data ?? []), ...(today.data ?? [])];
   const hello = userName ? `${userName}, ` : "";
   const nothing = !waiting.isPending && !calls.isPending && (waiting.data?.leads.length ?? 0) === 0

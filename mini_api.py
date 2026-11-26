@@ -70,6 +70,7 @@ def _serialize_lead(row: dict) -> dict:
         "lastMessagePreview": row.get("last_message_text"),
         "lastMessageSender": row.get("last_message_sender"),
         "lastMessageDirection": row.get("last_message_direction"),
+        "owner": row.get("owner") or None,
         **_lead_status(row),
     }
 
@@ -208,9 +209,10 @@ async def list_leads(
     since: Optional[str] = Query(default=None, description="ISO-дата: last_message_at >= since"),
     search: Optional[str] = Query(default=None, description="Поиск по имени/телефону"),
     sort: str = Query(default="recent", description="recent | stage"),
-    limit: int = Query(default=20, ge=1, le=100),
+    limit: int = Query(default=20, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     view: str = Query(default="all", description="all | waiting (ждут ответа)"),
+    owner: Optional[str] = Query(default=None, description="кто ведёт (вкладка «Мои»)"),
 ) -> dict:
     """Список лидов с фильтрами/поиском/сортировкой/пагинацией.
 
@@ -241,7 +243,7 @@ async def list_leads(
     try:
         result = await db.list_leads_page(
             stages=stage, mode=mode, interest=interest, since=since,
-            search=search, sort=sort, limit=limit, offset=offset, waiting=view == "waiting",
+            search=search, sort=sort, limit=limit, offset=offset, waiting=view == "waiting", owner=owner or None,
         )
     except Exception as e:
         # Конвенция проекта: сбой не молчит — лог + алерт разработке в Telegram.

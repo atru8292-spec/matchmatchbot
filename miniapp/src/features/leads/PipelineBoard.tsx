@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/cn";
 import { fetchPipeline, setStage } from "@/lib/api";
+import { parseAmount } from "@/features/calls/callUi";
 import { callWhen, initials, profileLine, relativeTime, waitedLabel, waitedTone } from "@/lib/format";
 import type { Lead, PipelineColumn } from "@/lib/types";
 
@@ -128,7 +129,7 @@ function ResultDialog({ ask, pending, onClose, onSave }: {
           <div className="mt-5 flex justify-end gap-2">
             <Button variant="secondary" size="sm" onClick={onClose}>Отмена</Button>
             <Button size="sm" disabled={pending} onClick={() => onSave(bought
-              ? { amount: v.trim() ? Number(v.replace(/[^\d.]/g, "")) : undefined }
+              ? { amount: parseAmount(v) }
               : { reason: v.trim() || undefined })}>
               {pending ? <Loader2 size={16} className="animate-spin" /> : "Сохранить"}
             </Button>

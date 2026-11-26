@@ -78,7 +78,9 @@ function OwnerBlock({ lead }: { lead: LeadDetail }) {
   });
   return (
     <section>
-      <h2 className="pb-1.5 text-[13px] font-semibold text-muted">Кто ведёт</h2>
+      <h2 className="pb-1.5 text-[13px] font-semibold text-muted">
+        Кто ведёт{!lead.owner && lead.videocallAssignee ? ` · созвон у ${lead.videocallAssignee}` : ""}
+      </h2>
       <div className="flex gap-1.5">
         {TEAM.map((n) => {
           const on = lead.owner === n;

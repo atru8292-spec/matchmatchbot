@@ -29,7 +29,8 @@ export function CallsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
   const [outcome, setOutcome] = useState<CallItem | null>(null);
 
   const groups: { title: string; items: CallItem[] }[] = [];
-  for (const c of data?.upcoming ?? []) {
+  const awaitingPhones = new Set((data?.awaitingOutcome ?? []).map((c) => c.phone));
+  for (const c of (data?.upcoming ?? []).filter((x) => !awaitingPhones.has(x.phone) && Date.parse(x.at) > Date.now() - 3_600_000)) {
     const title = dayTitle(c.at);
     const last = groups[groups.length - 1];
     if (last && last.title === title) last.items.push(c);

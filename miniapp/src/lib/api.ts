@@ -8,7 +8,7 @@ import {
   mockClients, mockGetEvent, mockLeadDetail, mockLeads, mockLeadsCsv, mockSetEvent, mockStats, USE_MOCKS,
 } from "./mock";
 import type {
-  FunnelStage, PipelineColumn,
+  FunnelStage, PipelineColumn, MonthReport,
   AssigneesResponse, CallOutcome, CallRecord, CallsResponse, TaskItem, DayOfPreview, DayOfRecipientsResponse, DayOfSendResult,
   EventMediaItem, EventSettings, LeadDetail, LeadsPage, LeadsQuery, Stats,
   TestChatRequest, TestChatResponse, TestNumber, TimelineItem, WhitelistClient,
@@ -455,7 +455,7 @@ export async function fetchTasks(view: "today" | "overdue" | "upcoming" | "done"
 export async function addTask(phone: string, body: { title: string; dueAt?: string; assignee?: string | null }): Promise<TaskItem> {
   if (USE_MOCKS) return { id: Date.now(), phone, leadName: null, title: body.title, dueAt: body.dueAt ?? null,
     assignee: body.assignee ?? null, doneAt: null, createdAt: new Date().toISOString() };
-  return apiSend<TaskItem>(`/lead/${encodeURIComponent(phone)}/tasks`, "POST", body);
+  return (await apiSend<{ task: TaskItem }>(`/lead/${encodeURIComponent(phone)}/tasks`, "POST", body)).task;
 }
 export async function doneTask(id: number): Promise<void> {
   if (USE_MOCKS) return;
@@ -495,4 +495,22 @@ export interface LeadFieldsPatch {
 export async function patchLeadFields(phone: string, patch: LeadFieldsPatch): Promise<void> {
   if (USE_MOCKS) return;
   await apiSend(`/lead/${encodeURIComponent(phone)}/fields`, "PUT", patch);
+}
+
+export async function fetchReport(month: string): Promise<MonthReport> {
+  if (USE_MOCKS) {
+    return {
+      month, leads: { total: 129, whatsapp: 120, telegram: 9 },
+      funnel: [
+        { key: "leads", label: "Новые лиды", value: 129 }, { key: "qualified", label: "Прошли анкету", value: 31 },
+        { key: "pitched", label: "Узнали цену", value: 22 }, { key: "call", label: "Записались на созвон", value: 11 },
+        { key: "held", label: "Созвон прошёл", value: 8 }, { key: "bought", label: "Купили", value: 3 },
+      ],
+      calls: { bought: 3, not_bought: 4, thinking: 1, no_show: 2, rescheduled: 1 }, notBought: 6, amount: 30000,
+      avgDaysToBuy: 9.5, reasons: [{ reason: "дорого", count: 3 }, { reason: "не сейчас", count: 2 }, { reason: "пропал", count: 1 }],
+      byManager: [{ name: "Аня", calls: 6, bought: 2 }, { name: "Рита", calls: 4, bought: 1 }],
+      trend: [{ month: "2026-09", leads: 198, bought: 1 }, { month: "2026-10", leads: 246, bought: 2 }, { month: "2026-11", leads: 129, bought: 3 }],
+    };
+  }
+  return apiFetch<MonthReport>("/reports", { month });
 }

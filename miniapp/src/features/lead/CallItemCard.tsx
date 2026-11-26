@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { addTask } from "@/lib/api";
 import { Loader2, Phone } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
@@ -12,6 +14,16 @@ type CallItem = Extract<TimelineItem, { kind: "call" }>;
 export function CallItemCard({ item, phone }: { item: CallItem; phone: string }) {
   const [open, setOpen] = useState(false);
   const [outcome, setOutcome] = useState(false);
+  const [followUpDone, setFollowUpDone] = useState(false);
+  const qc = useQueryClient();
+  const taskM = useMutation({
+    mutationFn: () => {
+      const f = item.summary!.followUp!;
+      const due = new Date(); due.setDate(due.getDate() + f.inDays); due.setHours(18, 0, 0, 0);
+      return addTask(phone, { title: f.text, dueAt: due.toISOString() });
+    },
+    onSuccess: () => { setFollowUpDone(true); qc.invalidateQueries({ queryKey: ["lead", phone] }); qc.invalidateQueries({ queryKey: ["tasks"] }); },
+  });
   const id = Number(item.id.replace(/\D/g, ""));
   const minutes = item.durationSec ? Math.round(item.durationSec / 60) : null;
   return (
@@ -40,6 +52,11 @@ export function CallItemCard({ item, phone }: { item: CallItem; phone: string })
           <div className="mt-2 flex flex-wrap items-center gap-1">
             <Button variant="ghost" size="sm" onClick={() => setOpen((o) => !o)}>{open ? "Свернуть" : "Весь разбор"}</Button>
             <TranscriptButton callId={id} />
+            {item.summary.followUp && !followUpDone && (
+              <Button size="sm" variant="ghost" disabled={taskM.isPending} onClick={() => taskM.mutate()}>
+                + Задача: {item.summary.followUp.text.toLowerCase()}, через {item.summary.followUp.inDays} дн
+              </Button>
+            )}
             {!item.outcome && (
               <Button size="sm" variant="secondary" onClick={() => setOutcome(true)}>
                 Итог{item.summary.suggestedOutcome ? `: ${OUTCOME_LABEL[item.summary.suggestedOutcome].toLowerCase()}?` : ""}

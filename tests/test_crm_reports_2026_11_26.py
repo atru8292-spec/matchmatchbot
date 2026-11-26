@@ -36,3 +36,8 @@ def test_build_report():
 def test_build_report_vacio():
     r = build_report({}, [], "2026-11")
     assert r["leads"]["total"] == 0 and r["avgDaysToBuy"] is None and r["reasons"] == []
+
+
+def test_comprados_sin_doble_conteo():
+    r = build_report({"reached": {"client_agency": 2, "event_attended": 2}, "bought": 3}, [], "2026-11")
+    assert {x["key"]: x["value"] for x in r["funnel"]}["bought"] == 3

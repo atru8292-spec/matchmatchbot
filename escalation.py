@@ -118,7 +118,8 @@ async def _send_business_alert(text: str, reply_markup: dict | None = None, *,
     «Ане и мне», решение 2026-10-24). Каждая отправка независима (_send_telegram сама не бросает)."""
     chats = list(alert_recipients(phone))
     if phone and "/app/?lead=" not in text:
-        text = f"{text}\n🗂 В CRM: {crm_link(phone)}"     # сразу в карточку лида (2026-11-26)
+        # сразу в карточку лида (2026-11-26); лимит Telegram 4096 — длинный текст подрезаем, ссылка важнее
+        text = f"{text[:3900]}\n🗂 В CRM: {crm_link(phone)}"
     dev = (settings.tg_alerts_chat_id or "").strip()
     if also_dev and dev and dev not in chats:
         chats.append(dev)

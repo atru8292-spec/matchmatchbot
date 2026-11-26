@@ -97,3 +97,13 @@ async def test_alerta_con_enlace_a_crm(monkeypatch):
     await escalation._send_business_alert("hola", phone="tg_123")
     assert sent[0].endswith("/app/?lead=tg_123") and "🗂 В CRM:" in sent[0]
     assert escalation.crm_link("wa_52155").endswith("/app/?lead=wa_52155")
+
+
+def test_estado_civil_con_negacion_no_toca_is_single(client, monkeypatch):
+    upd = AsyncMock(return_value=dict(LEAD))
+    monkeypatch.setattr(db, "update_lead_fields", upd)
+    for v in ("sin pareja", "no casado", "en pareja"):
+        client.put(f"/api/mini/lead/{LEAD['phone']}/fields", json={"maritalStatus": v})
+        assert "is_single" not in upd.call_args.kwargs, v
+    client.put(f"/api/mini/lead/{LEAD['phone']}/fields", json={"maritalStatus": "Separado"})
+    assert upd.call_args.kwargs["is_single"] is True

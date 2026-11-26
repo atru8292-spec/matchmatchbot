@@ -44,7 +44,8 @@ def build_report(raw: dict, trend: list[dict], month: str) -> dict:
     leads = raw.get("leads") or {}
     total = int(leads.get("total") or 0)
     tg = int(leads.get("telegram") or 0)
-    bought = int(reached.get("client_agency", 0)) + int(reached.get("event_attended", 0))
+    bought = int(raw["bought"]) if raw.get("bought") is not None else \
+        int(reached.get("client_agency", 0)) + int(reached.get("event_attended", 0))
     days = raw.get("days_to_buy")
     held = sum(n for k, n in calls.items() if k in ("bought", "not_bought", "thinking"))
     return {

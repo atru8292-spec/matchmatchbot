@@ -10,7 +10,7 @@ import { TodayScreen } from "@/features/today/TodayScreen";
 import { TasksScreen } from "@/features/tasks/TasksScreen";
 import { LeadCard } from "@/features/lead/LeadCard";
 import { ClientsScreen } from "@/features/clients/ClientsScreen";
-import { StatsScreen } from "@/features/stats/StatsScreen";
+import { ReportsScreen } from "@/features/reports/ReportsScreen";
 import { EventScreen } from "@/features/event/EventScreen";
 import { ScheduleScreen } from "@/features/schedule/ScheduleScreen";
 import { initTelegram, applyColorScheme } from "@/lib/telegram";
@@ -100,7 +100,7 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
 
   const leadsDesktop = desktop && tab === "leads";
   return (
-    <AppShell active={tab} onTabChange={setTab} userName={userName} fullBleed={leadsDesktop}>
+    <AppShell active={tab} onTabChange={setTab} userName={userName} fullBleed={leadsDesktop} wide={tab === "stats"}>
       {leadsDesktop ? (
         <LeadsWorkspace openPhone={openPhone} onOpen={openLead} onClose={closeLead} userName={userName} />
       ) : (
@@ -112,7 +112,7 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
           {tab === "event" && <EventScreen />}
           {tab === "more" && <MoreScreen onOpen={setTab} userName={userName} />}
           {tab === "clients" && <ClientsScreen />}
-          {tab === "stats" && <StatsScreen onOpenLead={openLead} />}
+          {tab === "stats" && <ReportsScreen />}
           {tab === "bot" && <BotScreen />}
           {tab === "schedule" && <ScheduleScreen />}
           {tab === "account" && userName && <AccountScreen name={userName} />}

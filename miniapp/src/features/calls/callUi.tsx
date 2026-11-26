@@ -59,6 +59,12 @@ function Modal({ open, onOpenChange, title, children, wide }: {
   );
 }
 
+/** «10,000» / «$10 000» → 10000; мусор или 0 — не передаём. */
+export function parseAmount(v: string): number | undefined {
+  const n = Number(v.replace(/[\s,$]/g, ""));
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
 // ===== Итог созвона =====
 export function OutcomeDialog({ phone, callId, open, onOpenChange }: {
   phone: string; callId?: number | null; open: boolean; onOpenChange: (o: boolean) => void;
@@ -71,7 +77,7 @@ export function OutcomeDialog({ phone, callId, open, onOpenChange }: {
     mutationFn: () => setCallOutcome(phone, {
       outcome: outcome!, callId,
       reason: reason.trim() || undefined,
-      amount: amount.trim() ? Number(amount.replace(/[^\d.]/g, "")) : undefined,
+      amount: parseAmount(amount),
     }),
     onSuccess: () => { refresh(); onOpenChange(false); setOutcome(null); setReason(""); setAmount(""); },
   });
@@ -130,7 +136,9 @@ export function UploadRecording({ phone, callAt, size = "sm", variant = "seconda
     queryKey: ["call", callId],
     queryFn: () => fetchCallItem(callId!),
     enabled: callId !== null,
-    refetchInterval: (q) => (q.state.data?.status === "processing" || !q.state.data ? 5000 : false),
+    // опрос, пока идёт разбор; ошибка запроса — стоп (иначе «Расшифровываю…» навсегда)
+    refetchInterval: (q) => (q.state.status === "error" ? false
+      : q.state.data?.status === "processing" || !q.state.data ? 5000 : false),
   });
   const status = item.data?.status;
   useEffect(() => {
@@ -155,6 +163,7 @@ export function UploadRecording({ phone, callAt, size = "sm", variant = "seconda
 
   let state: ReactNode = null;
   if (pct !== null) state = <span className="text-[13px] text-muted tabnums">Загрузка {pct}%</span>;
+  else if (callId !== null && item.isError) state = <span className="text-[13px] text-danger">Не удалось узнать статус, обнови страницу</span>;
   else if (callId !== null && (!status || status === "processing"))
     state = <span className="inline-flex items-center gap-1.5 text-[13px] text-muted"><Loader2 size={14} className="animate-spin" /> Расшифровываю, 1–3 минуты</span>;
   else if (status === "done") state = <span className="text-[13px] text-success">Разбор готов</span>;
