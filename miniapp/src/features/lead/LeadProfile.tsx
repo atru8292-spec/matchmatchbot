@@ -1,6 +1,8 @@
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { X } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Check, Pencil, X } from "lucide-react";
+import { patchLeadFields, type LeadFieldsPatch } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { callWhen, formatPhone, isTelegramLead } from "@/lib/format";
 import { VERDICT } from "@/lib/photoVerdict";
@@ -27,7 +29,66 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-// Анкета лида: только заполненное. Справа от переписки (компьютер) или вкладка «Анкета» (телефон).
+type FieldKey = "age" | "profession" | "city" | "maritalStatus" | "interest";
+
+// Поле анкеты с правкой на месте: нажать — поменять — Enter (Esc — отмена). Пустое — тоже можно заполнить.
+function EditRow({ lead, label, field, value, display, options }: {
+  lead: LeadDetail; label: string; field: FieldKey; value: string; display?: string | null;
+  options?: [string, string][];
+}) {
+  const qc = useQueryClient();
+  const [edit, setEdit] = useState(false);
+  const [v, setV] = useState(value);
+  const m = useMutation({
+    mutationFn: (patch: LeadFieldsPatch) => patchLeadFields(lead.phone, patch),
+    onSuccess: () => { setEdit(false); qc.invalidateQueries({ queryKey: ["lead", lead.phone] }); qc.invalidateQueries({ queryKey: ["leads"] }); },
+  });
+  const save = () => {
+    const t = v.trim();
+    if (t === value) { setEdit(false); return; }
+    if (field === "age") {
+      const n = t ? Number(t) : null;
+      if (n !== null && (!Number.isInteger(n) || n < 18 || n > 99)) return;
+      m.mutate({ age: n });
+    } else {
+      m.mutate({ [field]: t || null } as LeadFieldsPatch);
+    }
+  };
+  if (edit) {
+    return (
+      <div className="flex items-center gap-2 py-1">
+        <dt className="w-28 shrink-0 text-[14px] text-muted">{label}</dt>
+        <dd className="flex min-w-0 flex-1 items-center gap-1">
+          {options ? (
+            <select autoFocus value={v} onChange={(e) => setV(e.target.value)}
+                    className="h-8 min-w-0 flex-1 rounded-[8px] border border-primary/60 bg-paper px-2 text-[14px] outline-none">
+              <option value="">не указано</option>
+              {options.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          ) : (
+            <input autoFocus value={v} onChange={(e) => setV(e.target.value)} inputMode={field === "age" ? "numeric" : "text"}
+                   onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") { setEdit(false); setV(value); } }}
+                   className="h-8 min-w-0 flex-1 rounded-[8px] border border-primary/60 bg-paper px-2 text-[14px] outline-none" />
+          )}
+          <button onClick={save} disabled={m.isPending} aria-label="Сохранить" className="grid h-8 w-8 place-items-center rounded-[8px] text-primary hover:bg-elevated"><Check size={16} /></button>
+          <button onClick={() => { setEdit(false); setV(value); }} aria-label="Отмена" className="grid h-8 w-8 place-items-center rounded-[8px] text-muted hover:bg-elevated"><X size={16} /></button>
+        </dd>
+      </div>
+    );
+  }
+  return (
+    <button onClick={() => { setV(value); setEdit(true); }}
+            className="group flex w-full items-baseline justify-between gap-4 rounded-[8px] py-1.5 text-left hover:bg-elevated/60">
+      <dt className="shrink-0 text-[14px] text-muted">{label}</dt>
+      <dd className="flex min-w-0 items-center gap-1.5 text-right text-[14px] font-medium text-ink">
+        {display || value || <span className="font-normal text-muted">добавить</span>}
+        <Pencil size={12} className="shrink-0 text-muted opacity-0 group-hover:opacity-100" />
+      </dd>
+    </button>
+  );
+}
+
+// Анкета лида (поля правятся на месте), контакты, фото. Справа от переписки или во вкладке «О нём».
 export function LeadProfile({ lead }: { lead: LeadDetail }) {
   const callFuture = lead.videocallAt && new Date(lead.videocallAt).getTime() > Date.now() - 3_600_000;
   const phone = isTelegramLead(lead.phone) ? lead.contactPhone : formatPhone(lead.phone);
@@ -35,15 +96,14 @@ export function LeadProfile({ lead }: { lead: LeadDetail }) {
     <div className="divide-y divide-line">
       <Section title="Анкета">
         <dl>
-          <Row label="Интерес" value={lead.interest ? INTEREST_LABEL[lead.interest] ?? lead.interest : null} />
-          <Row label="Возраст" value={lead.age ? String(lead.age) : null} />
-          <Row label="Профессия" value={lead.profession} />
-          <Row label="Город" value={lead.city} />
-          <Row label="Семейное положение" value={lead.maritalStatus} />
+          <EditRow lead={lead} label="Интерес" field="interest" value={lead.interest ?? ""}
+                   display={lead.interest ? INTEREST_LABEL[lead.interest] ?? lead.interest : null}
+                   options={Object.entries(INTEREST_LABEL) as [string, string][]} />
+          <EditRow lead={lead} label="Возраст" field="age" value={lead.age ? String(lead.age) : ""} />
+          <EditRow lead={lead} label="Профессия" field="profession" value={lead.profession ?? ""} />
+          <EditRow lead={lead} label="Город" field="city" value={lead.city ?? ""} />
+          <EditRow lead={lead} label="Семейное положение" field="maritalStatus" value={lead.maritalStatus ?? ""} />
         </dl>
-        {!lead.age && !lead.profession && !lead.city && !lead.maritalStatus && !lead.interest && (
-          <p className="py-1.5 text-[14px] text-muted">Пока пусто</p>
-        )}
       </Section>
 
       {callFuture && (

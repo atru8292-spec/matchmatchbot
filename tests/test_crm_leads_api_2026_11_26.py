@@ -1,0 +1,85 @@
+"""CRM: воронка, перенос этапа, правка анкеты (2026-11-26)."""
+from unittest.mock import AsyncMock
+
+import pytest
+from fastapi.testclient import TestClient
+
+import crm_leads_api
+import db
+from mini_auth import require_admin
+
+LEAD = {"phone": "wa_5215500000001", "name": "Juan", "funnel_stage": "pitched", "mode": "auto"}
+
+
+@pytest.fixture
+def client(monkeypatch):
+    import main
+    main.app.dependency_overrides[require_admin] = lambda: {"id": 6757251513, "first_name": "Anna", "username": "anya"}
+    monkeypatch.setattr(db, "is_ready", lambda: True)
+    monkeypatch.setattr(db, "get_lead_by_phone", AsyncMock(return_value=dict(LEAD)))
+    monkeypatch.setattr(db, "log_manager_action", AsyncMock())
+    yield TestClient(main.app)
+    main.app.dependency_overrides.clear()
+
+
+def test_pipeline_columnas(client, monkeypatch):
+    calls = []
+
+    async def pl(stages, limit=50):
+        calls.append(stages)
+        return ([{**LEAD, "funnel_stage": stages[0]}] if stages[0] == "pitched" else []), (3 if stages[0] == "pitched" else 0)
+    monkeypatch.setattr(db, "pipeline_leads", pl)
+    r = client.get("/api/mini/pipeline")
+    assert r.status_code == 200
+    cols = r.json()["columns"]
+    assert [c["key"] for c in cols] == ["new", "photo", "qualified", "pitched", "call", "bought", "lost"]
+    pitched = next(c for c in cols if c["key"] == "pitched")
+    assert pitched["count"] == 3 and pitched["leads"][0]["phone"] == LEAD["phone"]
+    assert ["client_agency", "event_attended"] in calls
+
+
+def test_stage_compro_guarda_trato(client, monkeypatch):
+    st = AsyncMock(return_value=True)
+    deal = AsyncMock()
+    monkeypatch.setattr(db, "set_funnel_stage", st)
+    monkeypatch.setattr(db, "set_deal", deal)
+    r = client.put(f"/api/mini/lead/{LEAD['phone']}/stage", json={"stage": "client_agency", "amount": 10000})
+    assert r.status_code == 200 and r.json()["label"]
+    assert st.call_args.args[:2] == (LEAD["phone"], "client_agency")
+    assert deal.call_args.args[1]["result"] == "bought" and deal.call_args.args[1]["amount"] == 10000
+
+
+def test_stage_no_compro_con_motivo(client, monkeypatch):
+    monkeypatch.setattr(db, "set_funnel_stage", AsyncMock(return_value=True))
+    deal = AsyncMock()
+    monkeypatch.setattr(db, "set_deal", deal)
+    assert client.put(f"/api/mini/lead/{LEAD['phone']}/stage", json={"stage": "lost", "reason": "дорого"}).status_code == 200
+    assert deal.call_args.args[1] == {**deal.call_args.args[1], "result": "not_bought", "reason": "дорого"}
+
+
+def test_stage_intermedio_sin_trato_y_validacion(client, monkeypatch):
+    monkeypatch.setattr(db, "set_funnel_stage", AsyncMock(return_value=True))
+    deal = AsyncMock()
+    monkeypatch.setattr(db, "set_deal", deal)
+    assert client.put(f"/api/mini/lead/{LEAD['phone']}/stage", json={"stage": "qualified"}).status_code == 200
+    deal.assert_not_awaited()
+    assert client.put(f"/api/mini/lead/{LEAD['phone']}/stage", json={"stage": "nope"}).status_code == 422
+
+
+def test_fields(client, monkeypatch):
+    upd = AsyncMock(return_value=dict(LEAD))
+    monkeypatch.setattr(db, "update_lead_fields", upd)
+    r = client.put(f"/api/mini/lead/{LEAD['phone']}/fields", json={"age": 41, "maritalStatus": "divorciado", "city": "  "})
+    assert r.status_code == 200
+    kw = upd.call_args.kwargs
+    assert kw == {"age": 41, "marital_status": "divorciado", "is_single": True, "city": None}
+    r = client.put(f"/api/mini/lead/{LEAD['phone']}/fields", json={"maritalStatus": "casado"})
+    assert upd.call_args.kwargs["is_single"] is False
+    assert client.put(f"/api/mini/lead/{LEAD['phone']}/fields", json={"age": 12}).status_code == 422
+    assert client.put(f"/api/mini/lead/{LEAD['phone']}/fields", json={"interest": "x"}).status_code == 422
+    assert client.put(f"/api/mini/lead/{LEAD['phone']}/fields", json={}).status_code == 422
+
+
+def test_404(client, monkeypatch):
+    monkeypatch.setattr(db, "get_lead_by_phone", AsyncMock(return_value=None))
+    assert client.put("/api/mini/lead/wa_1/fields", json={"age": 40}).status_code == 404

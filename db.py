@@ -1505,6 +1505,32 @@ async def last_message_direction(phone: str) -> str | None:
         raise
 
 
+async def pipeline_leads(stages: list[str], limit: int = 50) -> tuple[list[dict], int]:
+    """Воронка CRM (2026-11-26): лиды этих этапов, свежие сверху (до limit) и сколько их всего.
+    Клиентов из списка тоже показываем: «Купил» часто уже в клиентах."""
+    sql_where = "WHERE l.funnel_stage = ANY($1::text[])"
+    try:
+        pool = _get_pool()
+        rows = await pool.fetch(_LEADS_SELECT + f"{sql_where} ORDER BY l.last_message_at DESC NULLS LAST LIMIT $2",
+                                list(stages), limit)
+        total = await pool.fetchval(f"SELECT count(*) FROM leads l {sql_where}", list(stages))
+    except Exception:
+        logger.exception("pipeline_leads failed: stages=%s", stages)
+        raise
+    return [dict(r) for r in rows], int(total or 0)
+
+
+async def set_deal(phone: str, deal: dict) -> None:
+    """Итог сделки из CRM (купил / не купил, сумма, причина) → extra_data.deal (без новой колонки)."""
+    try:
+        await _get_pool().execute(
+            "UPDATE leads SET extra_data = COALESCE(extra_data, '{}'::jsonb) || jsonb_build_object('deal', $2::jsonb), "
+            "updated_at = now() WHERE phone = $1", phone, deal)
+    except Exception:
+        logger.exception("set_deal failed: phone=%s", phone)
+        raise
+
+
 async def count_manual_leads() -> int:
     """Сколько лидов сейчас в ручном режиме (ведёт Аня): mode='manual', срок не истёк.
     Заблокированных навсегда (do_not_contact) не считаем — их никто не ведёт."""

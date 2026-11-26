@@ -1,0 +1,157 @@
+"""CRM: воронка, смена этапа, правка анкеты (2026-11-26, «как в HubSpot»).
+
+GET  /api/mini/pipeline               — колонки воронки с лидами (до 50 в колонке) и числом
+PUT  /api/mini/lead/{phone}/stage     — перенос в этап (из воронки); «Купил» — сумма, «Не купил» — причина
+PUT  /api/mini/lead/{phone}/fields    — правка анкеты на месте: имя, возраст, профессия, город, семейное положение, интерес
+"""
+from __future__ import annotations
+
+import logging
+import re
+from datetime import datetime, timezone
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+import db
+import escalation
+import funnel
+from mini_auth import require_admin
+
+logger = logging.getLogger("matchmatch.crm_leads_api")
+router = APIRouter(prefix="/api/mini", tags=["crm-leads"])
+
+# Колонки воронки: ключ, подпись, этап при переносе сюда, какие этапы показываем
+PIPELINE = (
+    ("new", "Новые", "qualifying", ("new", "qualifying")),
+    ("photo", "Жду фото", "photo_pending", ("photo_pending",)),
+    ("qualified", "Прошёл проверку", "qualified", ("qualified",)),
+    ("pitched", "Показала цену", "pitched", ("pitched",)),
+    ("call", "Созвон", "videocall_set", ("videocall_set",)),
+    ("bought", "Купил", "client_agency", ("client_agency", "event_attended")),
+    ("lost", "Не купил", "lost", ("lost",)),
+)
+
+_SINGLE_RE = re.compile(r"solter|divorci|separad|viud|холост|разведен|в разводе|вдов", re.IGNORECASE)
+_NOT_SINGLE_RE = re.compile(r"casad|женат|замуж|uni[oó]n libre|pareja", re.IGNORECASE)
+
+
+def _norm_phone(phone: str) -> str:
+    import mini_api
+    return mini_api._norm_phone(phone)
+
+
+def _actor(user: dict) -> str:
+    import mini_api
+    return mini_api._actor(user)
+
+
+@router.get("/pipeline")
+async def pipeline(_: dict = Depends(require_admin)) -> dict:
+    import mini_api
+    if not db.is_ready():
+        raise HTTPException(status_code=503, detail="Database not connected")
+    cols = []
+    try:
+        for key, label, stage, stages in PIPELINE:
+            rows, total = await db.pipeline_leads(list(stages))
+            cols.append({"key": key, "label": label, "stage": stage, "count": total,
+                         "leads": [mini_api._serialize_lead(r) for r in rows]})
+    except Exception as e:
+        logger.exception("GET /pipeline failed")
+        await escalation.notify_error("crm.pipeline", repr(e))
+        raise HTTPException(status_code=500, detail="Failed to load pipeline") from e
+    return {"columns": cols}
+
+
+class StageIn(BaseModel):
+    stage: str
+    reason: Optional[str] = None
+    amount: Optional[float] = None
+
+
+@router.put("/lead/{phone}/stage")
+async def set_stage(phone: str, body: StageIn, user: dict = Depends(require_admin)) -> dict:
+    """Перенос лида в этап. «Купил»/«Не купил» — ещё и итог сделки (сумма/причина) в extra_data.deal."""
+    if body.stage not in funnel.FUNNEL_STAGES:
+        raise HTTPException(status_code=422, detail="unknown stage")
+    if body.amount is not None and (body.amount < 0 or body.amount > 10_000_000):
+        raise HTTPException(status_code=422, detail="bad amount")
+    p = _norm_phone(phone)
+    try:
+        lead = await db.get_lead_by_phone(p)
+        if not lead:
+            raise HTTPException(status_code=404, detail="Lead not found")
+        p = lead.get("phone") or p
+        actor = _actor(user)
+        meta = {"by": actor, "source": "crm"}
+        if body.reason:
+            meta["reason"] = body.reason[:300]
+        if body.amount is not None:
+            meta["amount"] = body.amount
+        changed = await db.set_funnel_stage(p, body.stage, meta)
+        if body.stage in ("client_agency", "event_attended", "lost"):
+            await db.set_deal(p, {"result": "bought" if body.stage != "lost" else "not_bought",
+                                  "amount": body.amount, "reason": (body.reason or None) and body.reason[:300],
+                                  "by": actor, "at": datetime.now(timezone.utc).isoformat()})
+        await db.log_manager_action(p, "stage", actor, meta={"stage": body.stage, **{k: v for k, v in meta.items() if k in ("reason", "amount")}})
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("PUT stage failed: %s", p)
+        await escalation.notify_error("crm.set_stage", repr(e), p)
+        raise HTTPException(status_code=500, detail="Action failed") from e
+    return {"ok": True, "changed": changed, "stage": body.stage, "label": funnel.stage_label(body.stage)}
+
+
+class FieldsIn(BaseModel):
+    name: Optional[str] = None
+    age: Optional[int] = None
+    profession: Optional[str] = None
+    city: Optional[str] = None
+    maritalStatus: Optional[str] = None
+    interest: Optional[str] = None
+
+
+@router.put("/lead/{phone}/fields")
+async def set_fields(phone: str, body: FieldsIn, user: dict = Depends(require_admin)) -> dict:
+    """Правка анкеты из CRM. Передаются только изменённые поля; пустая строка — стереть.
+    Семейное положение заодно ставит is_single (separado/divorciado/viudo — холост, как у бота)."""
+    raw = body.model_dump(exclude_unset=True)
+    fields: dict = {}
+    for k, v in raw.items():
+        if isinstance(v, str):
+            v = v.strip()[:120] or None
+        if k == "age":
+            if v is not None and not (18 <= int(v) <= 99):
+                raise HTTPException(status_code=422, detail="age must be 18..99")
+            fields["age"] = v
+        elif k == "interest":
+            if v not in (None, "event", "agency", "both"):
+                raise HTTPException(status_code=422, detail="interest must be event|agency|both")
+            fields["interest"] = v
+        elif k == "maritalStatus":
+            fields["marital_status"] = v
+            if v and _NOT_SINGLE_RE.search(v):
+                fields["is_single"] = False
+            elif v and _SINGLE_RE.search(v):
+                fields["is_single"] = True
+        else:
+            fields[k] = v
+    if not fields:
+        raise HTTPException(status_code=422, detail="nothing to update")
+    p = _norm_phone(phone)
+    try:
+        lead = await db.get_lead_by_phone(p)
+        if not lead:
+            raise HTTPException(status_code=404, detail="Lead not found")
+        await db.update_lead_fields(lead.get("phone") or p, **fields)
+        await db.log_manager_action(lead.get("phone") or p, "fields", _actor(user))
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("PUT fields failed: %s", p)
+        await escalation.notify_error("crm.set_fields", repr(e), p)
+        raise HTTPException(status_code=500, detail="Action failed") from e
+    return {"ok": True, "updated": sorted(fields)}

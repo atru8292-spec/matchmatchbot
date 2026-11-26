@@ -24,6 +24,7 @@ import ai_conversation
 import booking
 import confirmacion
 import crm_auth_api
+import crm_leads_api
 import db
 import encuesta
 import escalation
@@ -1286,6 +1287,7 @@ app = FastAPI(title="MatchMatch Anna Bot", lifespan=lifespan)
 # Авторизация — внутри роутера (mini_auth.require_admin по Telegram initData).
 app.include_router(crm_auth_api.router)   # вход в CRM с компьютера по паролю (2026-11-26)
 app.include_router(mini_api.router)
+app.include_router(crm_leads_api.router)   # воронка, этап, правка анкеты (2026-11-26)
 app.include_router(google_oauth.router)   # вход Ани в Google (OAuth, 2026-10-28)
 
 # Статика мини-аппа (SPA из miniapp/dist) отдаётся по пути /app — тот же origin, что и
