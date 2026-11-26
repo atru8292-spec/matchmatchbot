@@ -186,8 +186,9 @@ async def run(convs: int, turns: int, seed: int) -> dict:
                 r = await rag.generate_reply(dict(lead), [], texto)
                 total_usd += float((r.get("rag_meta") or {}).get("usd") or 0)
                 # как уйдёт лиду: тот же лимит «один смайлик на ответ», что в sender.send
-                bubbles = sender.un_emoji([b for b in (r.get("messages") or []) + (r.get("after_media") or [])
-                                           if isinstance(b, str)])
+                bubbles = sender.un_emoji(await sender.render_bubbles(
+                    [b for b in (r.get("messages") or []) + (r.get("after_media") or []) if isinstance(b, str)],
+                    None, True))
                 if r.get("action") != "respond" or not bubbles:
                     report["silencios"] += 1
                     conv["turnos"].append({"lead": texto[:200], "bot": [], "accion": r.get("action"),
@@ -308,8 +309,8 @@ async def run_faq() -> list[dict]:
         finally:
             db.get_conversation_history = real_hist
         _GASTO["faq"] += float((r.get("rag_meta") or {}).get("usd") or 0)
-        bubbles = sender.un_emoji([b for b in (r.get("messages") or []) + (r.get("after_media") or [])
-                                   if isinstance(b, str)])
+        bubbles = sender.un_emoji(await sender.render_bubbles(
+            [b for b in (r.get("messages") or []) + (r.get("after_media") or []) if isinstance(b, str)], None, True))
         silencio = r.get("action") != "respond" or not bubbles
         out.append({"tema": tema, "lead": q, "bot": bubbles,
                     "silencio": (r.get("silent_reason") or r.get("action") or "")[:200] if silencio else "",

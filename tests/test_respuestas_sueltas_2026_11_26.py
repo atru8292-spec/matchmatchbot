@@ -186,3 +186,9 @@ def test_fotos_chicas_unknown_route_uses_event_answer():
     assert "catalogo_evento" in at.textos_por_pregunta("puedo ver fotos de las chicas?", "sin_definir", S_EV)
     assert "catalogo" in at.textos_por_pregunta("puedo ver fotos de las chicas?", "sin_definir",
                                                 {**S_EV, "event_active": "0"})
+
+
+def test_donde_hint_her_rule():
+    s = {**S_EV, "event_address": "Cancún"}
+    assert at.textos_por_pregunta("donde es exactamente?", "sin_definir", s)["donde_evento"] == ["Es en Cancún."]
+    assert "donde_evento" not in at.textos_por_pregunta("donde vives?", "sin_definir", s)

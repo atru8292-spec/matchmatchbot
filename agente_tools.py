@@ -618,6 +618,8 @@ _FOTOS_CHICAS_RE = re.compile(r"\bfotos?\s+(?:de\s+)?(?:las|unas|algunas)?\s*(?:
 _COMO_FUNCIONA_SERV_RE = re.compile(r"c[oó]mo\s+funciona\w*\b[^?]{0,40}(?:b[uú]squeda|servicio|agencia|personaliz|"
                                     r"matchmak)|(?:b[uú]squeda|servicio|agencia)\s+personalizad\w*[^?]{0,20}c[oó]mo\s+"
                                     r"funciona", re.IGNORECASE)
+_DONDE_RE = re.compile(r"\bd[oó]nde\s+(?:es|ser[aá]|va\s+a\s+ser|queda|est[aá])\b|\bdirecci[oó]n\b|\bubicaci[oó]n\b",
+                       re.IGNORECASE)
 _PRECIO_RE = re.compile(r"\bcu[aá]nto\s+(?:cuesta|sale|vale|es|cobran)|\bprecios?\b|\bcostos?\b", re.IGNORECASE)
 
 
@@ -628,6 +630,10 @@ def textos_por_pregunta(texto: str, tipo: str, settings: dict) -> dict:
     out: dict = {}
     if _COMO_FUNCIONA_SERV_RE.search(texto):
         out["como_funciona"] = _textos()["como_funciona"]
+    if _DONDE_RE.search(texto) and interes.evento_vigente(settings):
+        lugar = agente.render("Es en [event_address].", settings)
+        if lugar:
+            out["donde_evento"] = [lugar]           # её факт event_location: первый раз — только это
     if _FOTOS_CHICAS_RE.search(texto):
         clave = "catalogo" if tipo == "agencia" or not interes.evento_vigente(settings) else "catalogo_evento"
         out[clave] = _textos()[clave]
@@ -1535,6 +1541,12 @@ async def paso_que_falta(t: "Turno", burbujas: list[str]) -> str | None:
     falta = antirepeticion.slots_preguntados(paso[0]) & set(_DATOS)
     if falta and insiste_datos(t, falta):
         return None
+    # данные спрашивали в прошлом ответе, а он на это ничего не дал (шутит, спрашивает своё, предлагает час) — кодом
+    # не дожимаем, ответ на его сообщение и всё (владелица 2026-11-26: «робот-хвост» анкеты в каждом ответе)
+    dio_algo = any(k in (t.mem.get("datos_turno") or {}) or k in t.datos for k in _DATOS)
+    if falta and not dio_algo and any(_pide_datos(b, falta) for b in ((_turnos_bot(t.mem) or [[]])[0])):
+        # шаг всё равно нужен (решение владелицы 2026-11-03) — лёгкий вопрос о нём, а не та же анкета
+        return PREGUNTA_LIGERA if antirepeticion.normalizar(PREGUNTA_LIGERA)[:30] not in nrec else None
     return paso[0]
 
 
