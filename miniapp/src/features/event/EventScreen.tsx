@@ -32,8 +32,7 @@ export function EventScreen() {
         <div className="flex flex-1 items-center justify-center">
           <EmptyState
             icon={<CloudOff size={26} />}
-            title="Не удалось загрузить"
-            description="Проверьте соединение и попробуйте снова."
+            title="Не загрузилось"
             action={<Button variant="secondary" size="sm" onClick={() => refetch()}>Повторить</Button>}
           />
         </div>
@@ -129,7 +128,7 @@ function EventForm({ initial }: { initial: EventSettings }) {
           <SwitchRow
             icon={<CalendarHeart size={18} />}
             label="Ивент активен"
-            hint="Выключен — напоминания не рассылаются"
+            hint={active ? "Напоминания о нём рассылаются" : "Напоминания не рассылаются"}
             checked={active}
             onChange={setActive}
           />
@@ -157,7 +156,7 @@ function EventForm({ initial }: { initial: EventSettings }) {
               placeholder="5,000" inputMode="numeric" leading={<Tag size={18} />} />
           </Field>
           <Field label="Старая цена (скидка)" error={err.priceOld}
-            hint="Показывается зачёркнутой как «antes X». Пусто — скидка скрыта.">
+            hint="Показывается зачёркнутой «antes X», пусто — без скидки">
             <Input value={priceOld} onChange={(e) => setPriceOld(e.target.value)}
               placeholder="9,000" inputMode="numeric" leading={<Tag size={18} />} />
           </Field>

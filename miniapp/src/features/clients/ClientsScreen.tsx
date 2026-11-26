@@ -54,9 +54,6 @@ export function ClientsScreen() {
           <h1 className="text-xl text-ink">Клиенты</h1>
           <span className="text-sm text-muted tabnums">{total}</span>
         </div>
-        <p className="px-4 pb-2 text-xs leading-relaxed text-muted">
-          Бот им не пишет — общение ведёт Аня лично.
-        </p>
         <div className="px-4 pb-3">
           <Input
             value={search}
@@ -80,15 +77,13 @@ export function ClientsScreen() {
           ) : isError ? (
             <EmptyState
               icon={<UserCheck size={26} />}
-              title="Не удалось загрузить"
-              description="Проверьте соединение и попробуйте снова."
+              title="Не загрузилось"
               action={<Button variant="secondary" size="sm" onClick={() => refetch()}>Повторить</Button>}
             />
           ) : filtered.length === 0 ? (
             <EmptyState
               icon={<ShieldCheck size={26} />}
-              title={search ? "Ничего не найдено" : "Список клиентов пуст"}
-              description={search ? "Измените запрос." : "Добавьте клиента по номеру телефона выше."}
+              title={search ? "Никого не нашлось" : "Клиентов пока нет"}
             />
           ) : (
             filtered.map((c) => (
@@ -98,7 +93,7 @@ export function ClientsScreen() {
         </Card>
         {total > filtered.length && (
           <p className="px-1 text-center text-xs text-muted">
-            Показаны {filtered.length} из {total}. Уточните поиск по имени или номеру.
+            Показаны {filtered.length} из {total}, остальных найдёшь поиском
           </p>
         )}
       </div>
@@ -177,7 +172,7 @@ function AddClientForm() {
 
   return (
     <Card className="space-y-2.5 p-3">
-      <div className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
+      <div className="flex items-center gap-1 text-[13px] font-semibold text-muted">
         <UserCheck size={13} /> Новый клиент
       </div>
       <Input

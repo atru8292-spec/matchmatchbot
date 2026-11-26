@@ -95,7 +95,7 @@ export function DayOfReminder() {
       <Card className="space-y-3 p-4">
         <div className="flex items-center gap-2">
           <BellRing size={18} className="text-primary" />
-          <div className="text-sm font-medium text-ink">Напоминание в день ивента — предпросмотр</div>
+          <div className="text-sm font-medium text-ink">Напоминание в день ивента</div>
         </div>
         <p className="text-xs text-muted">Что получат люди в день ивента, с текущими значениями.</p>
         {preview.isPending ? (
@@ -104,8 +104,8 @@ export function DayOfReminder() {
           <div className="flex items-center gap-2 text-sm text-danger"><CloudOff size={16} /> Не удалось загрузить</div>
         ) : (
           <div className="space-y-3">
-            <TemplateBlock title="Шаблон A — уже оплатившим (без ссылки)" bubbles={preview.data.templateA} />
-            <TemplateBlock title="Шаблон B — ещё не оплатившим (со ссылкой)" bubbles={preview.data.templateB} />
+            <TemplateBlock title="Оплатившим, без ссылки" bubbles={preview.data.templateA} />
+            <TemplateBlock title="Не оплатившим, со ссылкой" bubbles={preview.data.templateB} />
           </div>
         )}
       </Card>
@@ -180,7 +180,7 @@ export function DayOfReminder() {
             </div>
             {result.duplicates.map((d) => (
               <div key={d.phone} className="text-xs text-amber-800">
-                {d.name} — уже получил напоминание {fmtDate(d.sentAt)}.
+                {d.name}: уже получил {fmtDate(d.sentAt)}
               </div>
             ))}
             <Button variant="secondary" size="sm" onClick={onResendDuplicates} disabled={sendM.isPending}>

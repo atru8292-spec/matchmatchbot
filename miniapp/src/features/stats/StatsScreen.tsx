@@ -42,8 +42,7 @@ export function StatsScreen({ onOpenLead }: Props) {
         <div className="flex flex-1 items-center justify-center">
           <EmptyState
             icon={<CloudOff size={26} />}
-            title="Не удалось загрузить"
-            description="Проверьте соединение и попробуйте снова."
+            title="Не загрузилось"
             action={<Button variant="secondary" size="sm" onClick={() => refetch()}>Повторить</Button>}
           />
         </div>
