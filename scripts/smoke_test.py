@@ -255,8 +255,11 @@ async def check_tg_asks_whatsapp_after_interest():
     своими словами просит WhatsApp (номер пораньше, чтобы лид не потерялся). Кнопку «поделиться»
     ставит код под такой просьбой (tg_keyboards.asks_phone) — проверяем ровно этот сигнал.
     tg_900000001 — несуществующий лид (истории в БД нет)."""
+    import ai_conversation
     import tg_keyboards
-    r = await ai.generate_reply({"phone": "tg_900000001", "funnel_stage": "new"}, [], "🎉 El evento")
+    # напрямую новый агент (ai_conversation): при reply_mode=rag_test ai.generate_reply отдал бы
+    # несуществующего лида старому пути, а Telegram-лиды тестеров и после запуска — новый агент
+    r = await ai_conversation.generate_reply({"phone": "tg_900000001", "funnel_stage": "new"}, [], "🎉 El evento")
     msgs = r.get("messages") or []
     ok = any(tg_keyboards.asks_phone(m) for m in msgs if isinstance(m, str))
     check("Telegram: выбрал интерес → AI просит WhatsApp (будет кнопка)", ok, " | ".join(map(str, msgs)))
@@ -264,8 +267,9 @@ async def check_tg_asks_whatsapp_after_interest():
 
 async def check_wa_never_asks_whatsapp():
     """Контроль: лиду из WhatsApp номер не нужен — AI его не просит."""
+    import ai_conversation
     import tg_keyboards
-    r = await ai.generate_reply({"phone": "wa_5215599990001", "funnel_stage": "new"}, [], "El evento")
+    r = await ai_conversation.generate_reply({"phone": "wa_5215599990001", "funnel_stage": "new"}, [], "El evento")
     msgs = r.get("messages") or []
     ok = not any(tg_keyboards.asks_phone(m) for m in msgs if isinstance(m, str))
     check("WhatsApp: номер не просит", ok, " | ".join(map(str, msgs)))
