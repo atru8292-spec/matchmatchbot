@@ -29,6 +29,7 @@ import filters
 import funnel
 import golive
 import interes
+import memory
 import google_oauth
 import manager_bot
 import mini_api
@@ -1441,10 +1442,20 @@ async def _tg_keyboard_kw(phone: str, lead: dict, result: dict, messages: list) 
 
 
 async def _bot_asked_phone(phone: str) -> bool:
-    """Последнее исходящее лиду (бот или Аня) просило номер/WhatsApp."""
-    history = await db.get_conversation_history(phone, limit=8)
-    last_out = next((m for m in reversed(history) if m.get("direction") == "outbound"), None)
-    return bool(last_out) and tg_keyboards.asks_phone(last_out.get("text") or "")
+    """Последний ответ лиду (все сообщения после его прошлого сообщения, бот или Аня) просил номер.
+    Служебные отметки «[video ивента отправлено…]» пропускаем: после просьбы о номере могли уйти
+    видео/фото ивента, и отметка оказалась бы «последним исходящим» (ревью 2026-11-26)."""
+    history = await db.get_conversation_history(phone, limit=15)
+    # входящее, которое сейчас обрабатываем, уже записано — пропускаем хвост входящих
+    i = len(history) - 1
+    while i >= 0 and memory.autor(history[i]) == "lead":
+        i -= 1
+    while i >= 0 and memory.autor(history[i]) != "lead":
+        m = history[i]
+        if memory.autor(m) != "sistema" and tg_keyboards.asks_phone(m.get("text") or ""):
+            return True
+        i -= 1
+    return False
 
 
 async def _save_tg_phone(nm) -> None:

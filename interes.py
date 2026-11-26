@@ -127,8 +127,14 @@ def tarjeta_evento(settings: dict) -> dict:
     подставлены). Ивента нет или прошёл — только «нет ближайшего ивента»."""
     if not evento_vigente(settings):
         return {"hay_evento": False, "nota": SIN_EVENTO}
+    # время начала может быть ещё неизвестно (Канкун 9.12, 2026-11-26): дата без часа, а не ничего
+    # (раньше пустой event_start выкидывал «cuando» целиком — модель не знала даже дату)
+    cuando = render_evento("[event_weekday] [event_date], [event_start]", settings) \
+        or render_evento("[event_weekday] [event_date]", settings)
     card = {"hay_evento": True, "nombre": "Slavic-Latino Connect Night",
-            "cuando": render_evento("[event_weekday] [event_date], [event_start]", settings),
+            "cuando": cuando,
+            "hora": None if (settings.get("event_start") or "").strip() else
+            "todavía no está confirmada: dile que se la confirmas pronto",
             "lugar": render_evento("[event_address]", settings),
             "tema": (settings.get("event_theme_phrase") or "").strip() or None,
             "nota": "El cliente pregunta por el evento: contesta con estos datos y las fichas del evento."}

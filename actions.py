@@ -16,6 +16,8 @@ import escalation
 import funnel
 import gcal
 import sender
+import tg_keyboards
+from phones import is_tg
 from config import settings
 
 logger = logging.getLogger("matchmatch.actions")
@@ -153,7 +155,9 @@ async def save_anketa_if_complete(phone: str) -> bool:
     if await db.anketa_saved(phone):
         return False
     full_name = " ".join(x for x in [lead.get("name"), lead.get("last_name")] if x)
-    digits = "".join(c for c in (phone or "") if c.isdigit())
+    # лид из Telegram: в ключе tg_<id> — id Telegram, не телефон; телефон — тот, что он дал (2026-11-26)
+    source = tg_keyboards.contact_phone(lead) or "" if is_tg(phone or "") else (phone or "")
+    digits = "".join(c for c in source if c.isdigit())
     dob = lead.get("date_of_birth")
     dob_s = dob.isoformat() if hasattr(dob, "isoformat") else (dob or "")
     marital = "Soltero" if lead.get("is_single") else (lead.get("marital_status") or "")

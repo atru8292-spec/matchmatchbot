@@ -1332,7 +1332,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         return rep
     # 3. После записи: имя и почта — её шаг кодом (как раньше).
     last = (mem.get("ultimo_mensaje_anna") or "").strip()
-    if last.endswith(servicio.NOMBRE_EMAIL) or last.endswith(servicio.CORREO):
+    if last.endswith((servicio.NOMBRE_EMAIL, servicio.NOMBRE_EMAIL_WHATSAPP)) or last.endswith(servicio.CORREO):
         r = rag.servicio_paso(lead, mem, texto)
         if r is not None:
             r["rag_meta"] = {**meta, "fuentes": ["nombre_email"], "literal": True}

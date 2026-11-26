@@ -39,9 +39,9 @@ PHONE = {
 }
 REMOVE = {"remove_keyboard": True}
 
-# AI просит номер: «y tu whatsapp?», «me pasas tu número», «tu teléfono/celular»
-_ASKS_PHONE_RE = re.compile(r"\bwhats\s*app\b|\bwhatsapp\b|\btu\s+(?:n[uú]mero|tel[eé]fono|celular|cel)\b",
-                            re.IGNORECASE)
+# AI просит номер: «y tu whatsapp?», «me pasas tu número», «tu teléfono/celular». Только «tu …»:
+# «te escribo por whatsapp» — не просьба (ревью 2026-11-26)
+_ASKS_PHONE_RE = re.compile(r"\btu\s+(?:whats\s*app|wsp|wa|n[uú]mero|tel[eé]fono|celular|cel)\b", re.IGNORECASE)
 
 # Номер, написанный текстом: 10–13 цифр, можно с +, пробелами, дефисами, скобками
 _PHONE_IN_TEXT_RE = re.compile(r"(?<![\w+@.])\+?\d(?:[\s\-().]{0,2}\d){9,12}(?!\d)")
@@ -76,10 +76,15 @@ def phone_in_text(text: str) -> str | None:
     return ("+" if raw.startswith("+") else "") + digits
 
 
-def is_greeting(result: dict) -> bool:
-    """Ответ — её приветствие №1 дословно (агент и режим rag помечают источник)."""
+def is_greeting(result: dict, messages: list[str] | None = None) -> bool:
+    """Ответ — её приветствие №1 дословно (агент и режим rag помечают источник). Другие её
+    приветствия (greeting_event / greeting_service) кончаются вопросом анкеты — лид уже сказал,
+    что ему интересно, кнопки выбора там не к месту (ревью 2026-11-26)."""
     fuentes = (result.get("rag_meta") or {}).get("fuentes") or []
-    return "saludo" in fuentes or "greeting_hola" in fuentes
+    if "saludo" not in fuentes and "greeting_hola" not in fuentes:
+        return False
+    texts = [m for m in (messages or []) if isinstance(m, str) and m.strip()]
+    return not texts or "?" not in texts[-1]
 
 
 def for_reply(phone: str, lead: dict | None, result: dict, messages: list[str],
@@ -89,7 +94,7 @@ def for_reply(phone: str, lead: dict | None, result: dict, messages: list[str],
     if not is_tg(phone):
         return None
     texts = [m for m in messages if isinstance(m, str)]
-    if is_greeting(result) and event_vigente:
+    if is_greeting(result, texts) and event_vigente:
         return INTEREST
     if not contact_phone(lead) and any(asks_phone(t) for t in texts):
         return PHONE

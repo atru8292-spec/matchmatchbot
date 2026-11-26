@@ -77,6 +77,8 @@ TIPO = ["muchas!", "con mucho gusto te podemos presentar con una {tipo}"]
 TIPO_LLAMADA = "tienes tiempo para una llamada y platicamos?"
 SUERTE = "Suerte! 😍"
 NOMBRE_EMAIL = "cual es tu nombre completo y tu email?"
+# лид из Telegram, номера нет и просили не больше раза — её вопрос с WhatsApp (2026-11-26)
+NOMBRE_EMAIL_WHATSAPP = "cual es tu nombre completo, tu email y tu whatsapp?"
 CORREO = "cual es correo electronico?"
 # Догон (сейчас выключен, scheduler_enabled=0): её цепочка без дня и часа и без пакетов.
 DOGON = ["Hola! Como estas?", "Estas saliendo con alguien?"]

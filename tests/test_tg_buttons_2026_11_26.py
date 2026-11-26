@@ -86,6 +86,9 @@ def test_phone_in_text(text, want):
     ("cual es tu número?", True),
     ("me das tu celular?", True),
     ("como estas?", False),
+    ("te escribo por whatsapp mañana", False),
+    ("Anna escribe por WhatsApp", False),
+    ("cual es tu nombre completo, tu email y tu whatsapp?", True),
     ("te mando el link del boleto", False),
 ])
 def test_asks_phone(text, want):
@@ -105,6 +108,10 @@ class TestForReply:
     def test_greeting_rag_mode_marker(self):
         res = {"rag_meta": {"fuentes": ["greeting_hola"]}}
         assert kb.for_reply("tg_1", {}, res, ["¡Hola! 🤍"], event_vigente=True) is kb.INTEREST
+
+    def test_other_greeting_ending_with_question_no_buttons(self):
+        msgs = ["Hola, soy Anna 🤍", "Platícame de ti: ¿cómo te llamas y estás soltero?"]
+        assert kb.for_reply("tg_1", {}, GREETING, msgs, event_vigente=True) is None
 
     def test_greeting_without_event_no_buttons(self):
         assert kb.for_reply("tg_1", {}, GREETING, ["¡Hola! 🤍"], event_vigente=False) is None
@@ -237,6 +244,39 @@ class TestSavePhone:
         await main._save_tg_phone(_nm("mi cel 55 1234 5678"))
         save.assert_awaited_once_with("tg_5", "5512345678", overwrite=False)
 
+    async def test_typed_after_ask_then_event_media_marker(self, monkeypatch):
+        # просьба о номере, потом видео ивента (служебная отметка) — номер всё равно сохраняется
+        save = AsyncMock()
+        monkeypatch.setattr(db, "set_contact_phone", save)
+        monkeypatch.setattr(db, "get_conversation_history", AsyncMock(return_value=[
+            {"direction": "inbound", "sender": "lead", "text": "🎉 El evento"},
+            {"direction": "outbound", "sender": "anna", "text": "y me pasas tu whatsapp? por si se pierde el chat 🤍"},
+            {"direction": "outbound", "sender": "anna", "text": "[video ивента отправлено 2026-12-09]"},
+            {"direction": "inbound", "sender": "lead", "text": "55 1234 5678"}]))
+        await main._save_tg_phone(_nm("55 1234 5678"))
+        save.assert_awaited_once_with("tg_5", "5512345678", overwrite=False)
+
+    async def test_ask_in_earlier_bubble_of_same_reply(self, monkeypatch):
+        save = AsyncMock()
+        monkeypatch.setattr(db, "set_contact_phone", save)
+        monkeypatch.setattr(db, "get_conversation_history", AsyncMock(return_value=[
+            {"direction": "outbound", "sender": "anna", "text": "y tu whatsapp?"},
+            {"direction": "outbound", "sender": "anna", "text": "te mando fotos del evento"},
+            {"direction": "inbound", "sender": "lead", "text": "5512345678"}]))
+        await main._save_tg_phone(_nm("5512345678"))
+        save.assert_awaited_once()
+
+    async def test_ask_two_replies_ago_not_counted(self, monkeypatch):
+        save = AsyncMock()
+        monkeypatch.setattr(db, "set_contact_phone", save)
+        monkeypatch.setattr(db, "get_conversation_history", AsyncMock(return_value=[
+            {"direction": "outbound", "sender": "anna", "text": "y tu whatsapp?"},
+            {"direction": "inbound", "sender": "lead", "text": "luego"},
+            {"direction": "outbound", "sender": "anna", "text": "cuantos años tienes?"},
+            {"direction": "inbound", "sender": "lead", "text": "5512345678"}]))
+        await main._save_tg_phone(_nm("5512345678"))
+        save.assert_not_awaited()
+
     async def test_typed_digits_without_ask_ignored(self, monkeypatch):
         save = AsyncMock()
         monkeypatch.setattr(db, "set_contact_phone", save)
@@ -345,3 +385,78 @@ def test_crm_detail_contact_phone_and_email():
 def test_crm_detail_no_extra_data():
     d = mini_api._serialize_lead_detail({"phone": "tg_5", "extra_data": None}, None, [])
     assert d["contactPhone"] is None and d["email"] is None
+
+
+# ===== вторая просьба — в её вопросе про имя и почту =====
+
+class TestNombreEmail:
+    def test_tg_no_phone_asked_once(self, monkeypatch):
+        monkeypatch.setattr(rag, "_salientes", lambda mem, n=None: ["y me pasas tu whatsapp?"])
+        assert agente_tools.nombre_email_texto({"phone": "tg_5"}, {}, "si") == servicio.NOMBRE_EMAIL_WHATSAPP
+
+    def test_tg_asked_twice_plain(self, monkeypatch):
+        monkeypatch.setattr(rag, "_salientes", lambda mem, n=None: ["y tu whatsapp?", "tu whatsapp?"])
+        assert agente_tools.nombre_email_texto({"phone": "tg_5"}, {}, "si") == servicio.NOMBRE_EMAIL
+
+    def test_tg_has_phone_plain(self, monkeypatch):
+        monkeypatch.setattr(rag, "_salientes", lambda mem, n=None: [])
+        lead = {"phone": "tg_5", "extra_data": {"contact_phone": "+52155"}}
+        assert agente_tools.nombre_email_texto(lead, {}, "si") == servicio.NOMBRE_EMAIL
+
+    def test_wa_plain(self, monkeypatch):
+        monkeypatch.setattr(rag, "_salientes", lambda mem, n=None: [])
+        assert agente_tools.nombre_email_texto({"phone": "wa_5215512345678"}, {}, "si") == servicio.NOMBRE_EMAIL
+
+    def test_variant_recognized_as_name_email_question(self):
+        # разбор ответа «имя и почта» узнаёт и новый вопрос (agente/agenda/ai_conversation — endswith)
+        assert servicio.NOMBRE_EMAIL_WHATSAPP.endswith((servicio.NOMBRE_EMAIL, servicio.NOMBRE_EMAIL_WHATSAPP))
+        assert kb.asks_phone(servicio.NOMBRE_EMAIL_WHATSAPP)
+
+
+# ===== ивент без времени: дата всё равно есть =====
+
+def test_event_card_date_without_time():
+    import interes
+    s = {"event_active": "1", "event_date": "2099-12-09", "event_address": "Cancún", "event_start": ""}
+    card = interes.tarjeta_evento(s)
+    assert "diciembre" in card["cuando"]
+    assert "hora" in card and card["lugar"] == "Cancún"
+
+
+def test_event_card_with_time_no_hora_note():
+    import interes
+    s = {"event_active": "1", "event_date": "2099-12-09", "event_address": "Cancún", "event_start": "8:30 PM"}
+    card = interes.tarjeta_evento(s)
+    assert "8:30 PM" in card["cuando"] and "hora" not in card
+
+
+# ===== Google-таблица анкет: телефон лида из Telegram =====
+
+@pytest.mark.asyncio
+class TestAnketaPhone:
+    async def _run(self, monkeypatch, phone, lead):
+        import actions
+        import funnel
+        import gcal
+        from config import settings
+        monkeypatch.setattr(settings, "google_sheet_id", "sheet-test")
+        monkeypatch.setattr(db, "get_lead_by_phone", AsyncMock(return_value=lead))
+        monkeypatch.setattr(funnel, "anketa_ready_to_save", lambda l: True)
+        monkeypatch.setattr(db, "anketa_saved", AsyncMock(return_value=False))
+        monkeypatch.setattr(db, "mark_anketa_saved", AsyncMock())
+        row = AsyncMock()
+        monkeypatch.setattr(gcal, "append_anketa_row", row)
+        await actions.save_anketa_if_complete(phone)
+        return row.await_args.args[2]
+
+    async def test_tg_with_shared_phone(self, monkeypatch):
+        lead = {"phone": "tg_1009982311", "name": "Juan", "extra_data": {"contact_phone": "+52 55 1234 5678"}}
+        assert await self._run(monkeypatch, "tg_1009982311", lead) == "+525512345678"
+
+    async def test_tg_without_phone_empty_not_telegram_id(self, monkeypatch):
+        lead = {"phone": "tg_1009982311", "name": "Juan"}
+        assert await self._run(monkeypatch, "tg_1009982311", lead) == ""
+
+    async def test_wa_unchanged(self, monkeypatch):
+        lead = {"phone": "wa_5215512345678", "name": "Juan"}
+        assert await self._run(monkeypatch, "wa_5215512345678", lead) == "+5215512345678"

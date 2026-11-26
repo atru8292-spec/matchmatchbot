@@ -3023,13 +3023,13 @@ def servicio_paso(lead: dict, mem: dict, user_text: str) -> dict | None:
     # Имя и почта для звонка (её «cual es tu nombre completo y tu email?»): есть почта — Ане
     # (ручной режим и алерт, лиду ничего: время и приглашение делает она).
     # последний ход бота может быть из нескольких пузырей — смотрим, чем он закончился
-    if last.endswith(servicio.NOMBRE_EMAIL) or last.endswith(servicio.CORREO):
+    if last.endswith((servicio.NOMBRE_EMAIL, servicio.NOMBRE_EMAIL_WHATSAPP)) or last.endswith(servicio.CORREO):
         if servicio.no_son_datos(text):
             return _silent(f"лид не дал имя и почту для звонка: «{text[:150]}» — ответь сама",
                            kind=FUERA_DE_BASE)
         nombre, email = servicio.nombre_y_email(text)
         nombre = nombre or estado.get("nombre_completo")
-        if not email and last.endswith(servicio.NOMBRE_EMAIL):
+        if not email and last.endswith((servicio.NOMBRE_EMAIL, servicio.NOMBRE_EMAIL_WHATSAPP)):
             if nombre:
                 estado["nombre_completo"] = nombre
             return _result([servicio.CORREO], rag_estado=estado)

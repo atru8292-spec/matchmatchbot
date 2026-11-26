@@ -339,8 +339,9 @@ class Turno:
         self.suyos.append(conf)
         if lead_q.get("email"):
             return {"ok": True, "texto_confirmacion": conf, "siguiente": "enviar_link"}
-        self.suyos.append(servicio.NOMBRE_EMAIL)
-        return {"ok": True, "texto_confirmacion": conf, "siguiente_texto_de_anna": servicio.NOMBRE_EMAIL,
+        pregunta = nombre_email_texto(lead_q, self.mem, self.texto)
+        self.suyos.append(pregunta)
+        return {"ok": True, "texto_confirmacion": conf, "siguiente_texto_de_anna": pregunta,
                 "nota": "Manda texto_confirmacion y siguiente_texto_de_anna tal cual, cada uno aparte."}
 
     def _consintio(self, dt: datetime) -> bool:
@@ -446,6 +447,15 @@ def _whatsapp(lead: dict, mem: dict, texto: str, rama: str) -> dict:
     # пора: её приветствие уже ушло (ответ после шаблона) или уже понятно, что ему интересно
     pronto = bool(ya.get("presentacion") or ya.get("auto_saludo")) or rama != "sin_definir"
     return {"falta": True, "veces_que_lo_pediste": veces, "pidelo_ahora": veces == 0 and pronto}
+
+
+def nombre_email_texto(lead: dict, mem: dict, texto: str | None) -> str:
+    """Её вопрос про имя и почту при записи. Лид из Telegram без номера, номер просили не больше
+    раза — с WhatsApp: второй и последний раз (решение владелицы 2026-11-26)."""
+    w = _whatsapp(lead, mem, texto or "", "agencia")
+    if w.get("falta") and w.get("veces_que_lo_pediste", 0) < 2:
+        return servicio.NOMBRE_EMAIL_WHATSAPP
+    return servicio.NOMBRE_EMAIL
 
 
 # Её фраза о номере, если модель в нужный ход не попросила сама (страховка кодом, 2026-11-26)
@@ -1379,8 +1389,8 @@ async def _paso_respaldo(t: Turno) -> list[str]:
         return []
     if falta is None:
         if t.reserva or lead.get("videocall_event_id"):
-            return [] if lead.get("email") or t._paso_no_toca("nombre_email", [servicio.NOMBRE_EMAIL]) \
-                else [servicio.NOMBRE_EMAIL]
+            pregunta = nombre_email_texto(lead, t.mem, t.texto)
+            return [] if lead.get("email") or t._paso_no_toca("nombre_email", [pregunta]) else [pregunta]
         if not t.slots:
             try:
                 await t.horarios_libres()
@@ -1505,7 +1515,7 @@ async def preparar(t: Turno) -> dict:
     evento = t.tipo() == "evento"
     for n in ("anketa_evento" if evento else "anketa", "fotos", "invitacion_evento" if evento else "invitacion",
               "nombre_email"):
-        ts = _textos()[n]
+        ts = [nombre_email_texto(t.lead, t.mem, t.texto)] if n == "nombre_email" else _textos()[n]
         if t._paso_no_toca(n, ts) is None:
             t.listos[n] = ts
     if t.email_nuevo and (lead.get("videocall_event_id") or t.reserva) and not t.link:
@@ -1755,8 +1765,10 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
             burb.append(falta_p)                                   # модель так и не добавила шаг — кодом
     mensajes = list(saludo or []) + sin_invertidos(t, burb)
     rama = {"evento": "evento", "servicio": "agencia"}.get(ruta, "sin_definir")
-    if mensajes and not saludo and _whatsapp(lead, mem, texto, rama).get("pidelo_ahora") \
+    if mensajes and not saludo and not t.link and not _DESPIDE_RE.search(texto) \
+            and _whatsapp(lead, mem, texto, rama).get("pidelo_ahora") \
             and not any(tg_keyboards.asks_phone(m) for m in mensajes if isinstance(m, str)):
+        # не на прощании / «не интересно» и не когда звонок уже записан и данные отправлены
         # номер лида из Telegram — обязательно (решение владелицы 2026-11-26: «лида надо запомнить»):
         # модель не попросила сама — её фраза кодом, последней; кнопку «поделиться» поставит main
         mensajes.append(PIDE_WHATSAPP)

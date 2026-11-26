@@ -652,7 +652,7 @@ async def _reservar(lead: dict, dt: datetime, now: datetime, mem: dict | None = 
         return _res(msgs, agenda=info, agenda_error=True)
     if res.outcome in (booking.Outcome.BOOKED, booking.Outcome.RESCHEDULED, booking.Outcome.SAME):
         # её порядок: время, потом имя и почта (если почты ещё нет)
-        ya_pedido = any((m.get("text") or "").strip().endswith(servicio.NOMBRE_EMAIL)
+        ya_pedido = any((m.get("text") or "").strip().endswith((servicio.NOMBRE_EMAIL, servicio.NOMBRE_EMAIL_WHATSAPP))
                         for m in (mem or {}).get("prior") or [] if memory.autor(m) == "anna_bot")
         if not lead.get("email") and not ya_pedido:
             msgs.append(servicio.NOMBRE_EMAIL)
@@ -753,7 +753,7 @@ async def paso(lead: dict, mem: dict, user_text: str, agencia: bool, llamada: st
         return None        # повторное «ok», имя и почта и прочее — как раньше, второй записи нет
 
     # Шаг «имя и почта» (её «cual es tu nombre completo y tu email?») — как раньше, servicio_paso.
-    if last.endswith(servicio.NOMBRE_EMAIL) or last.endswith(servicio.CORREO):
+    if last.endswith((servicio.NOMBRE_EMAIL, servicio.NOMBRE_EMAIL_WHATSAPP)) or last.endswith(servicio.CORREO):
         return None
 
     # 4. Согласие на приглашение («sí», «ok», «va», «llámame», «Ok, si tengo tiempo para una llamada»),
