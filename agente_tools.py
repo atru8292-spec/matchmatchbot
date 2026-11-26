@@ -614,7 +614,8 @@ _PRECIO_RE = re.compile(r"\bcu[aá]nto\s+(?:cuesta|sale|vale|es|cobran)|\bprecio
 
 def textos_por_pregunta(texto: str, tipo: str, settings: dict) -> dict:
     """Её готовые тексты на частые вопросы, по словам лида (не по поиску по базе): «как работает подбор»,
-    «фото девушек», «сколько стоит» пока интерес не ясен (обе цены)."""
+    «фото девушек», «сколько стоит» пока интерес не ясен (что такое ивент и подбор и цена каждого). Если по
+    переписке ясно, про что он (ветка ивента или подбора), — подсказки про обе цены нет: модель отвечает про своё."""
     out: dict = {}
     if _COMO_FUNCIONA_SERV_RE.search(texto):
         out["como_funciona"] = _textos()["como_funciona"]
@@ -624,8 +625,12 @@ def textos_por_pregunta(texto: str, tipo: str, settings: dict) -> dict:
     if _PRECIO_RE.search(texto) and tipo == "sin_definir" and interes.evento_vigente(settings):
         precio_ev = agente.render("[event_precio]", settings)
         if precio_ev:
-            out["precio_ambos"] = [f"el evento cuesta {precio_ev}, y la busqueda personalizada se depende de tus "
-                                   "necesidades"]
+            # просто «сколько стоит», из переписки не ясно, про что: что такое каждое и цена (владелица 2026-11-26)
+            out["precio_ambos"] = [
+                f"el evento es una noche para conocer en persona a mujeres eslavas solteras, el boleto cuesta {precio_ev}",
+                "y la busqueda personalizada es cuando yo te presento mujeres que selecciono especialmente para ti, "
+                "el costo depende de tus necesidades",
+                "que te interesa mas?"]
     return out
 
 

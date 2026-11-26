@@ -151,7 +151,9 @@ def test_fotos_chicas_by_route():
 
 def test_precio_both_only_when_route_unknown():
     out = at.textos_por_pregunta("cuanto cuesta?", "sin_definir", S_EV)
-    assert "6,000" in out["precio_ambos"][0] and "depende" in out["precio_ambos"][0]
+    ev, serv, q = out["precio_ambos"]
+    assert "6,000" in ev and "noche para conocer" in ev
+    assert "depende" in serv and "te presento" in serv and q.endswith("?")
     assert at.textos_por_pregunta("cuanto cuesta?", "evento", S_EV) == {}
     assert at.textos_por_pregunta("cuanto cuesta?", "sin_definir", {**S_EV, "event_active": "0"}) == {}
 
