@@ -1520,6 +1520,68 @@ async def pipeline_leads(stages: list[str], limit: int = 50) -> tuple[list[dict]
     return [dict(r) for r in rows], int(total or 0)
 
 
+async def report_month(start, end) -> dict:
+    """Месячный отчёт CRM (2026-11-26): сырые цифры за [start, end). Созвоны (lead_calls) — если таблица есть."""
+    pool = _get_pool()
+    out: dict = {}
+    try:
+        out["leads"] = dict(await pool.fetchrow(
+            "SELECT count(*) AS total, count(*) FILTER (WHERE phone LIKE 'tg\\_%') AS telegram "
+            "FROM leads WHERE created_at >= $1 AND created_at < $2", start, end))
+        out["reached"] = {r["to_stage"]: int(r["n"]) for r in await pool.fetch(
+            "SELECT to_stage, count(DISTINCT lead_phone) AS n FROM funnel_events "
+            "WHERE changed_at >= $1 AND changed_at < $2 GROUP BY to_stage", start, end)}
+        out["days_to_buy"] = await pool.fetchval(
+            "SELECT avg(EXTRACT(epoch FROM fe.changed_at - l.created_at) / 86400) FROM funnel_events fe "
+            "JOIN leads l ON l.phone = fe.lead_phone WHERE fe.to_stage IN ('client_agency','event_attended') "
+            "AND fe.changed_at >= $1 AND fe.changed_at < $2", start, end)
+        has_calls = await pool.fetchval("SELECT to_regclass('public.lead_calls') IS NOT NULL")
+        if has_calls:
+            out["calls"] = {(r["outcome"] or "none"): int(r["n"]) for r in await pool.fetch(
+                "SELECT outcome, count(*) AS n FROM lead_calls WHERE call_at >= $1 AND call_at < $2 GROUP BY outcome",
+                start, end)}
+            out["by_manager"] = [dict(r) for r in await pool.fetch(
+                "SELECT COALESCE(created_by, '—') AS name, count(*) AS calls, "
+                "count(*) FILTER (WHERE outcome = 'bought') AS bought FROM lead_calls "
+                "WHERE call_at >= $1 AND call_at < $2 GROUP BY 1 ORDER BY 2 DESC", start, end)]
+            calls_union = ("SELECT lead_phone, outcome_reason AS reason, NULL::numeric AS amount, outcome FROM lead_calls "
+                           "WHERE call_at >= $1 AND call_at < $2 UNION ALL ")
+        else:
+            out["calls"], out["by_manager"] = {}, []
+            calls_union = ""
+        # итоги сделок: из созвонов и из воронки (перенос в «Купил» / «Не купил» с суммой или причиной)
+        deals = calls_union + (
+            "SELECT lead_phone, meta->>'reason' AS reason, NULLIF(meta->>'amount','')::numeric AS amount, "
+            "CASE WHEN to_stage = 'lost' THEN 'not_bought' ELSE 'bought' END AS outcome FROM funnel_events "
+            "WHERE to_stage IN ('lost','client_agency','event_attended') AND changed_at >= $1 AND changed_at < $2")
+        out["reasons"] = [dict(r) for r in await pool.fetch(
+            f"SELECT reason, count(DISTINCT lead_phone) AS n FROM ({deals}) d WHERE outcome = 'not_bought' "
+            "AND reason IS NOT NULL AND reason <> '' GROUP BY reason ORDER BY 2 DESC LIMIT 10", start, end)]
+        out["amount"] = await pool.fetchval(
+            f"SELECT COALESCE(sum(a), 0) FROM (SELECT lead_phone, max(amount) AS a FROM ({deals}) d "
+            "WHERE outcome = 'bought' GROUP BY lead_phone) x", start, end)
+    except Exception:
+        logger.exception("report_month failed: %s..%s", start, end)
+        raise
+    return out
+
+
+async def report_trend(since) -> list[dict]:
+    """Лиды и покупки по месяцам с since (для строки «по месяцам» в отчёте)."""
+    try:
+        rows = await _get_pool().fetch(
+            "SELECT to_char(m, 'YYYY-MM') AS month, "
+            "(SELECT count(*) FROM leads WHERE created_at >= m AND created_at < m + interval '1 month') AS leads, "
+            "(SELECT count(DISTINCT lead_phone) FROM funnel_events WHERE to_stage IN ('client_agency','event_attended') "
+            " AND changed_at >= m AND changed_at < m + interval '1 month') AS bought "
+            "FROM generate_series(date_trunc('month', $1::timestamptz), date_trunc('month', now()), interval '1 month') m "
+            "ORDER BY m", since)
+    except Exception:
+        logger.exception("report_trend failed")
+        raise
+    return [dict(r) for r in rows]
+
+
 async def set_deal(phone: str, deal: dict) -> None:
     """Итог сделки из CRM (купил / не купил, сумма, причина) → extra_data.deal (без новой колонки)."""
     try:
