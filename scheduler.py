@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import actions
+import confirmacion
 import db
 import escalation
 import funnel
@@ -406,8 +407,12 @@ async def run_call_reminders(now: datetime | None = None) -> int:
             logger.exception("call reminder [%s]: календарь не прочитался — не напоминаю", phone)
             continue
         try:
-            ok = await sender.send(phone, [CALL_REMINDER_TEXT.format(hora=hora_ana(call_at))])
+            # Telegram — с кнопками «Confirmo / Cambiar horario / Cancelar» (шаг 3, 2026-11-26)
+            await confirmacion.antes_de_enviar(phone, call_at, now)
+            ok = await sender.send(phone, [CALL_REMINDER_TEXT.format(hora=hora_ana(call_at))],
+                                   keyboard=confirmacion.teclado_para(phone))
             if ok == 0:
+                await confirmacion.no_enviado(phone)
                 continue      # Wazzup не принял — повторим на следующем тике
             await db.mark_videocall_reminded(phone)
             sent += 1
@@ -427,6 +432,11 @@ async def run_call_reminder_loop() -> None:
         except Exception as e:
             logger.exception("run_call_reminders упал")
             await escalation.notify_error("scheduler.call_reminder", repr(e))
+        try:
+            await confirmacion.alertar_sin_respuesta()      # «не подтвердил» за час до звонка
+        except Exception as e:
+            logger.exception("alertar_sin_respuesta упал")
+            await escalation.notify_error("scheduler.call_confirm", repr(e))
         await asyncio.sleep(CALL_REMINDER_TICK_SEC)
 
 

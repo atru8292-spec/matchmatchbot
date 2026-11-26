@@ -622,6 +622,52 @@ async def notify_videocall_booked(lead: dict, when_text: str, assignee: str | No
     await _send_business_alert(text, videocall_action_kb(phone) if phone else None, phone=(lead or {}).get("phone"))
 
 
+_CONFIRM_TITULO = {
+    "confirmo": "✅ Подтвердил звонок",
+    "cambiar": "🕐 Просит перенести звонок — бот предлагает другое время",
+    "cancelar": "❌ Отменил звонок",
+    "sin_respuesta": "⚠️ Не подтвердил звонок (до звонка меньше часа). Звонок не отменён",
+}
+
+
+async def _confirm_recipients(phone: str | None) -> tuple[str, ...]:
+    """Подтверждение звонка: всем (команде); лид-тестер (SILENT_BYPASS_PHONES, тестеры TG, тестовые номера из
+    мини-CRM) — только в чат разработки («на тестах только мне», владелица 2026-11-26)."""
+    import db
+    from phones import canonical_phone
+    try:
+        testers = await db.bypass_phone_set()
+    except Exception:
+        logger.exception("тестовые номера не прочитались — только ENV")
+        testers = settings.silent_bypass_set
+    if phone and canonical_phone(phone) in testers:
+        dev = (settings.tg_alerts_chat_id or "").strip()
+        return (dev,) if dev else ()
+    return alert_recipients(phone)
+
+
+async def notify_call_confirm(lead: dict, accion: str, call_at=None, *, manual: bool = False,
+                              calendario_ok: bool = True) -> int:
+    """Ответ лида на утреннее напоминание о звонке (confirmacion.py) или его отсутствие."""
+    from zoneinfo import ZoneInfo
+    extra = (lead or {}).get("extra_data") if isinstance((lead or {}).get("extra_data"), dict) else {}
+    when = call_at.astimezone(ZoneInfo("America/Mexico_City")).strftime("%d.%m %H:%M") if call_at else "?"
+    lines = [_CONFIRM_TITULO.get(accion, accion), _lead_name(lead), f"🕐 {when} (CDMX)"]
+    if extra.get("videocall_assignee"):
+        lines.append(f"👤 Ведёт: {extra['videocall_assignee']}")
+    if manual:
+        lines.append("✋ Ручной режим: бот лиду не ответил и звонок не трогал")
+    elif accion == "cancelar":
+        lines.append("Из календаря убрано" if calendario_ok else "⚠️ Из календаря НЕ убралось — убери руками")
+    lines.append(f"👉 Написать: {_wa_link((lead or {}).get('phone', ''), lead)}")
+    text = "\n".join(lines)
+    ok = 0
+    for chat_id in await _confirm_recipients((lead or {}).get("phone")):
+        if await _send_telegram(settings.tg_manager_bot_token, chat_id, text):
+            ok += 1
+    return ok
+
+
 async def notify_admins(text: str, exclude_id: int | None = None) -> None:
     """Сообщение в личку всем админам менеджер-бота (TG_MANAGER_ADMIN_IDS), кроме exclude_id.
     Для управления ботом (пауза/включение) и сводки «пауза». Сбой к одному не мешает другим."""

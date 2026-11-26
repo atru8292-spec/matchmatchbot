@@ -42,7 +42,9 @@ RESET_SQL = """UPDATE leads SET name=NULL, last_name=NULL, interest=NULL, age=NU
   marital_status=NULL, desired_partner_age=NULL, selected_service=NULL, budget_signal=NULL,
   invitation_sent_at=NULL, videocall_at=NULL, videocall_reminded_at=NULL, videocall_event_id=NULL,
   memoria_resumen=NULL, memoria_hasta_message_id=NULL, memoria_mensajes=NULL,
-  memoria_updated_at=NULL, rag_estado='{}', updated_at=now() WHERE phone=$1"""
+  memoria_updated_at=NULL, rag_estado='{}',
+  extra_data=COALESCE(extra_data, '{}'::jsonb) - 'call_confirm' - 'videocall_meet' - 'videocall_calendar',
+  updated_at=now() WHERE phone=$1"""
 BACKUP_TABLES = ("messages", "funnel_events", "lead_photos", "manager_actions")
 
 

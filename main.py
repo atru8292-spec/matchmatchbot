@@ -22,6 +22,7 @@ import agenda
 import ai
 import ai_conversation
 import booking
+import confirmacion
 import db
 import encuesta
 import escalation
@@ -316,6 +317,17 @@ async def _process_burst_impl(phone: str) -> None:
         except Exception as e:
             logger.exception("отзыв после ивента [%s] не записался — обычный путь", phone)
             await escalation.notify_error("main.encuesta", repr(e), phone)
+
+    # Ответ на утреннее напоминание о звонке (кнопки Telegram, шаг 3, 2026-11-26): подтвердил / отменил — без
+    # модели; «cambiar horario» — алерт и дальше обычный путь (перенос ведёт AI)
+    if (not whitelisted and not lead.get("do_not_contact")
+            and not (bot_paused and canonical_phone(phone) not in bypass_phones)):
+        try:
+            if await confirmacion.manejar(phone, lead, combined, manual=filters._manual_active(lead)):
+                return
+        except Exception as e:
+            logger.exception("подтверждение звонка [%s] упало — обычный путь", phone)
+            await escalation.notify_error("main.confirmacion", repr(e), phone)
 
     decision = filters.decide(lead, whitelisted, combined, phone,
                               bypass_phones, whitelist_no_alert=wl_no_alert,
@@ -1474,7 +1486,7 @@ async def _save_tg_phone(nm) -> None:
     Нажатая кнопка прячет клавиатуру сама — помечаем, что убирать нечего. Сбой — лог и алерт,
     сообщение лида уже сохранено и уйдёт в разбор как обычно."""
     shared = (nm.media_info or {}).get("contact_phone")
-    if shared or nm.user_text in tg_keyboards.INTEREST_LABELS:
+    if shared or nm.user_text in tg_keyboards.INTEREST_LABELS or nm.user_text in confirmacion.LABELS:
         tg_keyboards.closed(nm.phone)
     number = shared or tg_keyboards.phone_in_text(nm.user_text)
     if not number:
@@ -1645,4 +1657,4 @@ def _tg_no_more_coming(nm) -> bool:
         return False
     info = nm.media_info or {}
     return bool(info.get("is_start") or info.get("contact_phone")
-                or nm.user_text in tg_keyboards.INTEREST_LABELS)
+                or nm.user_text in tg_keyboards.INTEREST_LABELS or nm.user_text in confirmacion.LABELS)

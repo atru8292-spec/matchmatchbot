@@ -865,6 +865,9 @@ async def due_videocall_reminders(window_start, window_end, limit: int = 30) -> 
             "  AND l.videocall_at >= $1 AND l.videocall_at <= $2 "
             "  AND l.mode = 'auto' AND COALESCE(l.do_not_contact, false) = false "
             "  AND w.phone IS NULL "
+            # Telegram — только утреннее напоминание с кнопками (confirmacion.py): один флаг videocall_reminded_at,
+            # напоминание за 2 ч его бы опередило и кнопок бы не было (ревью 2026-11-26)
+            "  AND l.phone NOT LIKE 'tg\\_%' "
             "ORDER BY l.videocall_at ASC LIMIT $3",
             window_start, window_end, limit,
         )
@@ -894,6 +897,52 @@ async def due_call_reminders(window_start, window_end, limit: int = 30) -> list[
         logger.exception("due_call_reminders failed")
         raise
     return [dict(r) for r in rows]
+
+
+async def set_call_confirm(phone: str, estado: dict) -> None:
+    """Состояние подтверждения звонка → extra_data.call_confirm (confirmacion.py, без новой колонки, 2026-11-26)."""
+    try:
+        await _get_pool().execute(
+            "UPDATE leads SET extra_data = COALESCE(extra_data, '{}'::jsonb) "
+            "|| jsonb_build_object('call_confirm', $2::jsonb), updated_at = now() WHERE phone = $1",
+            phone, estado)   # jsonb-кодек пула сам делает json.dumps
+    except Exception:
+        logger.exception("set_call_confirm failed: phone=%s", phone)
+        raise
+
+
+async def clear_videocall_booking(phone: str) -> None:
+    """Лид отменил звонок (confirmacion.py): снять бронь — время, событие, ссылку, отметку напоминания.
+    Кто вёл и календарь в extra_data остаются (история); ссылку Meet убираем — к новой брони она не относится."""
+    try:
+        await _get_pool().execute(
+            "UPDATE leads SET videocall_at = NULL, videocall_event_id = NULL, calendar_link = NULL, "
+            "videocall_reminded_at = NULL, extra_data = COALESCE(extra_data, '{}'::jsonb) - 'videocall_meet', "
+            "updated_at = now() WHERE phone = $1", phone)
+    except Exception:
+        logger.exception("clear_videocall_booking failed: phone=%s", phone)
+        raise
+
+
+async def due_call_confirm_alerts(now, until, limit: int = 30) -> list[dict]:
+    """Ждут подтверждения звонка, который начнётся в (now, until] — для алерта «не подтвердил»."""
+    try:
+        rows = await _get_pool().fetch(
+            "SELECT phone, whatsapp_name, name, videocall_at, extra_data FROM leads "
+            "WHERE extra_data->'call_confirm'->>'estado' = 'pendiente' "
+            "  AND COALESCE((extra_data->'call_confirm'->>'alertado')::boolean, false) = false "
+            "  AND videocall_at > $1 AND videocall_at <= $2 ORDER BY videocall_at LIMIT $3",
+            now, until, limit)
+    except Exception:
+        logger.exception("due_call_confirm_alerts failed")
+        raise
+    out = []
+    for r in rows:
+        d = dict(r)
+        if isinstance(d.get("extra_data"), str):
+            d["extra_data"] = json.loads(d["extra_data"])
+        out.append(d)
+    return out
 
 
 async def mark_videocall_reminded(phone: str) -> None:
