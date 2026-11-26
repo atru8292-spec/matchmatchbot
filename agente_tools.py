@@ -458,8 +458,55 @@ def nombre_email_texto(lead: dict, mem: dict, texto: str | None) -> str:
     return servicio.NOMBRE_EMAIL
 
 
+def descripcion_evento(lead: dict, mem: dict, ruta: str, settings: dict) -> list[str]:
+    """Её описание ивента (greeting_event без «Hola, soy Anna» и анкеты), с реальными датой и местом:
+    лид после общего приветствия выбрал ивент, ивент впереди, описание ещё не звучало. Иначе []."""
+    ya = mem.get("ya_hecho") or {}
+    if ruta != "evento" or not interes.evento_vigente(settings) or not ya.get("presentacion"):
+        return []
+    out = [agente.render(b, settings) for b in rag._desc_evento(mem, mem.get("by_id") or {})]
+    return [b.strip() for b in out if b and b.strip()]
+
+
+# Фразы, отсылающие к странице/ссылке, — только если сама ссылка в этом ответе есть (2026-11-26:
+# «en la pagina del boleto puedes ver fotos» без ссылки — «а что за ссылка?»)
+# только страница/ссылка ивента: «link» звонка («te mando el link» — LINK_LUEGO) — законно (регресс 2026-11-26)
+_PAGINA_RE = re.compile(r"\bp[aá]gina\b|\b(?:link|enlace|liga)\s+(?:del?|para\s+(?:el|tu))\s+(?:boleto|evento)\b",
+                        re.IGNORECASE)
+
+
+def sin_pagina_sin_link(mensajes: list) -> list:
+    textos = [m for m in mensajes if isinstance(m, str)]
+    if any(rag._URL_RE.search(m) for m in textos):
+        return mensajes
+    out = []
+    for m in mensajes:
+        if isinstance(m, str) and _PAGINA_RE.search(m):
+            # кусок до смайлика — тоже отдельная фраза («…9 de diciembre 😊 en la pagina…»)
+            partes = _FRASE_RE.split(m)
+            m = " ".join(p for p in partes if p.strip() and not _PAGINA_RE.search(p)).strip()
+            if not m:
+                continue
+        out.append(m)
+    return out
+
+
+_FRASE_RE = re.compile(r"(?<=[.!?])\s+|(?<=[\U0001F300-\U0001FAFF☀-➿❤️])\s+")
+
+
+def pregunta_al_final(result: dict) -> None:
+    """Если после ответа уйдут видео/фото ивента — просьба о номере (с кнопкой) переезжает в
+    after_media: она должна быть последней, под ней кнопка «поделиться» (2026-11-26)."""
+    if not (result.get("send_event_video") or result.get("send_event_photo")):
+        return
+    msgs = list(result.get("messages") or [])
+    if msgs and isinstance(msgs[-1], str) and tg_keyboards.asks_phone(msgs[-1]) and len(msgs) > 1:
+        result["messages"] = msgs[:-1]
+        result["after_media"] = list(result.get("after_media") or []) + [msgs[-1]]
+
+
 # Её фраза о номере, если модель в нужный ход не попросила сама (страховка кодом, 2026-11-26)
-PIDE_WHATSAPP = "y me pasas tu whatsapp? por si se pierde el chat 🤍"
+PIDE_WHATSAPP = "y me pasas tu número? asi te tengo agendado 🤍"  # её выбор 2026-11-26: номер, не «WhatsApp»
 
 
 def _textos_enviados(mem: dict) -> list[str]:
@@ -1716,6 +1763,13 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     if saludo and not set(agente.faltan_datos(lead_turno)) & set(_DATOS):
         # он уже дал все данные в этом сообщении — анкету из приветствия не спрашивать (A08, 2026-11-01)
         saludo = [b for b in saludo if not _pide_datos(b, set(_DATOS))]
+    es_saludo = bool(saludo)
+    if not saludo:
+        # выбрал ивент после общего приветствия — её описание ивента дословно, первым (решение владелицы
+        # 2026-11-26: «надо красиво сказать, что там знакомство»); модель видит его как уже отправленное
+        saludo = descripcion_evento(lead_turno, mem, ruta, settings)
+        if saludo:
+            meta["fuentes"].append("descripcion_evento")
     t = Turno(lead_turno, mem, texto, ruta, settings, recs, cost)
     t.escribe_otro = situaciones.asistente(texto) or _lead_dijo_antes(mem, situaciones.asistente)
     if saludo and t.escribe_otro:
@@ -1763,9 +1817,9 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
             falta_p = None
         if falta_p and not revisar(t, [falta_p], interes.tarjeta_evento(settings)):
             burb.append(falta_p)                                   # модель так и не добавила шаг — кодом
-    mensajes = list(saludo or []) + sin_invertidos(t, burb)
+    mensajes = sin_pagina_sin_link(list(saludo or []) + sin_invertidos(t, burb))
     rama = {"evento": "evento", "servicio": "agencia"}.get(ruta, "sin_definir")
-    if mensajes and not saludo and not t.link and not _DESPIDE_RE.search(texto) \
+    if mensajes and not es_saludo and not t.link and not _DESPIDE_RE.search(texto) \
             and _whatsapp(lead, mem, texto, rama).get("pidelo_ahora") \
             and not any(tg_keyboards.asks_phone(m) for m in mensajes if isinstance(m, str)):
         # не на прощании / «не интересно» и не когда звонок уже записан и данные отправлены
@@ -1812,4 +1866,5 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         if not ya.get("foto_enviada") and out.get("foto_evento"):
             result["send_event_photo"] = True
         await rag._attach_media_captions(result, lead)
+    pregunta_al_final(result)
     return result

@@ -572,3 +572,72 @@ def test_start_marked():
 def test_plain_hola_not_start():
     nm = tg_channel.normalize_update(_upd(text="hola"))
     assert not (nm.media_info or {}).get("is_start")
+
+
+# ===== описание ивента, ссылка без ссылки, номер после видео =====
+
+GE = {"greeting_event": {"contenido_es": (
+    "Hola, soy Anna, fundadora de Match Match Agency 🤍\n\n"
+    "El [event_weekday] [event_date] tenemos Slavic-Latino Connect Night en [event_address]: una noche para "
+    "conocer en persona a mujeres eslavas solteras que buscan una relación seria. [event_theme_phrase]\n\n"
+    "Platícame de ti: ¿cómo te llamas, cuántos años tienes, a qué te dedicas y estás soltero? 🤍")}}
+EV = {"event_active": "1", "event_date": "2099-12-09", "event_address": "Cancún", "event_theme_phrase": ""}
+
+
+class TestDescripcionEvento:
+    def _mem(self, prior=(), presentacion=True):
+        return {"by_id": GE, "ya_hecho": {"presentacion": presentacion},
+                "prior": [{"direction": "outbound", "sender": "anna", "text": t} for t in prior]}
+
+    def test_description_rendered_once(self):
+        d = agente_tools.descripcion_evento({}, self._mem(), "evento", EV)
+        assert len(d) == 1 and "Slavic-Latino Connect Night en Cancún" in d[0]
+        assert "conocer en persona" in d[0] and "[" not in d[0] and "Platícame" not in d[0]
+
+    def test_not_for_agency_route(self):
+        assert agente_tools.descripcion_evento({}, self._mem(), "servicio", EV) == []
+
+    def test_not_before_greeting(self):
+        assert agente_tools.descripcion_evento({}, self._mem(presentacion=False), "evento", EV) == []
+
+    def test_not_twice(self):
+        mem = self._mem(prior=["El miércoles tenemos Slavic-Latino Connect Night en Cancún: una noche…"])
+        assert agente_tools.descripcion_evento({}, mem, "evento", EV) == []
+
+    def test_not_when_event_past(self):
+        assert agente_tools.descripcion_evento({}, self._mem(), "evento", {**EV, "event_date": "2000-01-01"}) == []
+
+
+class TestSinPagina:
+    def test_drops_page_sentence_without_url(self):
+        out = agente_tools.sin_pagina_sin_link(
+            ["el evento es el 9 de diciembre 😊 en la pagina del boleto puedes ver fotos y videos.", "y tu whatsapp?"])
+        assert out == ["el evento es el 9 de diciembre 😊", "y tu whatsapp?"]
+
+    def test_keeps_when_url_present(self):
+        msgs = ["en la pagina del boleto ves todo:", "https://www.rusaencdmx.com/x"]
+        assert agente_tools.sin_pagina_sin_link(msgs) == msgs
+
+    def test_bubble_only_page_removed(self):
+        assert agente_tools.sin_pagina_sin_link(["te paso el link del boleto luego.", "ok"]) == ["ok"]
+
+    def test_call_link_promise_kept(self):
+        msgs = ["Listo, en un ratito te mando el link 🤍"]
+        assert agente_tools.sin_pagina_sin_link(msgs) == msgs
+
+
+class TestPreguntaAlFinal:
+    def test_phone_ask_moves_after_media(self):
+        r = {"messages": ["descripcion", "anketa", "y me pasas tu whatsapp?"], "send_event_video": True}
+        agente_tools.pregunta_al_final(r)
+        assert r["messages"] == ["descripcion", "anketa"] and r["after_media"] == ["y me pasas tu whatsapp?"]
+
+    def test_no_media_unchanged(self):
+        r = {"messages": ["a", "y me pasas tu whatsapp?"]}
+        agente_tools.pregunta_al_final(r)
+        assert r["messages"] == ["a", "y me pasas tu whatsapp?"] and "after_media" not in r
+
+    def test_only_bubble_stays(self):
+        r = {"messages": ["y me pasas tu whatsapp?"], "send_event_photo": True}
+        agente_tools.pregunta_al_final(r)
+        assert r["messages"] == ["y me pasas tu whatsapp?"]
