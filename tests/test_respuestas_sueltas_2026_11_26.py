@@ -222,3 +222,26 @@ def test_reask_ok_when_he_asks_for_call():
 def test_untouched_when_not_asked_before():
     t = _turno("ok jaja", "hola, como estas?")
     assert at.sin_redoblar_datos(t, ["eres soltero?"]) == ["eres soltero?"]
+
+
+# ───── не про дело — ответить по-человечески, ничего не продавать (владелица 2026-11-26) ─────
+
+@pytest.mark.parametrize("texto,want", [
+    ("jaja ok", True), ("Ok creo que me retiro de molestarte jaja", True), ("👍", True), ("oye tienes planes hoy?", True),
+    ("si", False), ("ok", False), ("gracias", False), ("cuanto cuesta?", False), ("35 abogado", False),
+    ("Pero soy Argentino y igual se puede", False), ("donde es?", False),
+])
+def test_charla(texto, want):
+    assert at.charla(texto) is want
+
+
+def test_sin_venta_drops_asks_keeps_human_part():
+    t = _turno("jaja ok", ANK)
+    out = at.sin_venta(t, ["jaja 😊 eres soltero?", "y me pasas tu número? asi te tengo agendado"])
+    assert out == ["jaja 😊"]
+
+
+@pytest.mark.parametrize("texto", ["lo voy a pensar", "¿Cómo hay que ir vestido?", "son religiosas?", "son altas?",
+                                   "les gusta cocinar?", "no tengo tiempo"])
+def test_on_topic_not_charla(texto):
+    assert at.charla(texto) is False

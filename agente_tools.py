@@ -649,6 +649,54 @@ def textos_por_pregunta(texto: str, tipo: str, settings: dict) -> dict:
     return out
 
 
+# Слова «про дело»: ивент, подбор, цена, девушки, звонок, его данные… Нет ни одного — он пишет не про дело.
+_DE_NEGOCIO_RE = re.compile(
+    r"evento|boleto|precio|cuest|costo|pago|pagar|chica|mujer|eslava|rusa|agencia|servicio|b[uú]squeda|busco|pareja|"
+    r"novia|esposa|cita|llamada|video|foto|soltero|casad|divorciad|edad|años|trabaj|dedic|profesi|cancun|cdmx|"
+    r"d[oó]nde|cu[aá]ndo|c[oó]mo\s+funciona|lugar|fecha|hora|inscrib|registr|n[uú]mero|whats|correo|email|instagram|"
+    r"se\s+puede|puedo|vivo|pa[ií]s|ciudad|extranjer|argentin|gracias",
+    re.IGNORECASE)
+# вопросы про ивент без слова «evento»: как одеться, что взять, что входит, сколько длится, на каком языке
+_SOBRE_EVENTO_SIN_PALABRA_RE = re.compile(r"vestid|ropa|llevar|hay\s+que|incluye|dura\b|tarda|idioma|hablan|necesit",
+                                          re.IGNORECASE)
+# вопрос лично к Ане (2-е лицо ед. ч.)
+_A_ELLA_RE = re.compile(r"\b(?:tienes|t[uú]|est[aá]s|vas|haces|eres|te\s+gusta|quieres|andas|sales)\b", re.IGNORECASE)
+# чистый ответ на вопрос бота («si», «claro», «ok», «no») — не болтовня: дальше обычный шаг
+_RESPUESTA_CORTA_RE = re.compile(r"^\W*(?:s[ií]+|sip|claro|va|dale|perfecto|de\s+acuerdo|listo|sale|por\s+supuesto|ok|okay|"
+                                 r"no|nop|nel)\W*$", re.IGNORECASE)
+
+
+def charla(texto: str) -> bool:
+    """Сообщение не про дело: короткое, без слов про ивент/подбор/данные/звонок, без цифр и без вопроса о нас
+    («jaja ok», «me retiro de molestarte», «buenas noches», «👍»)."""
+    t = re.sub(r"\[[^\]]*\]", " ", texto or "").strip()
+    if not t or re.search(r"\d", t) or _DE_NEGOCIO_RE.search(t) or _RESPUESTA_CORTA_RE.match(t) \
+            or _OBJECION_RE.search(t) or _SOBRE_EVENTO_SIN_PALABRA_RE.search(t):
+        return False
+    # вопрос — болтовня, только если лично к Ане («tienes planes?», «que haces?»); о девушках/ивенте — по делу
+    if "?" in t and not _A_ELLA_RE.search(t):
+        return False
+    return len(re.findall(r"\w+", t)) <= 10
+
+
+def sin_venta(t: "Turno", burbujas: list) -> list:
+    """Из ответа на «не про дело» — без вопросов-данных, просьбы номера и приглашений (остальное — как написала
+    модель). Ничего не осталось — ответ как есть."""
+    falta = set(agente.faltan_datos(t._lead_q())) & set(_DATOS)
+    out = []
+    for b in burbujas:
+        if not isinstance(b, str):
+            out.append(b)
+            continue
+        if tg_keyboards.asks_phone(b):
+            continue                                   # просьба номера — пузырь целиком («…asi te tengo agendado»)
+        frases = [f for f in _FRASE_RE.split(b) if f.strip()]      # и после смайлика — новая фраза
+        keep = [f for f in frases if not (_pide_datos(f, falta) or rag.pide_foto(f) or _es_oferta(f, t))]
+        if keep:
+            out.append(" ".join(keep))
+    return out or burbujas
+
+
 def sin_redoblar_datos(t: "Turno", burbujas: list) -> list:
     """Данные спросили в прошлом ответе, он на это ничего не дал и звонок не просит (шутит, прощается, спрашивает
     своё) — вопрос анкеты из ответа модели убираем; если шага не осталось — её лёгкий вопрос о нём (живой стенд
@@ -2083,7 +2131,12 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
                            extracted=extracted, rag_meta=meta)
 
     burb = _burbujas(out)
-    if burb and not t.respuesta_lista:
+    es_charla = (not es_saludo) and charla(texto)
+    if es_charla:
+        # он пишет не про дело («jaja ok», «me retiro de molestarte») — ответить по-человечески, ничего не продавать
+        # (владелица 2026-11-26: «чтобы продаваном не чувствовалось»): без анкеты, номера и шага кодом
+        burb = sin_venta(t, burb)
+    if burb and not t.respuesta_lista and not es_charla:
         try:
             falta_p = await paso_que_falta(t, list(saludo or []) + burb)
         except Exception:
@@ -2096,7 +2149,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     mensajes = sin_repetir(sin_pagina_sin_link(list(saludo or []) + sin_emoji_seguido(sin_invertidos(t, burb), mem,
                                                                                          literales)))
     rama = {"evento": "evento", "servicio": "agencia"}.get(ruta, "sin_definir")
-    if mensajes and not es_saludo and not t.link and not _DESPIDE_RE.search(texto) \
+    if mensajes and not es_saludo and not es_charla and not t.link and not _DESPIDE_RE.search(texto) \
             and _whatsapp(lead, mem, texto, rama).get("pidelo_ahora") \
             and not any(tg_keyboards.asks_phone(m) for m in mensajes if isinstance(m, str)) \
             and sum(1 for m in mensajes if isinstance(m, str) and "?" in m) < 2:
