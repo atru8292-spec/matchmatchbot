@@ -513,7 +513,10 @@ def _historial(mem: dict, user_text: str) -> list[dict]:
 def _evento(settings: dict, lead: dict | None = None, ruta: str = "") -> dict:
     card = interes.tarjeta_evento(settings)
     if card.get("hay_evento"):
-        precio = render("[event_precio]", settings)      # «~9000 MXN~ $6,000 MXN» (решение владелицы 2026-10-27)
+        # цена без зачёркнутой старой: зачёркнутая — только в её шаблоне цены (event_price), не в своих фразах
+        # модели (владелица 2026-11-26: «ток в шаблоне эта зачеркнутая штука»)
+        raw = re.sub(r"[^\d]", "", str(settings.get("event_price_nonmember") or ""))
+        precio = f"${int(raw):,} MXN" if raw else render("[event_precio]", settings)
         link = (settings.get("event_link") or "").strip()
         lead = lead or {}
         # ссылка на билет — когда речь про ивент (решение владелицы 2026-10-26); когда её давать — промпт и код (п. 8)

@@ -150,10 +150,10 @@ def test_fotos_chicas_by_route():
 
 
 def test_precio_both_only_when_route_unknown():
+    # как Аня: только ивент и его цена, без зачёркнутой старой (2026-11-26)
     out = at.textos_por_pregunta("cuanto cuesta?", "sin_definir", S_EV)
-    ev, serv, q = out["precio_ambos"]
-    assert "6,000" in ev and "noche para conocer" in ev
-    assert "depende" in serv and "te presento" in serv and q.endswith("?")
+    (ev,) = out["precio_generico"]
+    assert "$6,000 MXN" in ev and "noche para conocer" in ev and "~" not in ev and "9000" not in ev
     assert at.textos_por_pregunta("cuanto cuesta?", "evento", S_EV) == {}
     assert at.textos_por_pregunta("cuanto cuesta?", "sin_definir", {**S_EV, "event_active": "0"}) == {}
 
@@ -260,7 +260,7 @@ def test_caro_event_value_answer():
 
 def test_subio_honest_price():
     out = at.textos_por_pregunta("ya le subieron?? la vez pasada costo 6000", "sin_definir", S_EV2)
-    assert out == {"precio_subio": ["el precio original es 9,000 MXN, pero ahorita esta en $6000 MXN"]}
+    assert out == {"precio_subio": ["el precio original es 9,000 MXN, pero ahorita esta en $6,000 MXN"]}
 
 
 def test_sin_dinero_no_selling():

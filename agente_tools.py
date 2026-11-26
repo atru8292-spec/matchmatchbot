@@ -72,7 +72,7 @@ def _textos() -> dict[str, list[str]]:
         # «дорого» / «подорожало?» / «нет денег» про ивент — по её перепискам (разбор 2026-11-26, ок владелицы)
         "caro_evento": ["ah ok ok, te entiendo. en el boleto vienen la bebida de bienvenida y las botanas, y conoces en "
                         "persona a 30 mujeres eslavas solteras que buscan algo serio, todas en una noche"],
-        "precio_subio": ["el precio original es [event_price_old] MXN, pero ahorita esta en $[event_price_nonmember] MXN"],
+        "precio_subio": ["el precio original es [event_price_old] MXN, pero ahorita esta en [precio_plano]"],
         "sin_dinero": ["uff que lastima. si cambia algo, aqui estoy"],
         # её ответ на «фото девушек заранее?» для ивента — дословно из её переписки (опечатки исправлены, 2026-11-26);
         # время звонка после — horarios_libres (её «puedes miercoles a las 10:30am?»)
@@ -629,6 +629,12 @@ _SUBIO_RE = re.compile(r"\bsubi[oó]\b|le\s+subieron|subieron\s+el\s+precio|ante
 _SIN_DINERO_RE = re.compile(r"no\s+(?:tengo|hay)\s+(?:el\s+)?(?:dinero|presupuesto|lana|plata)|plata\s+no\s+hay|"
                             r"no\s+me\s+alcanza|no\s+tengo\s+para", re.IGNORECASE)
 SIN_VENTA_CLAVES = ("caro_evento", "precio_subio", "sin_dinero")
+
+
+def _precio_plano(settings: dict) -> str | None:
+    """Цена билета без зачёркнутой старой: «$6,000 MXN» (зачёркнутая — только в шаблоне цены, владелица 2026-11-26)."""
+    raw = re.sub(r"[^\d]", "", str(settings.get("event_price_nonmember") or ""))
+    return f"${int(raw):,} MXN" if raw else None
 _DONDE_RE = re.compile(r"\bd[oó]nde\s+(?:es|ser[aá]|va\s+a\s+ser|queda|est[aá])\b|\bdirecci[oó]n\b|\bubicaci[oó]n\b",
                        re.IGNORECASE)
 _PRECIO_RE = re.compile(r"\bcu[aá]nto\s+(?:cuesta|sale|vale|es|cobran)|\bprecios?\b|\bcostos?\b", re.IGNORECASE)
@@ -645,8 +651,8 @@ def textos_por_pregunta(texto: str, tipo: str, settings: dict) -> dict:
     if ev and _SIN_DINERO_RE.search(texto):
         out["sin_dinero"] = _textos()["sin_dinero"]
     elif ev and _SUBIO_RE.search(texto) and (settings.get("event_price_old") or "").strip():
-        r = agente.render(_textos()["precio_subio"][0], settings)
-        if r:
+        r = agente.render(_textos()["precio_subio"][0].replace("[precio_plano]", _precio_plano(settings) or ""), settings)
+        if r and _precio_plano(settings):
             out["precio_subio"] = [r]
     elif ev and _CARO_RE.search(texto):
         out["caro_evento"] = _textos()["caro_evento"]
@@ -659,14 +665,12 @@ def textos_por_pregunta(texto: str, tipo: str, settings: dict) -> dict:
         out[clave] = _textos()[clave]
     if _PRECIO_RE.search(texto) and tipo == "sin_definir" and interes.evento_vigente(settings) \
             and not any(k in out for k in SIN_VENTA_CLAVES):
-        precio_ev = agente.render("[event_precio]", settings)
+        precio_ev = _precio_plano(settings)
         if precio_ev:
-            # просто «сколько стоит», из переписки не ясно, про что: что такое каждое и цена (владелица 2026-11-26)
-            out["precio_ambos"] = [
-                f"el evento es una noche para conocer en persona a mujeres eslavas solteras, el boleto cuesta {precio_ev}",
-                "y la busqueda personalizada es cuando yo te presento mujeres que selecciono especialmente para ti, "
-                "el costo depende de tus necesidades",
-                "que te interesa mas?"]
+            # просто «сколько стоит», из переписки не ясно, про что: как Аня — про ивент и его цену (в её переписках
+            # обе цены сразу — ни разу); зачёркнутая старая цена — только в шаблоне цены (владелица 2026-11-26)
+            out["precio_generico"] = [
+                f"el evento es una noche para conocer en persona a mujeres eslavas solteras, el boleto cuesta {precio_ev}"]
     return out
 
 
