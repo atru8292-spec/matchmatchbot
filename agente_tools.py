@@ -69,9 +69,11 @@ def _textos() -> dict[str, list[str]]:
         # «caro» (servicio.CARO, «…te platico del costo?») агенту не даём: на сомнение и «es caro» в агентстве — факт про
         # подбор и около 180 пар и один шаг, без звонка о цене (решение владелицы 2026-11-03)
         "catalogo": [servicio.CATALOGO],
-        # её ответ на «фото девушек заранее?» для ивента (переписки Ани, разбор 2026-11-26)
-        "catalogo_evento": ["por temas de seguridad no podemos compartir fotos de las chicas, pero te puedo ensenar "
-                            "fotos de los eventos anteriores"],
+        # её ответ на «фото девушек заранее?» для ивента — дословно из её переписки (опечатки исправлены, 2026-11-26);
+        # время звонка после — horarios_libres (её «puedes miercoles a las 10:30am?»)
+        "catalogo_evento": ["por temas de seguridad, no podemos compartir fotos de ningun asistente del evento, ni de "
+                            "las mujeres ni de los hombres",
+                            "pero podemos agendar una video llamada y te enseño fotos de los eventos anteriores"],
         "no_puede_evento": [agente.NO_PUEDE_EVENTO],
         "fuera_ciudad": [servicio.FUERA_SIN_CIUDAD],
         "extranjeros": ["Claro, también ayudamos a hombres de otros países"],
