@@ -434,6 +434,20 @@ async def anketa_saved(phone: str) -> bool:
         return False
 
 
+async def set_contact_phone(phone: str, number: str, overwrite: bool) -> None:
+    """Номер лида из Telegram → extra_data.contact_phone (без новой колонки, 2026-11-26).
+    overwrite=False — только если номера ещё нет (написал цифрами); True — кнопка «поделиться»."""
+    cond = "" if overwrite else " AND NOT (COALESCE(extra_data, '{}'::jsonb) ? 'contact_phone')"
+    try:
+        await _get_pool().execute(
+            "UPDATE leads SET extra_data = COALESCE(extra_data, '{}'::jsonb) "
+            "|| jsonb_build_object('contact_phone', $2::text), updated_at = now() "
+            f"WHERE phone = $1{cond}", phone, number)
+    except Exception:
+        logger.exception("set_contact_phone failed: phone=%s", phone)
+        raise
+
+
 async def mark_anketa_saved(phone: str) -> None:
     """Пометить, что анкета лида записана в Sheet (extra_data.anketa_saved=true)."""
     try:

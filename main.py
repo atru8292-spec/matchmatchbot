@@ -28,6 +28,7 @@ import escalation
 import filters
 import funnel
 import golive
+import interes
 import google_oauth
 import manager_bot
 import mini_api
@@ -35,12 +36,13 @@ import pago_recibo
 import scheduler
 import sender
 import tg_channel
+import tg_keyboards
 import vision
 import voice
 from config import settings
 from debounce import Debouncer
 from normalize import normalize_wazzup_message, parse_echo
-from phones import canonical_phone
+from phones import canonical_phone, is_tg
 
 # Логи в stdout → journald (systemd). Помечаем время/уровень/модуль.
 logging.basicConfig(
@@ -888,7 +890,8 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
             except Exception:
                 logger.exception("не смог поставить стадию (готов к созвону) [%s]", phone)
         if messages:
-            await sender.send(phone, messages)
+            # здесь агент второй раз просит номер (вместе с именем и email) — кнопка «поделиться»
+            await sender.send(phone, messages, **await _tg_keyboard_kw(phone, lead, result, messages))
         return
 
     if action == "block":
@@ -957,8 +960,12 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
         await db.set_funnel_stage(phone, result["funnel_stage"],
                                   meta={"scenario_id": result["used_scenario_id"]})
 
+    # кнопки Telegram — к последнему сообщению хода: если после медиа идёт вопрос (after_media),
+    # то к нему (_send_rag_media_and_tail), а не к основному ответу
+    tail_follows = result.get("rag_meta") is not None and any(result.get("after_media") or [])
     sent = await sender.send(phone, messages,  # messages лиду
-                             allow_repeat_links=sender._is_link_request(combined))
+                             allow_repeat_links=sender._is_link_request(combined),
+                             **({} if tail_follows else await _tg_keyboard_kw(phone, lead, result, messages)))
     if result.get("sin_respuesta") and sent:
         # ветка агентства: ответила на часть вопросов, на остальные фактов нет (раунд 2026-10-24)
         try:
@@ -1061,7 +1068,7 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
     # Режим rag: видео раньше фото, а вопрос (after_media) — последним сообщением после медиа
     # (решение владелицы 2026-10-22, ход после одобренного фото).
     if result.get("rag_meta") is not None:
-        await _send_rag_media_and_tail(phone, result)
+        await _send_rag_media_and_tail(phone, result, lead)
         result = {**result, "send_event_photo": False, "send_event_video": False}
     # Медиа прошлых ивентов — два независимых инструмента AI (фото / видео).
     # Отдельными сообщениями ПОСЛЕ текста; пер-типовой дедуп внутри; сбой не роняет ответ.
@@ -1105,7 +1112,7 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
                     phone, result["used_scenario_id"], result["funnel_stage"])
 
 
-async def _send_rag_media_and_tail(phone: str, result: dict) -> None:
+async def _send_rag_media_and_tail(phone: str, result: dict, lead: dict | None = None) -> None:
     """Режим rag: видео ивента, фото прошлых ивентов, потом after_media (вопрос последним).
     Сбой медиа не мешает вопросу; сбой вопроса не роняет уже отправленный ответ."""
     if result.get("send_event_video") and not sender.interrupted():
@@ -1123,7 +1130,9 @@ async def _send_rag_media_and_tail(phone: str, result: dict) -> None:
         tail = []
     if tail:
         try:
-            await sender.send(phone, tail)
+            kw = await _tg_keyboard_kw(phone, lead or {}, result,
+                                       list(result.get("messages") or []) + tail)
+            await sender.send(phone, tail, **kw)
         except Exception:
             logger.exception("вопрос после медиа не ушёл [%s]", phone)
             await escalation.notify_error("main._send_rag_media_and_tail", "вопрос после медиа не ушёл", phone)
@@ -1414,6 +1423,48 @@ async def _handle_tg_update(update: dict) -> None:
     if nm is None:
         return
     await _ingest(nm)
+    await _save_tg_phone(nm)
+
+
+async def _tg_keyboard_kw(phone: str, lead: dict, result: dict, messages: list) -> dict:
+    """{'keyboard': …} для sender.send у лида из Telegram (tg_keyboards), иначе {}.
+    Сбой — без клавиатуры: ответ важнее кнопок."""
+    if not is_tg(phone):
+        return {}
+    try:
+        s = await db.get_settings(["event_active", "event_date"])
+        kb = tg_keyboards.for_reply(phone, lead, result, messages, interes.evento_vigente(s))
+    except Exception:
+        logger.exception("tglead [%s]: клавиатура не выбрана — шлю без неё", phone)
+        return {}
+    return {"keyboard": kb} if kb else {}
+
+
+async def _bot_asked_phone(phone: str) -> bool:
+    """Последнее исходящее лиду (бот или Аня) просило номер/WhatsApp."""
+    history = await db.get_conversation_history(phone, limit=8)
+    last_out = next((m for m in reversed(history) if m.get("direction") == "outbound"), None)
+    return bool(last_out) and tg_keyboards.asks_phone(last_out.get("text") or "")
+
+
+async def _save_tg_phone(nm) -> None:
+    """Номер лида из Telegram (кнопка «📱 Compartir mi número» или написал цифрами) → карточка.
+    Нажатая кнопка прячет клавиатуру сама — помечаем, что убирать нечего. Сбой — лог и алерт,
+    сообщение лида уже сохранено и уйдёт в разбор как обычно."""
+    shared = (nm.media_info or {}).get("contact_phone")
+    if shared or nm.user_text in tg_keyboards.INTEREST_LABELS:
+        tg_keyboards.closed(nm.phone)
+    number = shared or tg_keyboards.phone_in_text(nm.user_text)
+    if not number:
+        return
+    try:
+        if not shared and not await _bot_asked_phone(nm.phone):
+            return  # цифры без просьбы бота — не номер (дата, сумма…), не пишем
+
+        await db.set_contact_phone(nm.phone, number, overwrite=bool(shared))
+        logger.info("tglead [%s]: номер сохранён (%s)", nm.phone, "кнопка" if shared else "текстом")
+    except Exception as e:
+        await escalation.notify_error("main._save_tg_phone", repr(e), nm.phone)
 
 
 ECHO_MAX_AGE_MIN = 30  # эхо старше — не судим по нему о ручном ответе Ани

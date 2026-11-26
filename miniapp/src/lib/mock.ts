@@ -111,6 +111,8 @@ function detailFor(lead: Lead): LeadDetail {
   return {
     ...lead,
     firstMessageAt: ago(400),
+    contactPhone: null,
+    email: null,
     doNotContact: false,
     clientReason: lead.isClient ? "Клиент агентства" : null,
     clientAddedBy: lead.isClient ? "@arinashrr" : null,

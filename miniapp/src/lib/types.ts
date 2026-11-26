@@ -51,6 +51,8 @@ export type TimelineItem =
 // Полная карточка лида: поля списка + детали + единый таймлайн + фото.
 export interface LeadDetail extends Lead {
   firstMessageAt: string | null;
+  contactPhone: string | null; // номер, который дал лид из Telegram (extra_data.contact_phone)
+  email: string | null;
   doNotContact: boolean; // «бот больше не пишет» (stop)
   clientReason: string | null; // причина, если в списке клиентов
   clientAddedBy: string | null;

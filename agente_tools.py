@@ -38,6 +38,8 @@ import knowledge
 import memory
 import servicio
 import situaciones
+import tg_keyboards
+from phones import is_tg
 
 logger = logging.getLogger(__name__)
 
@@ -414,13 +416,34 @@ def estado(lead: dict, mem: dict, texto: str, ruta: str) -> dict:
     reserva = agenda.reservado(lead, agenda.ahora())
     oferta = agenda.ofrecido(mem.get("ultimo_mensaje_anna") or "", agenda.ahora())
     pref = (lead.get("rag_estado") or {}).get("preferencia_horario") if isinstance(lead.get("rag_estado"), dict) else None
-    return {"rama": {"evento": "evento", "servicio": "agencia"}.get(ruta, "sin_definir"), "sabemos": sabemos,
+    rama = {"evento": "evento", "servicio": "agencia"}.get(ruta, "sin_definir")
+    whatsapp = _whatsapp(lead, mem, texto, rama)
+    if whatsapp.get("numero"):
+        sabemos["whatsapp"] = whatsapp["numero"]
+    return {"rama": rama, "sabemos": sabemos, **({"whatsapp": whatsapp} if whatsapp else {}),
             "falta": falta, "llamada_agendada": reserva.isoformat() if reserva else None,
             "ya_pidio_la_llamada": agente.quiso_llamada(mem, texto),
             # твоя последняя предложенная хора и его «да» — тогда reservar(slot)
             "hora_que_le_ofreciste": oferta.isoformat() if oferta else None,
             "dijo_que_si_a_esa_hora": bool(oferta) and agenda.consentimiento_claro(texto),
             "preferencia_horario": pref}
+
+
+def _whatsapp(lead: dict, mem: dict, texto: str, rama: str) -> dict:
+    """Номер лида из Telegram (решение владелицы 2026-11-26: номер — пораньше, чтобы лид не
+    потерялся). WhatsApp-лиду — {} (номер и так есть). Просим своими словами: первый раз —
+    в первом ответе, когда уже понятно, что ему интересно; второй и последний — при записи на
+    звонок. Кнопку «Compartir mi número» под сообщением ставит код (tg_keyboards)."""
+    if not is_tg(lead.get("phone") or ""):
+        return {}
+    # номер текстом — только в ответ на её просьбу (иначе дата/сумма сошли бы за номер)
+    pidio = tg_keyboards.asks_phone(mem.get("ultimo_mensaje_anna") or "")
+    numero = tg_keyboards.contact_phone(lead) or (tg_keyboards.phone_in_text(texto) if pidio else None)
+    if numero:
+        return {"numero": numero}
+    veces = sum(1 for s in rag._salientes(mem) if tg_keyboards.asks_phone(s))
+    return {"falta": True, "veces_que_lo_pediste": veces,
+            "pidelo_ahora": veces == 0 and rama != "sin_definir"}
 
 
 def _textos_enviados(mem: dict) -> list[str]:

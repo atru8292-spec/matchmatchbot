@@ -27,6 +27,7 @@ import db
 import escalation
 from config import settings
 import tg_channel
+import tg_keyboards
 from phones import canonical_phone, is_tg
 
 logger = logging.getLogger("matchmatch.sender")
@@ -94,16 +95,17 @@ def _alert_key(chat_id: str) -> str:
     return chat_id if is_tg(chat_id) else "wa_" + chat_id
 
 
-async def send_one(chat_id: str, text: str) -> bool:
+async def send_one(chat_id: str, text: str, reply_markup: dict | None = None) -> bool:
     """Отправить одно сообщение лиду. True при успехе, False при ошибке (не бросает).
 
     chat_id — номер БЕЗ префикса wa_ (срезает вызывающий send) → Wazzup;
     ключ 'tg_<id>' (Telegram-лид, префикс не срезается) → бот для лидов в Telegram.
+    reply_markup — клавиатура Telegram (tg_keyboards); для WhatsApp игнорируется.
     """
     remember_sent(chat_id, text)
     if is_tg(chat_id):
         try:
-            await tg_channel.send_text(chat_id, text)
+            await tg_channel.send_text(chat_id, text, reply_markup)
             return True
         except Exception as e:
             if tg_channel.is_unreachable(e):
@@ -573,7 +575,8 @@ async def _pause(phone: str, delay: float) -> None:
         left -= step
 
 
-async def send(phone: str, messages: list, allow_repeat_links: bool = False) -> int:
+async def send(phone: str, messages: list, allow_repeat_links: bool = False,
+               keyboard: dict | None = None) -> int:
     """Отправить бабблы лиду последовательно с задержками. Вернуть число отправленных.
 
     phone — 'wa_<digits>' (для Wazzup срезаем префикс) или 'tg_<id>' (Telegram, префикс
@@ -582,6 +585,7 @@ async def send(phone: str, messages: list, allow_repeat_links: bool = False) -> 
 
     allow_repeat_links — разрешить повтор уже отправленной ссылки (лид явно просит).
     По умолчанию False: Layer 2 дедуп дропает баббл с уже отправленной лиду ссылкой.
+    keyboard — клавиатура Telegram к ПОСЛЕДНЕМУ сообщению (tg_keyboards.for_reply).
     """
     chat_id = phone.replace("wa_", "", 1)
     bubbles = await render_bubbles(messages, phone, allow_repeat_links)
@@ -622,6 +626,8 @@ async def send(phone: str, messages: list, allow_repeat_links: bool = False) -> 
     bubbles = clean
     sent = 0
     since = _reply_started_at()
+    # клавиатура Telegram к последнему сообщению; без своей — убрать оставшуюся открытой
+    markup = tg_keyboards.for_send(phone, keyboard)
     for i, text in enumerate(bubbles):
         await _pause(phone, compute_delay(text))
         # Лид написал ещё раз, пока бот отвечал: устаревшие пузыри не шлём, уже ушедшие —
@@ -635,7 +641,12 @@ async def send(phone: str, messages: list, allow_repeat_links: bool = False) -> 
             logger.warning("отправка остановлена [%s]: чат забрал человек — не шлю %d из %d",
                            phone, len(bubbles) - i, len(bubbles))
             break
-        ok = await send_one(chat_id, text)
+        if markup and i == len(bubbles) - 1:
+            ok = await send_one(chat_id, text, reply_markup=markup)
+            if ok:
+                tg_keyboards.sent(phone, markup)
+        else:
+            ok = await send_one(chat_id, text)
         if ok:
             sent += 1
             # save_outbound сама логирует и НЕ бросает (потеря записи не критична)

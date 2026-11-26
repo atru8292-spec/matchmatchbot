@@ -133,7 +133,7 @@ class TestSend:
         post = AsyncMock()
         monkeypatch.setattr(sender.httpx, "AsyncClient", post)  # Wazzup не трогаем
         assert await sender.send_one("tg_777", "hola") is True
-        st.assert_awaited_once_with("tg_777", "hola")
+        st.assert_awaited_once_with("tg_777", "hola", None)
         post.assert_not_called()
 
     async def test_send_one_tg_failure_alerts(self, monkeypatch):

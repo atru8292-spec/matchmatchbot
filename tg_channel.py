@@ -107,6 +107,17 @@ def normalize_update(update: dict) -> NormalizedMessage | None:
         mime = doc.get("mime_type") or ""
         content_type = "photo" if mime.startswith("image/") else "document"
         file_id = doc.get("file_id")
+    elif isinstance(msg.get("contact"), dict):
+        # кнопка «📱 Compartir mi número» (tg_keyboards.PHONE): для AI — пометка, номер — в
+        # media_info (main сохранит в extra_data.contact_phone). Чужой контакт — без номера лида.
+        contact = msg["contact"]
+        number = str(contact.get("phone_number") or "").strip()
+        if number and not number.startswith("+"):
+            number = "+" + number
+        own = contact.get("user_id") == uid
+        text = f"[compartió su número: {number}]" if own and number else "[compartió un contacto]"
+        if own and number:
+            meta_extra["contact_phone"] = number
     elif not text.strip():
         # стикер, контакт, геолокация и прочее — боту нечего с этим делать
         logger.info("tg: неподдерживаемый тип сообщения от %s — пропуск", uid)
@@ -202,17 +213,20 @@ def is_unreachable(exc: Exception) -> bool:
     return ": 403 " in msg or "bot was blocked" in msg or "user is deactivated" in msg
 
 
-async def send_text(phone: str, text: str) -> None:
-    """Отправить текст лиду. Бросает при ошибке (sender ловит, логирует и алертит)."""
+async def send_text(phone: str, text: str, reply_markup: dict | None = None) -> None:
+    """Отправить текст лиду (с клавиатурой tg_keyboards, если есть). Бросает при ошибке
+    (sender ловит, логирует и алертит)."""
+    extra = {"reply_markup": reply_markup} if reply_markup else {}
     try:
         await _call("sendMessage", {"chat_id": chat_id_of(phone), "text": to_html(text),
-                                    "parse_mode": "HTML", "link_preview_options": {"is_disabled": False}})
+                                    "parse_mode": "HTML", "link_preview_options": {"is_disabled": False},
+                                    **extra})
     except RuntimeError as e:
         # кривой HTML (не должно быть после to_html, но страхуемся) — шлём как есть, без разметки
         if "can't parse entities" not in str(e):
             raise
         logger.warning("tg: разметка не прошла [%s] — шлю без форматирования", phone)
-        await _call("sendMessage", {"chat_id": chat_id_of(phone), "text": text})
+        await _call("sendMessage", {"chat_id": chat_id_of(phone), "text": text, **extra})
 
 
 _VIDEO_EXT = (".mp4", ".mov", ".m4v", ".webm")

@@ -354,6 +354,10 @@ def _serialize_lead_detail(lead: dict, wl: Optional[dict], photos: list) -> dict
         "lastMessageSender": None,
         "lastMessageDirection": None,
         "firstMessageAt": _iso(lead.get("created_at")),
+        # номер, который дал лид из Telegram (кнопкой или текстом, 2026-11-26)
+        "contactPhone": (lead.get("extra_data") if isinstance(lead.get("extra_data"), dict)
+                         else {}).get("contact_phone"),
+        "email": lead.get("email"),
         "doNotContact": bool(lead.get("do_not_contact")),
         "clientReason": (wl or {}).get("reason"),
         "clientAddedBy": (wl or {}).get("added_by"),

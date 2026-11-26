@@ -1,0 +1,339 @@
+"""Кнопки в Telegram-боте (решения владелицы 2026-11-26): интерес под приветствием, «поделиться
+номером» под просьбой AI о номере, номер — в extra_data.contact_phone, AI видит, просил ли уже."""
+from __future__ import annotations
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+import agente_tools
+import ai_conversation as rag
+import db
+import escalation
+import main
+import mini_api
+import sender
+import servicio
+import tg_channel
+import tg_keyboards as kb
+from tests.test_tg_lead_2026_11_25 import _upd
+
+
+@pytest.fixture(autouse=True)
+def _clean_open():
+    kb._open.clear()
+    yield
+    kb._open.clear()
+
+
+# ===== подписи кнопок интереса понимает и код =====
+
+def test_interest_labels_classified():
+    assert servicio.interes(kb.INTEREST_LABELS[0]) == "event"
+    assert servicio.interes(kb.INTEREST_LABELS[1]) == "agency"
+    import interes
+    assert interes.senales(kb.INTEREST_LABELS[2]) == (True, True)   # обе ветки → модель интереса
+
+
+def test_keyboards_shape():
+    assert kb.PHONE["keyboard"][0][0]["request_contact"] is True
+    assert kb.INTEREST["one_time_keyboard"] and kb.PHONE["one_time_keyboard"]
+    labels = [b["text"] for row in kb.INTEREST["keyboard"] for b in row]
+    assert labels == list(kb.INTEREST_LABELS)
+
+
+# ===== контакт от лида =====
+
+class TestContact:
+    def test_own_contact(self):
+        nm = tg_channel.normalize_update(_upd(contact={"phone_number": "5215512345678", "user_id": 777,
+                                                       "first_name": "Juan"}))
+        assert nm.content_type == "text"
+        assert nm.user_text == "[compartió su número: +5215512345678]"
+        assert nm.media_info == {"contact_phone": "+5215512345678"}
+
+    def test_plus_kept(self):
+        nm = tg_channel.normalize_update(_upd(contact={"phone_number": "+5215512345678", "user_id": 777}))
+        assert nm.media_info["contact_phone"] == "+5215512345678"
+
+    def test_someone_elses_contact_not_saved(self):
+        nm = tg_channel.normalize_update(_upd(contact={"phone_number": "5215500000000", "user_id": 999}))
+        assert nm.user_text == "[compartió un contacto]" and not nm.media_info
+
+
+# ===== номер, написанный текстом =====
+
+@pytest.mark.parametrize("text,want", [
+    ("mi whatsapp es 55 1234 5678", "5512345678"),
+    ("+52 1 55 1234 5678", "+5215512345678"),
+    ("(55) 1234-5678", "5512345678"),
+    ("tengo 45 años y gano 30000", None),
+    ("el 2026-12-09 a las 10", None),
+    ("2026-11-26 10:30", None),
+    ("26-11-2026 10", None),
+    ("juan1234567890@gmail.com", None),
+    ("mi correo juan5512345678@gmail.com y cel 55 8765 4321", "5587654321"),
+    ("https://wa.me/5215512345678", None),
+    ("", None),
+])
+def test_phone_in_text(text, want):
+    assert kb.phone_in_text(text) == want
+
+
+@pytest.mark.parametrize("text,want", [
+    ("y me pasas tu whatsapp? por si se pierde el chat", True),
+    ("cual es tu número?", True),
+    ("me das tu celular?", True),
+    ("como estas?", False),
+    ("te mando el link del boleto", False),
+])
+def test_asks_phone(text, want):
+    assert kb.asks_phone(text) is want
+
+
+# ===== какая клавиатура к ответу =====
+
+GREETING = {"rag_meta": {"fuentes": ["saludo"]}}
+PLAIN = {"rag_meta": {"fuentes": ["agente"]}}
+
+
+class TestForReply:
+    def test_greeting_with_event_gets_interest(self):
+        assert kb.for_reply("tg_1", {}, GREETING, ["¡Hola! 🤍"], event_vigente=True) is kb.INTEREST
+
+    def test_greeting_rag_mode_marker(self):
+        res = {"rag_meta": {"fuentes": ["greeting_hola"]}}
+        assert kb.for_reply("tg_1", {}, res, ["¡Hola! 🤍"], event_vigente=True) is kb.INTEREST
+
+    def test_greeting_without_event_no_buttons(self):
+        assert kb.for_reply("tg_1", {}, GREETING, ["¡Hola! 🤍"], event_vigente=False) is None
+
+    def test_whatsapp_lead_never(self):
+        assert kb.for_reply("wa_5215512345678", {}, GREETING, ["hola"], event_vigente=True) is None
+
+    def test_ai_asks_phone_gets_phone_button(self):
+        msgs = ["perfecto, gracias 😊", "y me pasas tu whatsapp? por si se pierde el chat 🤍"]
+        assert kb.for_reply("tg_1", {}, PLAIN, msgs, event_vigente=True) is kb.PHONE
+
+    def test_phone_known_no_button(self):
+        lead = {"extra_data": {"contact_phone": "+525512345678"}}
+        assert kb.for_reply("tg_1", lead, PLAIN, ["y tu whatsapp?"], event_vigente=True) is None
+
+    def test_for_reply_is_pure(self):
+        kb.for_reply("tg_1", {}, GREETING, ["hola"], event_vigente=True)
+        assert kb._open == set()
+
+    def test_for_send_removes_open(self):
+        kb.sent("tg_1", kb.INTEREST)
+        assert kb.for_send("tg_1", None) is kb.REMOVE
+        kb.sent("tg_1", kb.REMOVE)
+        assert kb.for_send("tg_1", None) is None
+
+    def test_for_send_keeps_given(self):
+        kb.sent("tg_1", kb.INTEREST)
+        assert kb.for_send("tg_1", kb.PHONE) is kb.PHONE
+
+    def test_for_send_wa_never(self):
+        kb._open.add("wa_1")
+        assert kb.for_send("wa_1", None) is None
+
+    def test_pressed_button_nothing_to_remove(self):
+        kb.sent("tg_1", kb.INTEREST)
+        kb.closed("tg_1")
+        assert kb.for_send("tg_1", None) is None
+
+    def test_non_string_messages_ignored(self):
+        assert kb.for_reply("tg_1", {}, PLAIN, [{"media": "x"}, "y tu whatsapp?"], event_vigente=True) is kb.PHONE
+
+
+# ===== отправка =====
+
+@pytest.mark.asyncio
+class TestSend:
+    async def test_send_text_with_markup(self, monkeypatch):
+        call = AsyncMock(return_value={})
+        monkeypatch.setattr(tg_channel, "_call", call)
+        await tg_channel.send_text("tg_5", "hola", reply_markup=kb.PHONE)
+        assert call.await_args.args[1]["reply_markup"] == kb.PHONE
+
+    async def test_send_text_without_markup(self, monkeypatch):
+        call = AsyncMock(return_value={})
+        monkeypatch.setattr(tg_channel, "_call", call)
+        await tg_channel.send_text("tg_5", "hola")
+        assert "reply_markup" not in call.await_args.args[1]
+
+    async def test_markup_survives_html_fallback(self, monkeypatch):
+        call = AsyncMock(side_effect=[RuntimeError("Telegram sendMessage: 400 Bad Request: can't parse entities"), {}])
+        monkeypatch.setattr(tg_channel, "_call", call)
+        await tg_channel.send_text("tg_5", "hola", reply_markup=kb.PHONE)
+        assert call.await_args_list[1].args[1]["reply_markup"] == kb.PHONE
+
+    async def test_keyboard_only_on_last_bubble(self, monkeypatch):
+        one = AsyncMock(return_value=True)
+        monkeypatch.setattr(sender, "send_one", one)
+        monkeypatch.setattr(sender, "_pause", AsyncMock())
+        monkeypatch.setattr(sender, "render_bubbles", AsyncMock(side_effect=lambda m, p, a: list(m)))
+        monkeypatch.setattr(db, "save_outbound", AsyncMock())
+        sent = await sender.send("tg_5", ["uno", "dos", "tres"], keyboard=kb.INTEREST)
+        assert sent == 3
+        calls = one.await_args_list
+        assert calls[0].kwargs == {} and calls[1].kwargs == {}
+        assert calls[2].kwargs == {"reply_markup": kb.INTEREST}
+
+    async def test_open_marked_only_after_success(self, monkeypatch):
+        monkeypatch.setattr(sender, "send_one", AsyncMock(side_effect=[True, False]))
+        monkeypatch.setattr(sender, "_pause", AsyncMock())
+        monkeypatch.setattr(sender, "render_bubbles", AsyncMock(side_effect=lambda m, p, a: list(m)))
+        monkeypatch.setattr(db, "save_outbound", AsyncMock())
+        await sender.send("tg_5", ["uno", "dos"], keyboard=kb.INTEREST)
+        assert "tg_5" not in kb._open          # последнее с клавиатурой не ушло
+
+    async def test_interrupted_keeps_state_for_next_send(self, monkeypatch):
+        one = AsyncMock(return_value=True)
+        monkeypatch.setattr(sender, "send_one", one)
+        monkeypatch.setattr(sender, "_pause", AsyncMock())
+        monkeypatch.setattr(sender, "render_bubbles", AsyncMock(side_effect=lambda m, p, a: list(m)))
+        monkeypatch.setattr(db, "save_outbound", AsyncMock())
+        kb.sent("tg_5", kb.PHONE)                # у лида открыта «поделиться номером»
+        monkeypatch.setattr(sender, "interrupted", lambda: True)
+        await sender.send("tg_5", ["uno"])       # прервано — ничего не ушло
+        assert "tg_5" in kb._open                # REMOVE не потерян — уйдёт со следующим
+        monkeypatch.setattr(sender, "interrupted", lambda: False)
+        await sender.send("tg_5", ["recordatorio"])   # напоминание/догон тоже убирает
+        assert one.await_args.kwargs == {"reply_markup": kb.REMOVE} and "tg_5" not in kb._open
+
+    async def test_no_keyboard_unchanged_calls(self, monkeypatch):
+        one = AsyncMock(return_value=True)
+        monkeypatch.setattr(sender, "send_one", one)
+        monkeypatch.setattr(sender, "_pause", AsyncMock())
+        monkeypatch.setattr(sender, "render_bubbles", AsyncMock(side_effect=lambda m, p, a: list(m)))
+        monkeypatch.setattr(db, "save_outbound", AsyncMock())
+        await sender.send("tg_5", ["uno"])
+        assert one.await_args.args == ("tg_5", "uno") and one.await_args.kwargs == {}
+
+
+# ===== сохранение номера =====
+
+def _nm(text, media_info=None):
+    return SimpleNamespace(phone="tg_5", user_text=text, media_info=media_info)
+
+
+@pytest.mark.asyncio
+class TestSavePhone:
+    async def test_shared_overwrites(self, monkeypatch):
+        save = AsyncMock()
+        monkeypatch.setattr(db, "set_contact_phone", save)
+        kb._open.add("tg_5")
+        await main._save_tg_phone(_nm("[compartió su número: +52155]", {"contact_phone": "+52155"}))
+        save.assert_awaited_once_with("tg_5", "+52155", overwrite=True)
+        assert "tg_5" not in kb._open
+
+    async def test_typed_only_if_missing(self, monkeypatch):
+        save = AsyncMock()
+        monkeypatch.setattr(db, "set_contact_phone", save)
+        monkeypatch.setattr(db, "get_conversation_history", AsyncMock(return_value=[
+            {"direction": "outbound", "text": "y me pasas tu whatsapp?"}]))
+        await main._save_tg_phone(_nm("mi cel 55 1234 5678"))
+        save.assert_awaited_once_with("tg_5", "5512345678", overwrite=False)
+
+    async def test_typed_digits_without_ask_ignored(self, monkeypatch):
+        save = AsyncMock()
+        monkeypatch.setattr(db, "set_contact_phone", save)
+        monkeypatch.setattr(db, "get_conversation_history", AsyncMock(return_value=[
+            {"direction": "outbound", "text": "cuantos años tienes?"},
+            {"direction": "inbound", "text": "x"}]))
+        await main._save_tg_phone(_nm("mi id es 5512345678"))
+        save.assert_not_awaited()
+
+    async def test_no_number_no_write(self, monkeypatch):
+        save = AsyncMock()
+        monkeypatch.setattr(db, "set_contact_phone", save)
+        await main._save_tg_phone(_nm("hola"))
+        save.assert_not_awaited()
+
+    async def test_interest_tap_marks_closed(self, monkeypatch):
+        monkeypatch.setattr(db, "set_contact_phone", AsyncMock())
+        kb._open.add("tg_5")
+        await main._save_tg_phone(_nm(kb.INTEREST_LABELS[0]))
+        assert "tg_5" not in kb._open
+
+    async def test_db_error_alerts(self, monkeypatch):
+        monkeypatch.setattr(db, "set_contact_phone", AsyncMock(side_effect=RuntimeError("db down")))
+        alert = AsyncMock()
+        monkeypatch.setattr(escalation, "notify_error", alert)
+        await main._save_tg_phone(_nm("x", {"contact_phone": "+52155"}))
+        alert.assert_awaited_once()
+        assert alert.await_args.args[0] == "main._save_tg_phone"
+
+
+@pytest.mark.asyncio
+class TestKeyboardKw:
+    async def test_tg_greeting(self, monkeypatch):
+        monkeypatch.setattr(db, "get_settings", AsyncMock(return_value={"event_active": "1",
+                                                                         "event_date": "2099-01-01"}))
+        assert await main._tg_keyboard_kw("tg_5", {}, GREETING, ["hola"]) == {"keyboard": kb.INTEREST}
+
+    async def test_wa_no_settings_read(self, monkeypatch):
+        gs = AsyncMock()
+        monkeypatch.setattr(db, "get_settings", gs)
+        assert await main._tg_keyboard_kw("wa_5215512345678", {}, GREETING, ["hola"]) == {}
+        gs.assert_not_awaited()
+
+    async def test_settings_error_no_keyboard(self, monkeypatch):
+        monkeypatch.setattr(db, "get_settings", AsyncMock(side_effect=RuntimeError("x")))
+        assert await main._tg_keyboard_kw("tg_5", {}, GREETING, ["hola"]) == {}
+
+
+# ===== что видит AI =====
+
+def _mem(salientes=()):
+    return {"prior": [{"direction": "outbound", "sender": "bot", "text": t} for t in salientes]}
+
+
+class TestWhatsappState:
+    def test_whatsapp_lead_nothing(self):
+        assert agente_tools._whatsapp({"phone": "wa_5215512345678"}, _mem(), "hola", "evento") == {}
+
+    def test_ask_now_when_interest_known(self, monkeypatch):
+        monkeypatch.setattr(rag, "_salientes", lambda mem, n=None: [])
+        w = agente_tools._whatsapp({"phone": "tg_5"}, _mem(), "el evento", "evento")
+        assert w == {"falta": True, "veces_que_lo_pediste": 0, "pidelo_ahora": True}
+
+    def test_not_yet_without_interest(self, monkeypatch):
+        monkeypatch.setattr(rag, "_salientes", lambda mem, n=None: [])
+        assert agente_tools._whatsapp({"phone": "tg_5"}, _mem(), "hola", "sin_definir")["pidelo_ahora"] is False
+
+    def test_asked_once_no_ask_now(self, monkeypatch):
+        monkeypatch.setattr(rag, "_salientes", lambda mem, n=None: ["y me pasas tu whatsapp?"])
+        w = agente_tools._whatsapp({"phone": "tg_5"}, _mem(), "ok", "agencia")
+        assert w["veces_que_lo_pediste"] == 1 and w["pidelo_ahora"] is False
+
+    def test_known_number(self, monkeypatch):
+        monkeypatch.setattr(rag, "_salientes", lambda mem, n=None: [])
+        lead = {"phone": "tg_5", "extra_data": {"contact_phone": "+52155"}}
+        assert agente_tools._whatsapp(lead, _mem(), "ok", "agencia") == {"numero": "+52155"}
+
+    def test_number_in_this_message_after_ask(self, monkeypatch):
+        monkeypatch.setattr(rag, "_salientes", lambda mem, n=None: ["y tu whatsapp?"])
+        mem = {**_mem(), "ultimo_mensaje_anna": "y tu whatsapp?"}
+        assert agente_tools._whatsapp({"phone": "tg_5"}, mem, "es 55 1234 5678", "agencia") == \
+            {"numero": "5512345678"}
+
+    def test_digits_without_ask_not_number(self, monkeypatch):
+        monkeypatch.setattr(rag, "_salientes", lambda mem, n=None: [])
+        mem = {**_mem(), "ultimo_mensaje_anna": "cuantos años tienes?"}
+        assert "numero" not in agente_tools._whatsapp({"phone": "tg_5"}, mem, "5512345678", "agencia")
+
+
+# ===== CRM видит номер и email =====
+
+def test_crm_detail_contact_phone_and_email():
+    d = mini_api._serialize_lead_detail({"phone": "tg_5", "email": "a@b.mx",
+                                         "extra_data": {"contact_phone": "+52155"}}, None, [])
+    assert d["contactPhone"] == "+52155" and d["email"] == "a@b.mx"
+
+
+def test_crm_detail_no_extra_data():
+    d = mini_api._serialize_lead_detail({"phone": "tg_5", "extra_data": None}, None, [])
+    assert d["contactPhone"] is None and d["email"] is None
