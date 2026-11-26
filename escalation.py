@@ -668,6 +668,19 @@ async def notify_call_confirm(lead: dict, accion: str, call_at=None, *, manual: 
     return ok
 
 
+async def notify_call_analysis(lead: dict, brief: str, suggested: str) -> int:
+    """Разбор записи созвона готов (calls.py, CRM 2026-11-26): команде, как остальные алерты по лиду;
+    лид-тестер — только в чат разработки (как подтверждение звонка). Вернуть, скольким ушло."""
+    phone = (lead or {}).get("phone") or ""
+    text = f"📞 Разбор созвона готов: {_lead_name(lead)}\n{brief}\nИтог по разбору: {suggested}"
+    kb = {"inline_keyboard": [[_btn("📇 Карточка", "card", phone)]]} if phone else None
+    ok = 0
+    for chat_id in await _confirm_recipients(phone or None):
+        if await _send_telegram(settings.tg_manager_bot_token, chat_id, text, kb):
+            ok += 1
+    return ok
+
+
 async def notify_admins(text: str, exclude_id: int | None = None) -> None:
     """Сообщение в личку всем админам менеджер-бота (TG_MANAGER_ADMIN_IDS), кроме exclude_id.
     Для управления ботом (пауза/включение) и сводки «пауза». Сбой к одному не мешает другим."""

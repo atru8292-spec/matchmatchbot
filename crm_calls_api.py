@@ -1,0 +1,377 @@
+"""API CRM: записи созвонов (разбор и итог), бриф перед созвоном, ответственный за лида, задачи.
+
+Роуты /api/mini/* (как mini_api), каждый — под Depends(require_admin). Наружу camelCase, даты ISO-8601.
+Обработка записи (расшифровка + разбор) — в calls.py, запускается в фоне: загрузка сразу отвечает 202,
+статус созвона виден в списке (processing → done | failed).
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, time, timedelta, timezone
+from decimal import Decimal, InvalidOperation
+from typing import Optional
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+import calls
+import crm_auth
+import db
+import escalation
+from mini_api import _actor, _alert_500, _iso, _norm_phone, _team_name
+from mini_auth import require_admin
+
+logger = logging.getLogger("crm_calls_api")
+
+router = APIRouter(prefix="/api/mini", tags=["crm-calls"])
+
+CDMX = calls.CDMX
+_READ_CHUNK = 1024 * 1024
+TITLE_MAX = 500
+# Сколько записей может ждать/идти в обработке разом: каждая до 200 МБ в памяти до конца разбора.
+MAX_IN_FLIGHT = 4
+
+# Фоновые обработки записей: сильные ссылки, иначе сборщик мусора может прибить задачу на полпути.
+_background: set[asyncio.Task] = set()
+
+
+def _task_done(task: asyncio.Task) -> None:
+    _background.discard(task)
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        # process_call сам ловит всё; сюда попадает только совсем неожиданное
+        logger.error("фоновая обработка созвона упала: %r", exc, exc_info=exc)
+
+
+def start_processing(call_id: int, raw: bytes | bytearray, filename: str) -> asyncio.Task:
+    """Запустить calls.process_call в фоне (ответ клиенту не ждёт обработку)."""
+    task = asyncio.create_task(calls.process_call(call_id, raw, filename))
+    _background.add(task)
+    task.add_done_callback(_task_done)
+    return task
+
+
+def _require_db() -> None:
+    if not db.is_ready():
+        raise HTTPException(status_code=503, detail="Database not connected")
+
+
+async def _lead_or_404(phone: str) -> dict:
+    """Лид по номеру из пути (любая форма номера) или 404."""
+    p = _norm_phone(phone)
+    try:
+        lead = await db.get_lead_by_phone(p)
+    except Exception as e:
+        await _alert_500("lead_lookup", e)
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    return lead
+
+
+def _parse_when(raw: str | None, field: str) -> datetime | None:
+    """ISO-дата/время из запроса. Без часового пояса — время Мехико. Мусор → 422."""
+    if raw is None or not str(raw).strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(status_code=422, detail=f"{field}: invalid date")
+    return dt.replace(tzinfo=CDMX) if dt.tzinfo is None else dt
+
+
+def _default_call_at(lead: dict, now: datetime) -> datetime:
+    """Когда был созвон, если не сказали: записанный videocall_at, если он уже прошёл, иначе сейчас."""
+    at = lead.get("videocall_at")
+    if isinstance(at, datetime):
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=timezone.utc)
+        if at <= now:
+            return at
+    return now
+
+
+def team_names() -> set[str]:
+    """Имена команды CRM (Арина / Аня / Рита) — допустимые ответственные и исполнители."""
+    return {u.name for u in crm_auth.USERS.values()}
+
+
+def _check_team_name(name: str | None, field: str) -> str | None:
+    name = (name or "").strip() or None
+    if name is not None and name not in team_names():
+        raise HTTPException(status_code=422, detail=f"{field}: unknown team member")
+    return name
+
+
+def cdmx_day_bounds(now: datetime) -> tuple[datetime, datetime]:
+    """Начало сегодняшнего дня по Мехико и начало завтрашнего (границы «сегодня»/«просрочено»)."""
+    local_day = now.astimezone(CDMX).date()
+    start = datetime.combine(local_day, time(0), tzinfo=CDMX)
+    end = datetime.combine(local_day + timedelta(days=1), time(0), tzinfo=CDMX)
+    return start, end
+
+
+# ───────────────────────── созвоны ─────────────────────────
+
+@router.post("/lead/{phone}/calls/upload", status_code=202)
+async def upload_call(phone: str, file: UploadFile = File(...), callAt: Optional[str] = Form(None),
+                      user: dict = Depends(require_admin)):
+    """Загрузить запись созвона (multipart: file, необязательно callAt ISO). Обработка — в фоне.
+
+    Созвон привязывается к callAt, иначе к прошедшему videocall_at лида, иначе к «сейчас». Если около этого
+    времени (±3 ч) уже есть строка без записи (только итог) или с упавшей обработкой — запись ложится в неё."""
+    _require_db()
+    lead = await _lead_or_404(phone)
+    stored = lead["phone"]
+    if not calls.is_supported(file.filename, file.content_type):
+        raise HTTPException(status_code=422,
+                            detail="Формат не поддерживается: нужна аудио- или видеозапись (mp3, m4a, ogg, wav, mp4…)")
+    call_at = _parse_when(callAt, "callAt") or _default_call_at(lead, datetime.now(timezone.utc))
+    if len(_background) >= MAX_IN_FLIGHT:
+        raise HTTPException(status_code=429,
+                            detail="Сейчас обрабатываются другие записи — попробуй через несколько минут")
+    # читаем кусками: больше лимита — сразу 413, не держим в памяти гигабайты
+    buf = bytearray()
+    while True:
+        part = await file.read(_READ_CHUNK)
+        if not part:
+            break
+        buf.extend(part)
+        if len(buf) > calls.MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413,
+                                detail=f"Файл больше {calls.MAX_UPLOAD_BYTES // (1024 * 1024)} МБ")
+    if not buf:
+        raise HTTPException(status_code=422, detail="Пустой файл")
+    try:
+        # запись этого созвона уже в обработке (двойной клик, повторная загрузка) — вторую платную не запускаем
+        if await db.find_call_near(stored, call_at, statuses=("processing",)):
+            raise HTTPException(status_code=409, detail="Запись этого созвона уже обрабатывается")
+        row = await db.find_call_near(stored, call_at, statuses=("none", "failed"))
+        if row:
+            row = await db.update_lead_call(row["id"], status="processing", error=None)
+        else:
+            row = await db.create_lead_call(stored, call_at, status="processing",
+                                            created_by=_team_name(user))
+    except HTTPException:
+        raise
+    except Exception as e:
+        await _alert_500("upload_call", e)
+    # bytearray как есть (без копии в bytes): иначе на 200 МБ в пике было бы 400 МБ памяти
+    start_processing(row["id"], buf, file.filename or "call")
+    logger.info("созвон #%s: запись %.1f МБ от %s — в обработку", row["id"], len(buf) / 1024 / 1024, _actor(user))
+    return JSONResponse(status_code=202, content={"call": calls.call_record(row)})
+
+
+@router.get("/lead/{phone}/calls")
+async def list_lead_calls(phone: str, _: dict = Depends(require_admin)) -> dict:
+    """Созвоны лида, новые сверху (без расшифровки)."""
+    _require_db()
+    lead = await _lead_or_404(phone)
+    try:
+        rows = await db.list_lead_calls(lead["phone"])
+    except Exception as e:
+        await _alert_500("list_lead_calls", e)
+    return {"calls": [calls.call_record(r) for r in rows]}
+
+
+@router.get("/calls/item/{call_id}")
+async def get_call(call_id: int, _: dict = Depends(require_admin)) -> dict:
+    """Один созвон с расшифровкой."""
+    _require_db()
+    try:
+        row = await db.get_lead_call(call_id, with_transcript=True)
+    except Exception as e:
+        await _alert_500("get_call", e)
+    if not row:
+        raise HTTPException(status_code=404, detail="Call not found")
+    return calls.call_record(row, with_transcript=True)
+
+
+class OutcomeIn(BaseModel):
+    outcome: str
+    reason: Optional[str] = None
+    amount: Optional[float] = None
+    currency: Optional[str] = None
+    callId: Optional[int] = None
+
+
+@router.post("/lead/{phone}/calls/outcome")
+async def set_call_outcome(phone: str, body: OutcomeIn, user: dict = Depends(require_admin)) -> dict:
+    """Итог созвона. callId — в эту строку; без него — в созвон около прошедшего videocall_at (или сейчас),
+    если такой строки нет — новая. Купил → клиент агентства / гость ивента; не купил → «Не купил»."""
+    _require_db()
+    if body.outcome not in calls.OUTCOMES:
+        raise HTTPException(status_code=422, detail="outcome: unknown value")
+    amount = None
+    if body.amount is not None:
+        try:
+            amount = Decimal(str(body.amount))
+        except InvalidOperation:
+            raise HTTPException(status_code=422, detail="amount: invalid")
+        if not amount.is_finite() or amount < 0:
+            raise HTTPException(status_code=422, detail="amount: invalid")
+    currency = (body.currency or "").strip().upper() or None
+    if currency is not None and (len(currency) != 3 or not currency.isalpha()):
+        raise HTTPException(status_code=422, detail="currency: expected 3 letters (USD, MXN…)")
+    fields = {"outcome": body.outcome, "outcome_reason": (body.reason or "").strip() or None,
+              "amount": amount, "currency": currency}
+    lead = await _lead_or_404(phone)
+    stored = lead["phone"]
+    try:
+        if body.callId is not None:
+            row = await db.get_lead_call(body.callId, with_transcript=False)
+            if not row or row.get("lead_phone") != stored:
+                raise HTTPException(status_code=404, detail="Call not found")
+            row = await db.update_lead_call(body.callId, **fields)
+        else:
+            at = _default_call_at(lead, datetime.now(timezone.utc))
+            row = await db.find_call_near(stored, at)
+            if row:
+                row = await db.update_lead_call(row["id"], **fields)
+            else:
+                row = await db.create_lead_call(stored, at, created_by=_team_name(user), **fields)
+        stage = calls.outcome_stage(body.outcome, lead.get("interest"))
+        if stage:
+            await db.set_funnel_stage(stored, stage, meta={"source": "call_outcome", "call_id": row["id"]})
+        await db.log_manager_action(stored, "call_outcome", _actor(user),
+                                    meta={"outcome": body.outcome, "call_id": row["id"]})
+    except HTTPException:
+        raise
+    except Exception as e:
+        await _alert_500("set_call_outcome", e)
+    return {"call": calls.call_record(row)}
+
+
+@router.post("/lead/{phone}/brief")
+async def call_brief(phone: str, _: dict = Depends(require_admin)) -> dict:
+    """Свежий бриф перед созвоном по-русски (последние сообщения + факты + заметки + прошлые разборы)."""
+    _require_db()
+    lead = await _lead_or_404(phone)
+    stored = lead["phone"]
+    try:
+        messages = await db.get_conversation_history(stored, limit=calls.BRIEF_MESSAGES)
+        notes = await db.get_lead_notes(stored)
+    except Exception as e:
+        await _alert_500("call_brief", e)
+    try:
+        past_calls = await db.list_lead_calls(stored)
+    except Exception:
+        logger.exception("бриф: прошлые созвоны не прочитались — без них")
+        past_calls = []
+    try:
+        text = await calls.make_brief(lead, messages, notes, past_calls)
+    except Exception as e:
+        logger.exception("бриф перед созвоном не получился: %s", stored)
+        await escalation.notify_error("crm_calls_api.call_brief", repr(e), stored)
+        raise HTTPException(status_code=502, detail="Не получилось подготовить бриф, попробуй ещё раз")
+    return {"text": text}
+
+
+# ───────────────────────── ответственный ─────────────────────────
+
+class OwnerIn(BaseModel):
+    owner: Optional[str] = None
+
+
+@router.put("/lead/{phone}/owner")
+async def set_owner(phone: str, body: OwnerIn, user: dict = Depends(require_admin)) -> dict:
+    """Ответственный за лида (Арина / Аня / Рита) или null — снять. Хранится в leads.extra_data.owner."""
+    _require_db()
+    owner = _check_team_name(body.owner, "owner")
+    lead = await _lead_or_404(phone)
+    stored = lead["phone"]
+    try:
+        if not await db.set_lead_owner(stored, owner):
+            raise HTTPException(status_code=404, detail="Lead not found")
+        await db.log_manager_action(stored, "owner", _actor(user), meta={"owner": owner})
+    except HTTPException:
+        raise
+    except Exception as e:
+        await _alert_500("set_owner", e)
+    return {"owner": owner}
+
+
+# ───────────────────────── задачи ─────────────────────────
+
+def task_item(row: dict) -> dict:
+    """Строка lead_tasks (+ имя лида) → TaskItem."""
+    return {
+        "id": row.get("id"),
+        "phone": row.get("lead_phone"),
+        "leadName": row.get("lead_name"),
+        "title": row.get("title"),
+        "dueAt": _iso(row.get("due_at")),
+        "assignee": row.get("assignee"),
+        "doneAt": _iso(row.get("done_at")),
+        "createdAt": _iso(row.get("created_at")),
+    }
+
+
+@router.get("/tasks")
+async def list_tasks(view: str = Query("today"), assignee: Optional[str] = Query(None),
+                     _: dict = Depends(require_admin)) -> dict:
+    """Задачи: today / overdue (по дню Мехико) / upcoming (позже и без срока) / done; по желанию — исполнителя."""
+    _require_db()
+    if view not in db.TASK_VIEWS:
+        raise HTTPException(status_code=422, detail="view: today|overdue|upcoming|done")
+    start, end = cdmx_day_bounds(datetime.now(timezone.utc))
+    try:
+        rows = await db.list_tasks(view, start, end, assignee=(assignee or "").strip() or None)
+    except Exception as e:
+        await _alert_500("list_tasks", e)
+    return {"tasks": [task_item(r) for r in rows]}
+
+
+class TaskIn(BaseModel):
+    title: str
+    dueAt: Optional[str] = None
+    assignee: Optional[str] = None
+
+
+@router.post("/lead/{phone}/tasks")
+async def add_task(phone: str, body: TaskIn, user: dict = Depends(require_admin)) -> dict:
+    """Новая задача по лиду. dueAt — ISO (без пояса — время Мехико)."""
+    _require_db()
+    title = (body.title or "").strip()
+    if not title:
+        raise HTTPException(status_code=422, detail="title required")
+    if len(title) > TITLE_MAX:
+        raise HTTPException(status_code=422, detail=f"title: max {TITLE_MAX} characters")
+    due_at = _parse_when(body.dueAt, "dueAt")
+    assignee = _check_team_name(body.assignee, "assignee")
+    lead = await _lead_or_404(phone)
+    try:
+        row = await db.create_lead_task(lead["phone"], title, due_at=due_at, assignee=assignee,
+                                        source="manual", created_by=_team_name(user))
+    except Exception as e:
+        await _alert_500("add_task", e)
+    return {"task": task_item(row)}
+
+
+@router.post("/tasks/{task_id}/done")
+async def complete_task(task_id: int, _: dict = Depends(require_admin)) -> dict:
+    """Отметить задачу сделанной."""
+    _require_db()
+    try:
+        row = await db.complete_task(task_id)
+    except Exception as e:
+        await _alert_500("complete_task", e)
+    if not row:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return {"task": task_item(row)}
+
+
+@router.delete("/tasks/{task_id}")
+async def delete_task(task_id: int, _: dict = Depends(require_admin)) -> dict:
+    """Удалить задачу."""
+    _require_db()
+    try:
+        ok = await db.delete_task(task_id)
+    except Exception as e:
+        await _alert_500("delete_task", e)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return {"deleted": task_id}

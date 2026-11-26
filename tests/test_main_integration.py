@@ -1901,6 +1901,8 @@ class TestStartupSweep:
         monkeypatch.setattr(main, "Debouncer", lambda *a, **k: fake_deb)
         # цикл напоминаний в день звонка (2026-10-27) — свои тесты; здесь только sweep
         monkeypatch.setattr(main.scheduler, "run_call_reminder_loop", AsyncMock())
+        # осиротевшие записи созвонов (calls.fail_orphaned, 2026-11-26) — свои тесты; здесь только sweep
+        monkeypatch.setattr(main.db, "fail_orphaned_calls", AsyncMock(return_value=0))
 
         async with main.lifespan(main.app):
             pass
