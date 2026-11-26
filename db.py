@@ -2309,3 +2309,279 @@ async def resume_lead(phone: str) -> bool:
     found = row is not None
     logger.info("resume: %s → auto, do_not_contact=false (найден=%s)", phone, found)
     return found
+
+
+# ===== CRM: созвоны (запись → расшифровка → разбор, итог) и задачи — миграция 009 =====
+# Аудио не храним (решение владелицы): в lead_calls только текст расшифровки и разбор.
+
+# Колонки lead_calls без расшифровки: в списках её не отдаём (на 45 минут — десятки КБ).
+_CALL_COLS = ("id, lead_phone, call_at, status, duration_sec, summary, error, outcome, "
+              "outcome_reason, amount, currency, created_by, created_at, updated_at")
+# Что можно менять через update_lead_call. Имена колонок — только отсюда (защита от инъекции).
+CALL_UPDATE_COLUMNS: frozenset[str] = frozenset({
+    "call_at", "status", "duration_sec", "transcript", "summary", "error",
+    "outcome", "outcome_reason", "amount", "currency",
+})
+
+
+async def create_lead_call(phone: str, call_at: datetime, *, status: str = "none",
+                           created_by: str | None = None, outcome: str | None = None,
+                           outcome_reason: str | None = None, amount=None,
+                           currency: str | None = None) -> dict:
+    """Новая строка созвона. Вернуть её (без расшифровки)."""
+    try:
+        row = await _get_pool().fetchrow(
+            "INSERT INTO lead_calls (lead_phone, call_at, status, created_by, outcome, "
+            "outcome_reason, amount, currency) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) "
+            f"RETURNING {_CALL_COLS}",
+            phone, call_at, status, created_by, outcome, outcome_reason, amount, currency)
+    except Exception:
+        logger.exception("create_lead_call failed: phone=%s", phone)
+        raise
+    return dict(row)
+
+
+async def update_lead_call(call_id: int, **fields) -> dict | None:
+    """Обновить переданные поля созвона (+ updated_at). Вернуть строку (без расшифровки) или None."""
+    unknown = set(fields) - CALL_UPDATE_COLUMNS
+    if unknown:
+        raise ValueError(f"Недопустимые колонки lead_calls: {sorted(unknown)}")
+    if not fields:
+        return await get_lead_call(call_id, with_transcript=False)
+    cols = list(fields)
+    set_clause = ", ".join(f"{c} = ${i}" for i, c in enumerate(cols, start=1))
+    sql = (f"UPDATE lead_calls SET {set_clause}, updated_at = now() "
+           f"WHERE id = ${len(cols) + 1} RETURNING {_CALL_COLS}")
+    try:
+        row = await _get_pool().fetchrow(sql, *[fields[c] for c in cols], call_id)
+    except Exception:
+        logger.exception("update_lead_call failed: id=%s fields=%s", call_id, cols)
+        raise
+    return dict(row) if row else None
+
+
+async def get_lead_call(call_id: int, with_transcript: bool = True) -> dict | None:
+    """Созвон по id (по умолчанию — с расшифровкой) или None."""
+    cols = _CALL_COLS + (", transcript" if with_transcript else "")
+    try:
+        row = await _get_pool().fetchrow(f"SELECT {cols} FROM lead_calls WHERE id = $1", call_id)
+    except Exception:
+        logger.exception("get_lead_call failed: id=%s", call_id)
+        raise
+    return dict(row) if row else None
+
+
+async def list_lead_calls(phone: str) -> list[dict]:
+    """Созвоны лида, новые сверху (без расшифровки)."""
+    try:
+        rows = await _get_pool().fetch(
+            f"SELECT {_CALL_COLS} FROM lead_calls WHERE lead_phone = $1 "
+            "ORDER BY call_at DESC, id DESC", phone)
+    except Exception:
+        logger.exception("list_lead_calls failed: phone=%s", phone)
+        raise
+    return [dict(r) for r in rows]
+
+
+async def find_call_near(phone: str, at: datetime, hours: int = 3,
+                         statuses: tuple[str, ...] | None = None) -> dict | None:
+    """Ближайший по времени созвон лида в окне ±hours от at (по желанию — только с такими status).
+    Нужен, чтобы итог и запись одного и того же созвона легли в одну строку, а не в две."""
+    sql = (f"SELECT {_CALL_COLS} FROM lead_calls WHERE lead_phone = $1 "
+           "AND call_at BETWEEN $2::timestamptz - make_interval(hours => $3::int) "
+           "AND $2::timestamptz + make_interval(hours => $3::int)")
+    args: list = [phone, at, hours]
+    if statuses:
+        sql += " AND status = ANY($4::text[])"
+        args.append(list(statuses))
+    sql += " ORDER BY abs(extract(epoch FROM call_at - $2::timestamptz)), id DESC LIMIT 1"
+    try:
+        row = await _get_pool().fetchrow(sql, *args)
+    except Exception:
+        logger.exception("find_call_near failed: phone=%s", phone)
+        raise
+    return dict(row) if row else None
+
+
+async def has_call_outcome_near(phone: str, at: datetime, hours: int = 3) -> bool:
+    """Отмечен ли итог созвона, который был около at (±hours)."""
+    try:
+        v = await _get_pool().fetchval(
+            "SELECT EXISTS (SELECT 1 FROM lead_calls WHERE lead_phone = $1 AND outcome IS NOT NULL "
+            "AND call_at BETWEEN $2::timestamptz - make_interval(hours => $3::int) "
+            "AND $2::timestamptz + make_interval(hours => $3::int))",
+            phone, at, hours)
+    except Exception:
+        logger.exception("has_call_outcome_near failed: phone=%s", phone)
+        raise
+    return bool(v)
+
+
+async def list_calls_awaiting_outcome(now: datetime, days: int = 14, hours: int = 3,
+                                      limit: int = 50) -> list[dict]:
+    """Прошедшие созвоны (videocall_at за последние days дней) без отмеченного итога.
+    Итог «отмечен» — есть строка lead_calls с outcome и call_at в окне ±hours от videocall_at.
+    call_id / recording_status — ближайшая строка lead_calls в этом окне (запись), если есть."""
+    try:
+        rows = await _get_pool().fetch(
+            "SELECT l.phone, l.name, l.whatsapp_name, l.age, l.profession, l.city, l.funnel_stage, "
+            "l.videocall_at, l.extra_data->>'videocall_assignee' AS videocall_assignee, l.interest, "
+            "l.photo_received, c.id AS call_id, c.status AS recording_status "
+            "FROM leads l LEFT JOIN LATERAL ("
+            "  SELECT id, status FROM lead_calls lc WHERE lc.lead_phone = l.phone "
+            "  AND lc.call_at BETWEEN l.videocall_at - make_interval(hours => $3::int) "
+            "  AND l.videocall_at + make_interval(hours => $3::int) "
+            "  ORDER BY abs(extract(epoch FROM lc.call_at - l.videocall_at)), lc.id DESC LIMIT 1"
+            ") c ON true "
+            "WHERE l.videocall_at < $1::timestamptz "
+            "AND l.videocall_at >= $1::timestamptz - make_interval(days => $2::int) "
+            "AND NOT EXISTS (SELECT 1 FROM lead_calls o WHERE o.lead_phone = l.phone "
+            "  AND o.outcome IS NOT NULL "
+            "  AND o.call_at BETWEEN l.videocall_at - make_interval(hours => $3::int) "
+            "  AND l.videocall_at + make_interval(hours => $3::int)) "
+            "ORDER BY l.videocall_at DESC LIMIT $4",
+            now, days, hours, limit)
+    except Exception:
+        logger.exception("list_calls_awaiting_outcome failed")
+        raise
+    return [dict(r) for r in rows]
+
+
+async def fail_orphaned_calls(error: str) -> int:
+    """На старте: записи «в обработке» осиротели (процесс перезапустился посреди разбора) →
+    failed с понятной причиной, чтобы не висели вечно. Вернуть, сколько таких было."""
+    try:
+        rows = await _get_pool().fetch(
+            "UPDATE lead_calls SET status = 'failed', error = $1, updated_at = now() "
+            "WHERE status = 'processing' RETURNING id", error)
+    except Exception:
+        logger.exception("fail_orphaned_calls failed")
+        raise
+    return len(rows)
+
+
+async def set_lead_owner(phone: str, owner: str | None) -> bool:
+    """Ответственный за лида → extra_data.owner (без новой колонки). None — снять.
+    Вернуть, найден ли лид."""
+    if owner is None:
+        sql = ("UPDATE leads SET extra_data = COALESCE(extra_data, '{}'::jsonb) - 'owner', "
+               "updated_at = now() WHERE phone = $1 RETURNING phone")
+        args: tuple = (phone,)
+    else:
+        sql = ("UPDATE leads SET extra_data = COALESCE(extra_data, '{}'::jsonb) "
+               "|| jsonb_build_object('owner', $2::text), updated_at = now() "
+               "WHERE phone = $1 RETURNING phone")
+        args = (phone, owner)
+    try:
+        row = await _get_pool().fetchrow(sql, *args)
+    except Exception:
+        logger.exception("set_lead_owner failed: phone=%s", phone)
+        raise
+    return row is not None
+
+
+# Задача + имя лида (для списка задач). Используется в CTE после INSERT/UPDATE.
+_TASK_SELECT = ("SELECT t.id, t.lead_phone, t.title, t.due_at, t.assignee, t.done_at, t.source, "
+                "t.created_by, t.created_at, COALESCE(l.name, l.whatsapp_name) AS lead_name ")
+
+
+async def create_lead_task(phone: str, title: str, *, due_at: datetime | None = None,
+                           assignee: str | None = None, source: str | None = None,
+                           created_by: str | None = None) -> dict:
+    """Новая задача по лиду. Вернуть её с именем лида."""
+    try:
+        row = await _get_pool().fetchrow(
+            "WITH t AS (INSERT INTO lead_tasks (lead_phone, title, due_at, assignee, source, created_by) "
+            "VALUES ($1, $2, $3, $4, $5, $6) RETURNING *) "
+            + _TASK_SELECT + "FROM t LEFT JOIN leads l ON l.phone = t.lead_phone",
+            phone, title, due_at, assignee, source, created_by)
+    except Exception:
+        logger.exception("create_lead_task failed: phone=%s", phone)
+        raise
+    return dict(row)
+
+
+async def complete_task(task_id: int) -> dict | None:
+    """Отметить задачу сделанной (повторно — время не сдвигаем). None — задачи нет."""
+    try:
+        row = await _get_pool().fetchrow(
+            "WITH t AS (UPDATE lead_tasks SET done_at = COALESCE(done_at, now()) WHERE id = $1 "
+            "RETURNING *) " + _TASK_SELECT + "FROM t LEFT JOIN leads l ON l.phone = t.lead_phone",
+            task_id)
+    except Exception:
+        logger.exception("complete_task failed: id=%s", task_id)
+        raise
+    return dict(row) if row else None
+
+
+async def delete_task(task_id: int) -> bool:
+    """Удалить задачу. Вернуть, была ли она."""
+    try:
+        row = await _get_pool().fetchrow("DELETE FROM lead_tasks WHERE id = $1 RETURNING id", task_id)
+    except Exception:
+        logger.exception("delete_task failed: id=%s", task_id)
+        raise
+    return row is not None
+
+
+# Вид списка задач → условие и сортировка. {start}/{end} — начало и конец сегодняшнего дня
+# по Мехико (подставляются параметрами). Задачи без срока — в «upcoming» (в конце), чтобы не терялись.
+_TASK_VIEWS: dict[str, tuple[str, str]] = {
+    "today": ("t.done_at IS NULL AND t.due_at >= {start} AND t.due_at < {end}", "t.due_at ASC, t.id ASC"),
+    "overdue": ("t.done_at IS NULL AND t.due_at < {start}", "t.due_at ASC, t.id ASC"),
+    "upcoming": ("t.done_at IS NULL AND (t.due_at >= {end} OR t.due_at IS NULL)",
+                 "t.due_at ASC NULLS LAST, t.created_at ASC"),
+    "done": ("t.done_at IS NOT NULL", "t.done_at DESC, t.id DESC"),
+}
+TASK_VIEWS: tuple[str, ...] = tuple(_TASK_VIEWS)
+
+
+async def list_tasks(view: str, day_start: datetime, day_end: datetime,
+                     assignee: str | None = None, limit: int = 200) -> list[dict]:
+    """Задачи по виду (today/overdue/upcoming/done), по желанию — только этого исполнителя."""
+    if view not in _TASK_VIEWS:
+        raise ValueError(f"Неизвестный вид задач: {view!r}")
+    where_tmpl, order = _TASK_VIEWS[view]
+    # В запрос — только те параметры, что есть в условии (лишний $n Postgres не примет).
+    args: list = []
+    subs: dict[str, str] = {}
+    for key, value in (("start", day_start), ("end", day_end)):
+        if "{" + key + "}" in where_tmpl:
+            args.append(value)
+            subs[key] = f"${len(args)}::timestamptz"
+    where = where_tmpl.format(**subs)
+    if assignee:
+        args.append(assignee)
+        where += f" AND t.assignee = ${len(args)}"
+    args.append(limit)
+    sql = (_TASK_SELECT + "FROM lead_tasks t LEFT JOIN leads l ON l.phone = t.lead_phone "
+           f"WHERE {where} ORDER BY {order} LIMIT ${len(args)}")
+    try:
+        rows = await _get_pool().fetch(sql, *args)
+    except Exception:
+        logger.exception("list_tasks failed: view=%s", view)
+        raise
+    return [dict(r) for r in rows]
+
+
+async def list_lead_tasks(phone: str) -> list[dict]:
+    """Все задачи лида (и сделанные) — для таймлайна карточки, старые → новые."""
+    try:
+        rows = await _get_pool().fetch(
+            _TASK_SELECT + "FROM lead_tasks t LEFT JOIN leads l ON l.phone = t.lead_phone "
+            "WHERE t.lead_phone = $1 ORDER BY t.created_at ASC, t.id ASC", phone)
+    except Exception:
+        logger.exception("list_lead_tasks failed: phone=%s", phone)
+        raise
+    return [dict(r) for r in rows]
+
+
+async def count_open_tasks(phone: str) -> int:
+    """Сколько несделанных задач у лида (бейдж в карточке)."""
+    try:
+        v = await _get_pool().fetchval(
+            "SELECT count(*) FROM lead_tasks WHERE lead_phone = $1 AND done_at IS NULL", phone)
+    except Exception:
+        logger.exception("count_open_tasks failed: phone=%s", phone)
+        raise
+    return int(v or 0)

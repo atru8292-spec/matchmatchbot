@@ -23,9 +23,11 @@ import ai
 import ai_conversation
 import booking
 import confirmacion
+import calls
 import crm_auth_api
 import crm_leads_api
 import crm_reports_api
+import crm_calls_api
 import db
 import encuesta
 import escalation
@@ -1252,6 +1254,9 @@ async def lifespan(app: FastAPI):
             # Не роняем старт, но алертим: иначе залипшие inbound молча ждут след. рестарта.
             logger.exception("startup-sweep упал (не критично для старта)")
             await escalation.notify_error("startup_sweep", repr(e))
+    # Записи созвонов «в обработке» от прошлого запуска — фоновая обработка оборвалась рестартом → failed
+    # с понятной причиной (иначе висят «обрабатывается» вечно). Процесс один — чужих обработок нет.
+    await calls.fail_orphaned()
     # Планировщик (блок 13): фоллоу-апы + напоминания об ивенте, почасовой тик.
     # scheduler_enabled=false → выключен (локальный прогон против прод-БД, чтобы вторая
     # копия не слала сообщения; планировщик тикает сразу на старте).
@@ -1290,6 +1295,7 @@ app.include_router(crm_auth_api.router)   # вход в CRM с компьюте�
 app.include_router(mini_api.router)
 app.include_router(crm_leads_api.router)   # воронка, этап, правка анкеты (2026-11-26)
 app.include_router(crm_reports_api.router)   # отчёт за месяц (2026-11-26)
+app.include_router(crm_calls_api.router)  # записи созвонов, бриф, ответственный, задачи (2026-11-26)
 app.include_router(google_oauth.router)   # вход Ани в Google (OAuth, 2026-10-28)
 
 # Статика мини-аппа (SPA из miniapp/dist) отдаётся по пути /app — тот же origin, что и

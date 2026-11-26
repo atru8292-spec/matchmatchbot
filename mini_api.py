@@ -24,6 +24,7 @@ from pydantic import BaseModel
 
 import ai
 import booking
+import calls
 import db
 import escalation
 import funnel
@@ -381,6 +382,27 @@ async def _alert_500(name: str, e: Exception):
     raise HTTPException(status_code=500, detail="Action failed")
 
 
+async def _soft(name: str, coro, default):
+    """Дополнительные данные (созвоны, задачи — миграция 009): сбой не роняет основной ответ.
+    Лог + алерт разработке, вместо данных — default."""
+    try:
+        return await coro
+    except Exception as e:
+        logger.exception("%s failed (отдаю без этих данных)", name)
+        await escalation.notify_error(f"mini_api.{name}", repr(e))
+        return default
+
+
+# Созвон «прошёл недавно» — ждём итог в CRM (Созвоны → «Ждут итога», флаг в карточке), 2026-11-26.
+PENDING_OUTCOME_DAYS = 14
+
+
+def _videocall_recent_past(videocall_at, now: datetime) -> bool:
+    """videocall_at в прошлом, но не раньше PENDING_OUTCOME_DAYS дней назад."""
+    v = _aware(videocall_at)
+    return v is not None and now - timedelta(days=PENDING_OUTCOME_DAYS) <= v < now
+
+
 # Коды manager_actions → фронтовые типы событий таймлайна. Незнакомые (напр. старые
 # approve_photo/block из прод-истории) в ленту не выводим.
 _ACTION_MAP = {
@@ -417,9 +439,11 @@ def _telegram_profile(lead: dict) -> dict:
     return {"telegramUsername": username, "telegramUrl": tg_channel.profile_url(phone, username)}
 
 
-def _serialize_lead_detail(lead: dict, wl: Optional[dict], photos: list, last_direction: str | None = None) -> dict:
+def _serialize_lead_detail(lead: dict, wl: Optional[dict], photos: list, last_direction: str | None = None,
+                           pending_outcome: bool = False, open_tasks: int = 0) -> dict:
     """Факты лида для карточки (без таймлайна — его отдаёт /history)."""
     stage = lead.get("funnel_stage")
+    extra = lead.get("extra_data") if isinstance(lead.get("extra_data"), dict) else {}
     return {
         "phone": lead.get("phone"),
         "name": lead.get("name") or lead.get("whatsapp_name") or None,
@@ -453,6 +477,10 @@ def _serialize_lead_detail(lead: dict, wl: Optional[dict], photos: list, last_di
         "clientReason": (wl or {}).get("reason"),
         "clientAddedBy": (wl or {}).get("added_by"),
         "photos": [_serialize_photo(p) for p in photos],
+        # CRM 2026-11-26: ответственный, созвон прошёл и итог не отмечен, несделанные задачи
+        "owner": extra.get("owner") or None,
+        "pendingOutcome": bool(pending_outcome),
+        "openTasks": int(open_tasks or 0),
     }
 
 
@@ -480,9 +508,33 @@ def _author(m: dict) -> str | None:
     return "Аня" if meta.get("source") == "echo" else None
 
 
-def _serialize_timeline(messages: list, events: list, actions: list, notes: list) -> list:
-    """Слить messages + funnel_events + manager_actions + notes в единый таймлайн,
-    отсортированный по времени (старые → новые). Чистая функция — легко тестить.
+def _serialize_call_item(c: dict) -> dict:
+    """Созвон (lead_calls) как элемент таймлайна (kind=call), без расшифровки."""
+    return {
+        "kind": "call", "id": f"call{c.get('id')}", "callId": c.get("id"),
+        "createdAt": _iso(c.get("call_at")),
+        "status": c.get("status"), "durationSec": c.get("duration_sec"),
+        "summary": calls.serialize_summary(c.get("summary")),
+        "outcome": c.get("outcome"), "outcomeReason": c.get("outcome_reason"),
+        "createdBy": c.get("created_by"),
+    }
+
+
+def _serialize_task_item(t: dict) -> dict:
+    """Задача (lead_tasks) как элемент таймлайна (kind=task)."""
+    return {
+        "kind": "task", "id": f"task{t.get('id')}", "taskId": t.get("id"),
+        "createdAt": _iso(t.get("created_at")),
+        "title": t.get("title"), "dueAt": _iso(t.get("due_at")),
+        "doneAt": _iso(t.get("done_at")), "assignee": t.get("assignee"),
+    }
+
+
+def _serialize_timeline(messages: list, events: list, actions: list, notes: list,
+                        lead_calls: list | None = None, tasks: list | None = None) -> list:
+    """Слить messages + funnel_events + manager_actions + notes (+ созвоны и задачи) в единый
+    таймлайн, отсортированный по времени (старые → новые). Чистая функция — легко тестить.
+    Созвон встаёт в ленту по времени созвона (call_at), задача — по времени создания.
 
     Подпись исходящего сообщения задаёт фронт (по sender). Здесь только раскладываем
     источники в единый формат TimelineItem и сортируем."""
@@ -516,6 +568,10 @@ def _serialize_timeline(messages: list, events: list, actions: list, notes: list
     for n in notes:
         dt = n.get("created_at")
         items.append((dt, _serialize_note(n)))
+    for c in lead_calls or []:
+        items.append((c.get("call_at"), _serialize_call_item(c)))
+    for t in tasks or []:
+        items.append((t.get("created_at"), _serialize_task_item(t)))
     # None-времена в конец (страховка), остальное по возрастанию.
     items.sort(key=lambda t: (t[0] is None, t[0]))
     return [item for _, item in items]
@@ -541,7 +597,14 @@ async def get_lead(phone: str, _: dict = Depends(require_admin)) -> dict:
         last_direction = await db.last_message_direction(lead.get("phone") or p)
     except Exception:
         last_direction = None       # только для «ждёт ответа» в карточке — не роняем карточку
-    return _serialize_lead_detail(lead, wl, photos, last_direction=last_direction)
+    stored = lead.get("phone") or p
+    pending = False
+    if _videocall_recent_past(lead.get("videocall_at"), datetime.now(timezone.utc)):
+        pending = not await _soft("lead_pending_outcome",
+                                  db.has_call_outcome_near(stored, _aware(lead["videocall_at"])), True)
+    open_tasks = await _soft("lead_open_tasks", db.count_open_tasks(stored), 0)
+    return _serialize_lead_detail(lead, wl, photos, last_direction=last_direction,
+                                  pending_outcome=pending, open_tasks=open_tasks)
 
 
 @router.get("/lead/{phone}/history")
@@ -562,7 +625,10 @@ async def get_history(phone: str, _: dict = Depends(require_admin)) -> dict:
         raise
     except Exception as e:
         await _alert_500("history", e)
-    return {"timeline": _serialize_timeline(messages, events, actions, notes)}
+    stored = lead.get("phone") or p
+    lead_calls = await _soft("history_calls", db.list_lead_calls(stored), [])
+    tasks = await _soft("history_tasks", db.list_lead_tasks(stored), [])
+    return {"timeline": _serialize_timeline(messages, events, actions, notes, lead_calls, tasks)}
 
 
 @router.get("/lead/{phone}/notes")
@@ -1513,9 +1579,27 @@ async def delete_event_media(media_id: int, _: dict = Depends(require_admin)) ->
 
 # ===== Созвоны (/api/mini/calls): записанные звонки, ближайшие сверху (CRM, 2026-11-26) =====
 
+def _call_list_item(r: dict) -> dict:
+    """Строка лида с videocall_at → элемент списка «Созвоны»."""
+    return {
+        "phone": r.get("phone"),
+        "name": r.get("name") or r.get("whatsapp_name") or None,
+        "age": r.get("age"), "profession": r.get("profession"), "city": r.get("city"),
+        "funnelStage": r.get("funnel_stage") or funnel.DEFAULT_STAGE,
+        "funnelStageLabel": funnel.stage_label(r.get("funnel_stage")),
+        "at": _iso(r.get("videocall_at")),
+        "assignee": r.get("videocall_assignee") or None,
+        "hasPhoto": bool(r.get("photo_received")),
+    }
+
+
 @router.get("/calls")
 async def list_calls(_: dict = Depends(require_admin)) -> dict:
-    """Созвоны с начала сегодняшнего дня (по Мехико): кто, когда, кто ведёт. Тап — карточка лида."""
+    """Созвоны с начала сегодняшнего дня (по Мехико): кто, когда, кто ведёт. Тап — карточка лида.
+
+    upcoming — записанные созвоны с начала сегодняшнего дня; awaitingOutcome — созвоны за последние
+    PENDING_OUTCOME_DAYS дней, у которых не отмечен итог (+ callId/recordingStatus загруженной записи).
+    calls — то же, что upcoming (старое имя поля, пока фронт не перешёл на upcoming)."""
     if not db.is_ready():
         raise HTTPException(status_code=503, detail="Database not connected")
     tz = ZoneInfo("America/Mexico_City")
@@ -1526,13 +1610,13 @@ async def list_calls(_: dict = Depends(require_admin)) -> dict:
         logger.exception("GET /calls failed")
         await escalation.notify_error("mini_api.list_calls", repr(e))
         raise HTTPException(status_code=500, detail="Failed to load calls") from e
-    return {"calls": [{
-        "phone": r.get("phone"),
-        "name": r.get("name") or r.get("whatsapp_name") or None,
-        "age": r.get("age"), "profession": r.get("profession"), "city": r.get("city"),
-        "funnelStage": r.get("funnel_stage") or funnel.DEFAULT_STAGE,
-        "funnelStageLabel": funnel.stage_label(r.get("funnel_stage")),
-        "at": _iso(r.get("videocall_at")),
-        "assignee": r.get("videocall_assignee") or None,
-        "hasPhoto": bool(r.get("photo_received")),
-    } for r in rows]}
+    awaiting = await _soft("calls_awaiting_outcome",
+                           db.list_calls_awaiting_outcome(datetime.now(timezone.utc),
+                                                          days=PENDING_OUTCOME_DAYS), [])
+    upcoming = [_call_list_item(r) for r in rows]
+    return {
+        "upcoming": upcoming,
+        "awaitingOutcome": [{**_call_list_item(r), "callId": r.get("call_id"),
+                             "recordingStatus": r.get("recording_status")} for r in awaiting],
+        "calls": upcoming,
+    }

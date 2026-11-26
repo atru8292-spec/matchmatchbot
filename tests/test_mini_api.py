@@ -276,6 +276,7 @@ class TestLeadDetailEndpoint:
         monkeypatch.setattr(db, "get_lead_by_phone", lambda p: _async(_lead_row()))
         monkeypatch.setattr(db, "get_whitelist_entry", lambda p: _async(None))
         monkeypatch.setattr(db, "get_lead_photos", lambda p, **k: _async([]))
+        monkeypatch.setattr(db, "count_open_tasks", lambda p: _async(2))
 
         r = client.get("/api/mini/lead/wa_5215512345678")
         assert r.status_code == 200
@@ -283,6 +284,8 @@ class TestLeadDetailEndpoint:
         assert d["funnelStageLabel"] == "Показала цену"
         assert d["isClient"] is False and d["doNotContact"] is False
         assert d["firstMessageAt"].startswith("2026-07-01")
+        # CRM 2026-11-26: ответственного нет, созвона не было, 2 открытые задачи
+        assert d["owner"] is None and d["pendingOutcome"] is False and d["openTasks"] == 2
 
     def test_client_reason_when_whitelisted(self, client, monkeypatch):
         monkeypatch.setattr(db, "get_lead_by_phone", lambda p: _async(_lead_row()))
@@ -308,6 +311,9 @@ class TestHistoryEndpoint:
                             lambda p: _async([{"id": 1, "from_stage": "new", "to_stage": "qualifying", "changed_at": _dt(1)}]))
         monkeypatch.setattr(db, "get_manager_actions", lambda p: _async([]))
         monkeypatch.setattr(db, "get_lead_notes", lambda p: _async([]))
+        # созвоны и задачи (миграция 009) — пусто
+        monkeypatch.setattr(db, "list_lead_calls", lambda p: _async([]))
+        monkeypatch.setattr(db, "list_lead_tasks", lambda p: _async([]))
 
         tl = client.get("/api/mini/lead/wa_5215512345678/history").json()["timeline"]
         assert [i["kind"] for i in tl] == ["message", "stage"]
