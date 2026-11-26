@@ -1,9 +1,9 @@
-import { Users, UserCheck, CalendarHeart, Clock, BarChart3, FlaskConical } from "lucide-react";
+import { Users, UserCheck, CalendarHeart, Clock, BarChart3, FlaskConical, CircleUserRound } from "lucide-react";
 import { cn } from "@/lib/cn";
 
-export type TabId = "leads" | "clients" | "event" | "schedule" | "stats" | "test";
+export type TabId = "leads" | "clients" | "event" | "schedule" | "stats" | "test" | "account";
 
-const TABS: { id: TabId; label: string; icon: typeof Users }[] = [
+export const TABS: { id: TabId; label: string; icon: typeof Users }[] = [
   { id: "leads", label: "Лиды", icon: Users },
   { id: "clients", label: "Клиенты", icon: UserCheck },
   { id: "event", label: "Ивент", icon: CalendarHeart },
@@ -12,20 +12,25 @@ const TABS: { id: TabId; label: string; icon: typeof Users }[] = [
   { id: "test", label: "Тест", icon: FlaskConical },
 ];
 
+export const ACCOUNT_TAB = { id: "account" as TabId, label: "Аккаунт", icon: CircleUserRound };
+
 interface Props {
   active: TabId;
   onChange: (id: TabId) => void;
+  showAccount?: boolean;     // вошла по паролю в браузере — вкладка «Аккаунт» (выход, смена пароля)
+  className?: string;
 }
 
-// Нижний таб-бар (mobile-first Telegram). Safe-area снизу, активная — primary.
-export function TabBar({ active, onChange }: Props) {
+// Нижний таб-бар (телефон). Safe-area снизу, активная — primary. На компьютере — Sidebar.
+export function TabBar({ active, onChange, showAccount, className }: Props) {
+  const tabs = showAccount ? [...TABS, ACCOUNT_TAB] : TABS;
   return (
     <nav
-      className="shrink-0 border-t border-line bg-surface/95 backdrop-blur"
+      className={cn("shrink-0 border-t border-line bg-surface/95 backdrop-blur", className)}
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
       <ul className="mx-auto flex max-w-lg">
-        {TABS.map(({ id, label, icon: Icon }) => {
+        {tabs.map(({ id, label, icon: Icon }) => {
           const isActive = id === active;
           return (
             <li key={id} className="flex-1">

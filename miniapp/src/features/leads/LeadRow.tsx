@@ -3,20 +3,27 @@ import { Avatar } from "@/components/ui/Avatar";
 import { StageBadge } from "@/components/ui/StageBadge";
 import { relativeTime, formatPhone, initials, senderPrefix } from "@/lib/format";
 import type { Lead } from "@/lib/types";
+import { cn } from "@/lib/cn";
 
 interface Props {
   lead: Lead;
   onOpen: (phone: string) => void;
+  selected?: boolean;
 }
 
 // Строка лида (WhatsApp-подобная плотность): имя/превью/время + мета-линия
 // со стадией, телефоном и пометками (вручную / клиент из списка).
-export function LeadRow({ lead, onOpen }: Props) {
+export function LeadRow({ lead, onOpen, selected }: Props) {
   const name = lead.name || lead.whatsappName || "Без имени";
   return (
     <button
       onClick={() => onOpen(lead.phone)}
-      className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors duration-150 ease-standard hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none"
+      aria-current={selected ? "true" : undefined}
+      className={cn(
+        "flex w-full items-start gap-3 px-4 py-3 text-left transition-colors duration-150 ease-standard",
+        "hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none",
+        selected && "bg-elevated",
+      )}
     >
       <Avatar initials={initials(lead.name || lead.whatsappName, lead.phone)} stage={lead.funnelStage} />
 

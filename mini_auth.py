@@ -25,7 +25,7 @@ import time
 from typing import Optional
 from urllib.parse import parse_qsl
 
-from fastapi import Header, HTTPException
+from fastapi import Header, HTTPException, Request
 
 from config import settings
 
@@ -102,15 +102,29 @@ def verify_init_data(
     return user
 
 
-async def require_admin(authorization: Optional[str] = Header(default=None)) -> dict:
+CSRF_HEADER = "x-mm-crm"   # браузерный вход: изменения — только с этим заголовком (чужой сайт его не поставит)
+
+
+async def require_admin(authorization: Optional[str] = Header(default=None),
+                        request: Request = None) -> dict:
     """FastAPI-зависимость: пускает только авторизованных админов мини-CRM.
 
-    Ожидает заголовок `Authorization: tma <initData>` (конвенция @telegram-apps/sdk).
-    Dev-режим отдаёт DEV_USER без проверки. Иначе: валидируем подпись и сверяем
-    user.id с manager_admin_ids. Бросает 401 (нет/битый initData) или 403 (не админ).
+    1) Внутри Telegram — заголовок `Authorization: tma <initData>` (конвенция @telegram-apps/sdk):
+       валидируем подпись и сверяем user.id с manager_admin_ids. 401 (нет/битый initData), 403 (не админ).
+    2) В браузере — кука сессии входа по паролю (crm_auth, 2026-11-26). Изменения (не GET) — только с
+       заголовком X-MM-CRM (защита от подделки запроса с чужого сайта).
+    Dev-режим отдаёт DEV_USER без проверки.
     """
     if settings.mini_dev_mode:
         return DEV_USER
+
+    if not authorization and request is not None:
+        import crm_auth
+        u = await crm_auth.read_session(request.cookies.get(crm_auth.COOKIE))
+        if u is not None:
+            if request.method not in ("GET", "HEAD") and request.headers.get(CSRF_HEADER) != "1":
+                raise HTTPException(status_code=403, detail="Missing CSRF header")
+            return crm_auth.as_admin(u)
 
     if not authorization or not authorization.startswith("tma "):
         raise HTTPException(status_code=401, detail="Missing initData")

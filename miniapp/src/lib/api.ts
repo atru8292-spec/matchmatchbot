@@ -18,11 +18,26 @@ const BASE = (import.meta as any).env?.VITE_API_BASE ?? "/api/mini";
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
+    onUnauthorized(status);
   }
 }
 
-async function apiFetch<T>(path: string, params?: Record<string, unknown>): Promise<T> {
+// Авторизация: внутри Telegram — подписанный initData; в браузере — кука сессии входа по паролю
+// (её шлёт сам браузер, same-origin) + X-MM-CRM: 1 (без него сервер не примет изменения по куке — CSRF).
+export function authHeaders(): Record<string, string> {
   const { initDataRaw } = initTelegram();
+  const h: Record<string, string> = { "X-MM-CRM": "1" };
+  if (initDataRaw) h["Authorization"] = `tma ${initDataRaw}`;
+  return h;
+}
+
+// Сессия в браузере кончилась (401) — App покажет экран входа.
+export const UNAUTHORIZED_EVENT = "mm:unauthorized";
+function onUnauthorized(status: number): void {
+  if (status === 401 && !initTelegram().isTelegram) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+}
+
+async function apiFetch<T>(path: string, params?: Record<string, unknown>): Promise<T> {
   const url = new URL(BASE + path, window.location.origin);
   for (const [k, v] of Object.entries(params ?? {})) {
     if (v == null) continue;
@@ -30,7 +45,7 @@ async function apiFetch<T>(path: string, params?: Record<string, unknown>): Prom
     else url.searchParams.set(k, String(v));
   }
   const headers: Record<string, string> = {};
-  if (initDataRaw) headers["Authorization"] = `tma ${initDataRaw}`;
+  Object.assign(headers, authHeaders());
 
   const res = await fetch(url.toString(), { headers });
   if (!res.ok) {
@@ -45,10 +60,9 @@ async function apiFetch<T>(path: string, params?: Record<string, unknown>): Prom
 
 // Мутация (POST/DELETE) с JSON-телом. Заголовок авторизации — как в apiFetch.
 async function apiSend<T>(path: string, method: "POST" | "PUT" | "DELETE", body?: unknown): Promise<T> {
-  const { initDataRaw } = initTelegram();
   const url = new URL(BASE + path, window.location.origin);
   const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (initDataRaw) headers["Authorization"] = `tma ${initDataRaw}`;
+  Object.assign(headers, authHeaders());
 
   const res = await fetch(url.toString(), {
     method, headers, body: body != null ? JSON.stringify(body) : undefined,
@@ -268,12 +282,11 @@ export async function fetchEventMedia(): Promise<EventMediaItem[]> {
 
 // Загрузка multipart (видео сжимается на сервере; при отказе — 422 с текстом от бэка).
 export async function uploadEventMedia(file: File): Promise<EventMediaItem> {
-  const { initDataRaw } = initTelegram();
   const url = new URL(BASE + "/event/media", window.location.origin);
   const form = new FormData();
   form.append("file", file);
   const headers: Record<string, string> = {};
-  if (initDataRaw) headers["Authorization"] = `tma ${initDataRaw}`;
+  Object.assign(headers, authHeaders());
   const res = await fetch(url.toString(), { method: "POST", headers, body: form });
   if (!res.ok) {
     let detail = res.statusText;
@@ -319,7 +332,6 @@ export async function downloadLeadsExport(q: LeadsQuery): Promise<void> {
       "matchmatch-leads.csv");
     return;
   }
-  const { initDataRaw } = initTelegram();
   const url = new URL(BASE + "/leads/export", window.location.origin);
   const params: Record<string, unknown> = { stage: q.stage, mode: q.mode, search: q.search, sort: q.sort };
   for (const [k, v] of Object.entries(params)) {
@@ -328,7 +340,7 @@ export async function downloadLeadsExport(q: LeadsQuery): Promise<void> {
     else url.searchParams.set(k, String(v));
   }
   const headers: Record<string, string> = {};
-  if (initDataRaw) headers["Authorization"] = `tma ${initDataRaw}`;
+  Object.assign(headers, authHeaders());
 
   const res = await fetch(url.toString(), { headers });
   if (!res.ok) throw new ApiError(res.status, res.statusText);
@@ -338,4 +350,17 @@ export async function downloadLeadsExport(q: LeadsQuery): Promise<void> {
 // Тест переписки: прогнать сообщение через реальный пайплайн бота (read-only, без записи).
 export async function sendTestChat(body: TestChatRequest): Promise<TestChatResponse> {
   return apiSend<TestChatResponse>("/test-chat", "POST", body);
+}
+
+// Кто вошёл (в браузере 401 → экран входа). viaPassword — вошла по паролю (есть «Выйти»).
+export interface Me {
+  id: number;
+  firstName: string | null;
+  username: string | null;
+  isDev: boolean;
+  viaPassword: boolean;
+}
+export async function fetchMe(): Promise<Me> {
+  if (USE_MOCKS) return { id: 0, firstName: "Dev", username: "dev", isDev: true, viaPassword: false };
+  return apiFetch<Me>("/me");
 }

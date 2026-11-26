@@ -8,7 +8,8 @@ import type {
   EventSettings, FunnelStage, Lead, LeadDetail, LeadsPage, LeadsQuery, Stats, TimelineItem, WhitelistClient,
 } from "./types";
 
-export const USE_MOCKS = false;
+// VITE_USE_MOCKS=1 — оффлайн-разработка и скриншоты (npm run dev); в сборке для прода — false
+export const USE_MOCKS = (import.meta as any).env?.VITE_USE_MOCKS === "1";
 
 const now = Date.now();
 const ago = (min: number) => new Date(now - min * 60_000).toISOString();

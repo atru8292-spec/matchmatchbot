@@ -76,7 +76,8 @@ def _serialize_lead(row: dict) -> dict:
 async def me(user: dict = Depends(require_admin)) -> dict:
     """Кто я — проверка авторизации фронтом на старте (и dev-режима)."""
     return {"id": user.get("id"), "firstName": user.get("first_name"),
-            "username": user.get("username"), "isDev": bool(user.get("is_dev"))}
+            "username": user.get("username"), "isDev": bool(user.get("is_dev")),
+            "viaPassword": user.get("via") == "password"}
 
 
 @router.get("/meta")

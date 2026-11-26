@@ -15,9 +15,10 @@ import { LeadRow } from "./LeadRow";
 
 interface Props {
   onOpenLead: (phone: string) => void;
+  selected?: string | null;   // компьютер: открытый справа лид подсвечен в списке
 }
 
-export function LeadsScreen({ onOpenLead }: Props) {
+export function LeadsScreen({ onOpenLead, selected }: Props) {
   const [search, setSearch] = useState("");
   const [stages, setStages] = useState<FunnelStage[]>([]);
   const debouncedSearch = useDebounced(search, 250);
@@ -164,7 +165,9 @@ export function LeadsScreen({ onOpenLead }: Props) {
               }
             />
           ) : (
-            leads.map((lead) => <LeadRow key={lead.phone} lead={lead} onOpen={onOpenLead} />)
+            leads.map((lead) => (
+              <LeadRow key={lead.phone} lead={lead} onOpen={onOpenLead} selected={lead.phone === selected} />
+            ))
           )}
         </Card>
       </div>
