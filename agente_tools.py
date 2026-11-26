@@ -69,6 +69,11 @@ def _textos() -> dict[str, list[str]]:
         # «caro» (servicio.CARO, «…te platico del costo?») агенту не даём: на сомнение и «es caro» в агентстве — факт про
         # подбор и около 180 пар и один шаг, без звонка о цене (решение владелицы 2026-11-03)
         "catalogo": [servicio.CATALOGO],
+        # «дорого» / «подорожало?» / «нет денег» про ивент — по её перепискам (разбор 2026-11-26, ок владелицы)
+        "caro_evento": ["ah ok ok, te entiendo. en el boleto vienen la bebida de bienvenida y las botanas, y conoces en "
+                        "persona a 30 mujeres eslavas solteras que buscan algo serio, todas en una noche"],
+        "precio_subio": ["el precio original es [event_price_old] MXN, pero ahorita esta en $[event_price_nonmember] MXN"],
+        "sin_dinero": ["uff que lastima. si cambia algo, aqui estoy"],
         # её ответ на «фото девушек заранее?» для ивента — дословно из её переписки (опечатки исправлены, 2026-11-26);
         # время звонка после — horarios_libres (её «puedes miercoles a las 10:30am?»)
         "catalogo_evento": ["por temas de seguridad, no podemos compartir fotos de ningun asistente del evento, ni de "
@@ -618,6 +623,12 @@ _FOTOS_CHICAS_RE = re.compile(r"\bfotos?\s+(?:de\s+)?(?:las|unas|algunas)?\s*(?:
 _COMO_FUNCIONA_SERV_RE = re.compile(r"c[oó]mo\s+funciona\w*\b[^?]{0,40}(?:b[uú]squeda|servicio|agencia|personaliz|"
                                     r"matchmak)|(?:b[uú]squeda|servicio|agencia)\s+personalizad\w*[^?]{0,20}c[oó]mo\s+"
                                     r"funciona", re.IGNORECASE)
+_CARO_RE = re.compile(r"\bcar[oa]\b|costos[oa]|elevad|muy\s+alto|mucho\s+dinero|no\s+pagar[ií]a", re.IGNORECASE)
+_SUBIO_RE = re.compile(r"\bsubi[oó]\b|le\s+subieron|subieron\s+el\s+precio|antes\s+(?:costaba|era)|la\s+vez\s+pasad",
+                       re.IGNORECASE)
+_SIN_DINERO_RE = re.compile(r"no\s+(?:tengo|hay)\s+(?:el\s+)?(?:dinero|presupuesto|lana|plata)|plata\s+no\s+hay|"
+                            r"no\s+me\s+alcanza|no\s+tengo\s+para", re.IGNORECASE)
+SIN_VENTA_CLAVES = ("caro_evento", "precio_subio", "sin_dinero")
 _DONDE_RE = re.compile(r"\bd[oó]nde\s+(?:es|ser[aá]|va\s+a\s+ser|queda|est[aá])\b|\bdirecci[oó]n\b|\bubicaci[oó]n\b",
                        re.IGNORECASE)
 _PRECIO_RE = re.compile(r"\bcu[aá]nto\s+(?:cuesta|sale|vale|es|cobran)|\bprecios?\b|\bcostos?\b", re.IGNORECASE)
@@ -630,6 +641,15 @@ def textos_por_pregunta(texto: str, tipo: str, settings: dict) -> dict:
     out: dict = {}
     if _COMO_FUNCIONA_SERV_RE.search(texto):
         out["como_funciona"] = _textos()["como_funciona"]
+    ev = interes.evento_vigente(settings) and tipo != "agencia"
+    if ev and _SIN_DINERO_RE.search(texto):
+        out["sin_dinero"] = _textos()["sin_dinero"]
+    elif ev and _SUBIO_RE.search(texto) and (settings.get("event_price_old") or "").strip():
+        r = agente.render(_textos()["precio_subio"][0], settings)
+        if r:
+            out["precio_subio"] = [r]
+    elif ev and _CARO_RE.search(texto):
+        out["caro_evento"] = _textos()["caro_evento"]
     if _DONDE_RE.search(texto) and interes.evento_vigente(settings):
         lugar = agente.render("Es en [event_address].", settings)
         if lugar:
@@ -637,7 +657,8 @@ def textos_por_pregunta(texto: str, tipo: str, settings: dict) -> dict:
     if _FOTOS_CHICAS_RE.search(texto):
         clave = "catalogo" if tipo == "agencia" or not interes.evento_vigente(settings) else "catalogo_evento"
         out[clave] = _textos()[clave]
-    if _PRECIO_RE.search(texto) and tipo == "sin_definir" and interes.evento_vigente(settings):
+    if _PRECIO_RE.search(texto) and tipo == "sin_definir" and interes.evento_vigente(settings) \
+            and not any(k in out for k in SIN_VENTA_CLAVES):
         precio_ev = agente.render("[event_precio]", settings)
         if precio_ev:
             # просто «сколько стоит», из переписки не ясно, про что: что такое каждое и цена (владелица 2026-11-26)
@@ -2131,7 +2152,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
                            extracted=extracted, rag_meta=meta)
 
     burb = _burbujas(out)
-    es_charla = (not es_saludo) and charla(texto)
+    # «не про дело», а также «дорого» / «нет денег» про ивент — без анкеты, номера и шага кодом (владелица 2026-11-26)
+    es_charla = (not es_saludo) and (charla(texto) or any(k in t.listos for k in SIN_VENTA_CLAVES))
     if es_charla:
         # он пишет не про дело («jaja ok», «me retiro de molestarte») — ответить по-человечески, ничего не продавать
         # (владелица 2026-11-26: «чтобы продаваном не чувствовалось»): без анкеты, номера и шага кодом
