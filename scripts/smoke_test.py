@@ -250,6 +250,27 @@ async def check_no_repitch_on_third_repeat():
     check("'hola' repetido 3ra vez → NO repite el gancho/pitch completo", ok, text)
 
 
+async def check_tg_asks_whatsapp_after_interest():
+    """2026-11-26: лид из Telegram выбрал интерес (кнопка «🎉 El evento») — AI в этом же ответе
+    своими словами просит WhatsApp (номер пораньше, чтобы лид не потерялся). Кнопку «поделиться»
+    ставит код под такой просьбой (tg_keyboards.asks_phone) — проверяем ровно этот сигнал.
+    tg_900000001 — несуществующий лид (истории в БД нет)."""
+    import tg_keyboards
+    r = await ai.generate_reply({"phone": "tg_900000001", "funnel_stage": "new"}, [], "🎉 El evento")
+    msgs = r.get("messages") or []
+    ok = any(tg_keyboards.asks_phone(m) for m in msgs if isinstance(m, str))
+    check("Telegram: выбрал интерес → AI просит WhatsApp (будет кнопка)", ok, " | ".join(map(str, msgs)))
+
+
+async def check_wa_never_asks_whatsapp():
+    """Контроль: лиду из WhatsApp номер не нужен — AI его не просит."""
+    import tg_keyboards
+    r = await ai.generate_reply({"phone": "wa_5215599990001", "funnel_stage": "new"}, [], "El evento")
+    msgs = r.get("messages") or []
+    ok = not any(tg_keyboards.asks_phone(m) for m in msgs if isinstance(m, str))
+    check("WhatsApp: номер не просит", ok, " | ".join(map(str, msgs)))
+
+
 async def main() -> None:
     await db.init_pool()
     ai._system_prompt_cache = None
@@ -284,6 +305,10 @@ async def main() -> None:
         await check_service_discount_firmly_denied()
         await asyncio.sleep(1)
         await check_no_repitch_on_third_repeat()
+        await asyncio.sleep(1)
+        await check_tg_asks_whatsapp_after_interest()
+        await asyncio.sleep(1)
+        await check_wa_never_asks_whatsapp()
     finally:
         await db.close_pool()
 
