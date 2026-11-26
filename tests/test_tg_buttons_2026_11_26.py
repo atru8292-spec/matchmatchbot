@@ -300,9 +300,17 @@ class TestWhatsappState:
         w = agente_tools._whatsapp({"phone": "tg_5"}, _mem(), "el evento", "evento")
         assert w == {"falta": True, "veces_que_lo_pediste": 0, "pidelo_ahora": True}
 
-    def test_not_yet_without_interest(self, monkeypatch):
+    def test_not_yet_before_greeting_and_interest(self, monkeypatch):
         monkeypatch.setattr(rag, "_salientes", lambda mem, n=None: [])
         assert agente_tools._whatsapp({"phone": "tg_5"}, _mem(), "hola", "sin_definir")["pidelo_ahora"] is False
+
+    def test_ask_now_after_greeting_even_without_interest(self, monkeypatch):
+        monkeypatch.setattr(rag, "_salientes", lambda mem, n=None: [])
+        mem = {**_mem(), "ya_hecho": {"presentacion": True}}
+        assert agente_tools._whatsapp({"phone": "tg_5"}, mem, "busco algo", "sin_definir")["pidelo_ahora"] is True
+
+    def test_fallback_phrase_triggers_button(self):
+        assert kb.asks_phone(agente_tools.PIDE_WHATSAPP) and "?" in agente_tools.PIDE_WHATSAPP
 
     def test_asked_once_no_ask_now(self, monkeypatch):
         monkeypatch.setattr(rag, "_salientes", lambda mem, n=None: ["y me pasas tu whatsapp?"])

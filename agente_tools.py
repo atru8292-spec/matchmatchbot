@@ -442,8 +442,14 @@ def _whatsapp(lead: dict, mem: dict, texto: str, rama: str) -> dict:
     if numero:
         return {"numero": numero}
     veces = sum(1 for s in rag._salientes(mem) if tg_keyboards.asks_phone(s))
-    return {"falta": True, "veces_que_lo_pediste": veces,
-            "pidelo_ahora": veces == 0 and rama != "sin_definir"}
+    ya = mem.get("ya_hecho") or {}
+    # пора: её приветствие уже ушло (ответ после шаблона) или уже понятно, что ему интересно
+    pronto = bool(ya.get("presentacion") or ya.get("auto_saludo")) or rama != "sin_definir"
+    return {"falta": True, "veces_que_lo_pediste": veces, "pidelo_ahora": veces == 0 and pronto}
+
+
+# Её фраза о номере, если модель в нужный ход не попросила сама (страховка кодом, 2026-11-26)
+PIDE_WHATSAPP = "y me pasas tu whatsapp? por si se pierde el chat 🤍"
 
 
 def _textos_enviados(mem: dict) -> list[str]:
@@ -1748,6 +1754,13 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         if falta_p and not revisar(t, [falta_p], interes.tarjeta_evento(settings)):
             burb.append(falta_p)                                   # модель так и не добавила шаг — кодом
     mensajes = list(saludo or []) + sin_invertidos(t, burb)
+    rama = {"evento": "evento", "servicio": "agencia"}.get(ruta, "sin_definir")
+    if mensajes and not saludo and _whatsapp(lead, mem, texto, rama).get("pidelo_ahora") \
+            and not any(tg_keyboards.asks_phone(m) for m in mensajes if isinstance(m, str)):
+        # номер лида из Telegram — обязательно (решение владелицы 2026-11-26: «лида надо запомнить»):
+        # модель не попросила сама — её фраза кодом, последней; кнопку «поделиться» поставит main
+        mensajes.append(PIDE_WHATSAPP)
+        meta.setdefault("notas", []).append("whatsapp: pedido por código")
     extra: dict = {}
     if t.reserva:
         extra.update(agenda=t.reserva, funnel_stage="videocall_set")
