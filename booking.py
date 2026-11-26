@@ -92,7 +92,7 @@ _DEFAULT_START = "07:00"
 _DEFAULT_END = "14:00"
 
 # nombre → slug de las claves en app_settings (ver mini_api.py /assignees)
-_SLUGS = {"Аня": "anya", "Мила": "mila", "Рита": "rita"}
+_SLUGS = {"Аня": "anya", "Рита": "rita"}   # Милу убрали 2026-11-26 (владелица)
 SCHEDULE_KEYS = [
     key
     for name in _SLUGS.values()

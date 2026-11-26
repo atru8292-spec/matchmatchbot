@@ -206,13 +206,13 @@ class TestResolveAndBook:
         # advisory-lock реально взят
         assert any("pg_advisory_xact_lock" in q for q, _ in gpatch["conn"].executed)
 
-    async def test_booked_assigns_second_slot_to_mila(self, gpatch):
+    async def test_booked_assigns_second_slot_to_rita(self, gpatch):
         # Аня ya tiene evento en ese slot exacto → le toca a la siguiente en prioridad
         gcal.slot_taken_names.return_value = {"Аня"}
         r = await booking.resolve_and_book(_lead(), "2026-07-10T10:00:00", NOW)
         assert r.outcome == booking.Outcome.BOOKED
-        assert r.assignee == "Мила"
-        assert gcal.create_event.call_args.kwargs["color_id"] == "5"
+        assert r.assignee == "Рита"          # Милу убрали 2026-11-26: после Ани — Рита
+        assert gcal.create_event.call_args.kwargs["color_id"] == "10"
 
     async def test_busy_suggests_alt_no_booking(self, gpatch):
         # las 3 (Аня/Мила/Рита) ya ocupadas en ese slot, la próxima hora libre

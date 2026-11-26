@@ -1016,7 +1016,7 @@ async def put_event(body: EventSettingsIn, _: dict = Depends(require_admin)) -> 
 # в этот час свободна ПО СВОЕМУ расписанию (свой часовой пояс, свои часы). Slug/цвет/порядок
 # фиксированы (gcal.ASSIGNEES) — редактируется только tz/start/end, те же ключи app_settings,
 # что читает booking.py (booking.SCHEDULE_KEYS) — один источник правды, без миграции схемы.
-_ASSIGNEE_SLUGS = {"Аня": "anya", "Мила": "mila", "Рита": "rita"}
+_ASSIGNEE_SLUGS = {"Аня": "anya", "Рита": "rita"}   # Милу убрали 2026-11-26 (владелица)
 _HHMM_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 

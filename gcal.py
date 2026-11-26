@@ -74,7 +74,8 @@ def _ensure_clients() -> None:
 # distinguen por color y por el nombre en el título. Orden de prioridad fijo (2026-08-14,
 # pedido directo de la dueña): Аня primero, luego Мила, luego Рита. colorId de Google:
 # 3=Grape(morado), 5=Banana(amarillo), 10=Basil(verde).
-ASSIGNEES: tuple[tuple[str, str], ...] = (("Аня", "3"), ("Мила", "5"), ("Рита", "10"))
+# Мила больше не ведёт звонки (владелица 2026-11-26): бот распределяет Аня → Рита
+ASSIGNEES: tuple[tuple[str, str], ...] = (("Аня", "3"), ("Рита", "10"))
 
 # Mismos colores, en hex, para el mini-CRM (Google Calendar colorId → hex de su paleta oficial).
 COLOR_HEX: dict[str, str] = {"3": "#8E24AA", "5": "#F6BF26", "10": "#0B8043"}

@@ -649,8 +649,8 @@ class TestAssignees:
         # nada configurado en app_settings → dan los 3 con los valores por defecto
         monkeypatch.setattr(db, "get_settings", lambda keys: _async({}))
         d = client.get("/api/mini/assignees").json()
-        assert [a["slug"] for a in d["assignees"]] == ["anya", "mila", "rita"]
-        assert [a["name"] for a in d["assignees"]] == ["Аня", "Мила", "Рита"]
+        assert [a["slug"] for a in d["assignees"]] == ["anya", "rita"]      # Милу убрали 2026-11-26
+        assert [a["name"] for a in d["assignees"]] == ["Аня", "Рита"]
         for a in d["assignees"]:
             assert a["tz"] == "America/Mexico_City"
             assert a["start"] == "07:00" and a["end"] == "14:00"
@@ -658,12 +658,12 @@ class TestAssignees:
 
     def test_get_assignees_reads_configured_values(self, client, monkeypatch):
         monkeypatch.setattr(db, "get_settings", lambda keys: _async({
-            "assignee_mila_tz": "Europe/Moscow", "assignee_mila_start": "15:00",
-            "assignee_mila_end": "22:00",
+            "assignee_rita_tz": "Europe/Moscow", "assignee_rita_start": "15:00",
+            "assignee_rita_end": "22:00",
         }))
         d = client.get("/api/mini/assignees").json()
-        mila = next(a for a in d["assignees"] if a["slug"] == "mila")
-        assert mila["tz"] == "Europe/Moscow" and mila["start"] == "15:00" and mila["end"] == "22:00"
+        rita = next(a for a in d["assignees"] if a["slug"] == "rita")
+        assert rita["tz"] == "Europe/Moscow" and rita["start"] == "15:00" and rita["end"] == "22:00"
         anya = next(a for a in d["assignees"] if a["slug"] == "anya")
         assert anya["tz"] == "America/Mexico_City"  # no tocada → default
 
@@ -673,16 +673,14 @@ class TestAssignees:
         monkeypatch.setattr(db, "get_settings", lambda keys: _async(saved))
         r = client.put("/api/mini/assignees", json={"assignees": [
             {"slug": "anya", "tz": "America/Mexico_City", "start": "07:00", "end": "14:00"},
-            {"slug": "mila", "tz": "Europe/Moscow", "start": "15:00", "end": "22:00"},
             {"slug": "rita", "tz": "Europe/Berlin", "start": "09:00", "end": "16:00"},
         ]})
         assert r.status_code == 200
-        assert saved["assignee_mila_tz"] == "Europe/Moscow"
-        assert saved["assignee_mila_start"] == "15:00" and saved["assignee_mila_end"] == "22:00"
         assert saved["assignee_rita_tz"] == "Europe/Berlin"
+        assert saved["assignee_rita_start"] == "09:00" and saved["assignee_rita_end"] == "16:00"
         d = r.json()
-        mila = next(a for a in d["assignees"] if a["slug"] == "mila")
-        assert mila["tz"] == "Europe/Moscow"
+        rita = next(a for a in d["assignees"] if a["slug"] == "rita")
+        assert rita["tz"] == "Europe/Berlin"
 
     def test_put_assignees_bad_timezone_422(self, client, monkeypatch):
         monkeypatch.setattr(db, "set_setting", AsyncMock())
