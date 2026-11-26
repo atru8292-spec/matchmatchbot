@@ -4,6 +4,7 @@ import { cn } from "@/lib/cn";
 import {
   callWhen, escalateLabel, initials, profileLine, relativeTime, senderPrefix, waitedLabel, waitedTone,
 } from "@/lib/format";
+import { useT } from "@/lib/i18n";
 import type { Lead } from "@/lib/types";
 
 interface Props {
@@ -21,7 +22,8 @@ const WAIT_TONE = {
 // Строка лида: имя и анкета, справа сколько ждёт ответа (или когда писал); ниже последнее сообщение
 // и только те пометки, что есть: этап, ведёт человек, созвон, почему бот передал.
 export function LeadRow({ lead, onOpen, selected }: Props) {
-  const name = lead.name || lead.whatsappName || "Без имени";
+  const t = useT();
+  const name = lead.name || lead.whatsappName || t("common.noName");
   const profile = profileLine(lead);
   const call = lead.videocallAt && new Date(lead.videocallAt).getTime() > Date.now() ? callWhen(lead.videocallAt) : null;
   const reason = escalateLabel(lead.escalateReason);
@@ -61,14 +63,14 @@ export function LeadRow({ lead, onOpen, selected }: Props) {
               <span className="text-ink/60">{senderPrefix(lead.lastMessageDirection)}</span>
               {lead.lastMessagePreview}
             </>
-          ) : "нет сообщений"}
+          ) : t("leads.noMessages")}
         </span>
 
         <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
           <StageBadge stage={lead.funnelStage} label={lead.funnelStageLabel} />
           {reason && <span className="font-medium text-danger">{reason}</span>}
           {lead.mode === "manual" && !reason && (
-            <span className="inline-flex items-center gap-1 text-muted"><Hand size={12} /> вручную</span>
+            <span className="inline-flex items-center gap-1 text-muted"><Hand size={12} /> {t("leads.manual")}</span>
           )}
           {call && (
             <span className="inline-flex items-center gap-1 text-primary">
@@ -76,7 +78,7 @@ export function LeadRow({ lead, onOpen, selected }: Props) {
             </span>
           )}
           {lead.isClient && (
-            <span className="inline-flex items-center gap-1 text-accent-ink"><Star size={12} /> клиент</span>
+            <span className="inline-flex items-center gap-1 text-accent-ink"><Star size={12} /> {t("leads.client")}</span>
           )}
         </span>
       </span>

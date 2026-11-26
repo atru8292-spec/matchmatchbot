@@ -1,33 +1,35 @@
 import { BarChart3, Bot, CalendarClock, CalendarHeart, CircleUserRound, Clock, ListTodo, Menu, Sun, UserCheck, Users } from "lucide-react";
+import type { Key } from "@/lib/i18n";
 
 // Разделы CRM. Главные — каждый день (нижнее меню телефона и верх бокового меню), остальные — в «Ещё».
 export type TabId =
   | "today" | "leads" | "calls" | "tasks" | "event" | "more"
   | "clients" | "stats" | "bot" | "schedule" | "account";
 
-export interface NavItem { id: TabId; label: string; icon: typeof Users }
+// labelKey — ключ словаря i18n; label — готовая подпись поверх ключа (напр. имя в «Аккаунт»).
+export interface NavItem { id: TabId; labelKey: Key; label?: string; icon: typeof Users }
 
 // Компьютер: всё главное сразу в меню. Телефон: Сегодня, Лиды, Созвоны, Задачи и «Ещё».
 export const MAIN: NavItem[] = [
-  { id: "today", label: "Сегодня", icon: Sun },
-  { id: "leads", label: "Лиды", icon: Users },
-  { id: "calls", label: "Созвоны", icon: CalendarClock },
-  { id: "tasks", label: "Задачи", icon: ListTodo },
-  { id: "event", label: "Ивент", icon: CalendarHeart },
+  { id: "today", labelKey: "nav.today", icon: Sun },
+  { id: "leads", labelKey: "nav.leads", icon: Users },
+  { id: "calls", labelKey: "nav.calls", icon: CalendarClock },
+  { id: "tasks", labelKey: "nav.tasks", icon: ListTodo },
+  { id: "event", labelKey: "nav.event", icon: CalendarHeart },
 ];
 export const PHONE_MAIN: TabId[] = ["today", "leads", "calls", "tasks"];
 
-export const MORE: NavItem = { id: "more", label: "Ещё", icon: Menu };
+export const MORE: NavItem = { id: "more", labelKey: "nav.more", icon: Menu };
 
 export const SECONDARY: NavItem[] = [
-  { id: "stats", label: "Отчёты", icon: BarChart3 },
-  { id: "clients", label: "Клиенты", icon: UserCheck },
-  { id: "bot", label: "Бот", icon: Bot },
-  { id: "schedule", label: "Часы созвонов", icon: Clock },
+  { id: "stats", labelKey: "nav.stats", icon: BarChart3 },
+  { id: "clients", labelKey: "nav.clients", icon: UserCheck },
+  { id: "bot", labelKey: "nav.bot", icon: Bot },
+  { id: "schedule", labelKey: "nav.schedule", icon: Clock },
 ];
 // «Тест-чат» убран из меню (владелица 2026-11-26); экран TestChatScreen в коде остался, в меню его нет
 
-export const ACCOUNT: NavItem = { id: "account", label: "Аккаунт", icon: CircleUserRound };
+export const ACCOUNT: NavItem = { id: "account", labelKey: "nav.account", icon: CircleUserRound };
 
 export const ALL_TABS: TabId[] = [...MAIN.map((t) => t.id), "more", ...SECONDARY.map((t) => t.id), "account"];
 

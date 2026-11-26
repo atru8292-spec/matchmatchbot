@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { useT } from "@/lib/i18n";
 import { Button } from "./Button";
 
 interface Props {
@@ -18,6 +19,7 @@ interface Props {
 export function ConfirmDialog({
   open, onOpenChange, title, description, confirmLabel, onConfirm, danger, pending,
 }: Props) {
+  const t = useT();
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -33,7 +35,7 @@ export function ConfirmDialog({
           )}
           <div className="mt-5 flex justify-end gap-2">
             <Dialog.Close asChild>
-              <Button variant="secondary" size="sm">Отмена</Button>
+              <Button variant="secondary" size="sm">{t("common.cancel")}</Button>
             </Dialog.Close>
             <Button
               variant={danger ? "danger" : "primary"}

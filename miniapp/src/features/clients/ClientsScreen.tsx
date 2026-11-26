@@ -11,11 +11,13 @@ import { fetchClients, clientActions, type ClientsPage } from "@/lib/api";
 import { formatPhone, relativeTime, initials } from "@/lib/format";
 import { useDebounced } from "@/lib/useDebounced";
 import { cn } from "@/lib/cn";
+import { useT } from "@/lib/i18n";
 import type { WhitelistClient } from "@/lib/types";
 
 const KEY = ["clients"];
 
 export function ClientsScreen() {
+  const t = useT();
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const debounced = useDebounced(search, 200);
@@ -51,18 +53,18 @@ export function ClientsScreen() {
     <div className="flex flex-col">
       <header className="sticky top-0 z-10 border-b border-line bg-paper/90 backdrop-blur">
         <div className="flex items-baseline gap-2 px-4 pt-4 pb-2">
-          <h1 className="text-xl text-ink">Клиенты</h1>
+          <h1 className="text-xl text-ink">{t("nav.clients")}</h1>
           <span className="text-sm text-muted tabnums">{total}</span>
         </div>
         <div className="px-4 pb-3">
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Имя или телефон"
+            placeholder={t("common.nameOrPhone")}
             inputMode="search"
             leading={<Search size={18} />}
             trailing={search ? (
-              <button onClick={() => setSearch("")} aria-label="Очистить" className="text-muted"><X size={16} /></button>
+              <button onClick={() => setSearch("")} aria-label={t("common.clear")} className="text-muted"><X size={16} /></button>
             ) : null}
           />
         </div>
@@ -77,13 +79,13 @@ export function ClientsScreen() {
           ) : isError ? (
             <EmptyState
               icon={<UserCheck size={26} />}
-              title="Не загрузилось"
-              action={<Button variant="secondary" size="sm" onClick={() => refetch()}>Повторить</Button>}
+              title={t("common.loadFailed")}
+              action={<Button variant="secondary" size="sm" onClick={() => refetch()}>{t("common.retry")}</Button>}
             />
           ) : filtered.length === 0 ? (
             <EmptyState
               icon={<ShieldCheck size={26} />}
-              title={search ? "Никого не нашлось" : "Клиентов пока нет"}
+              title={search ? t("common.nobodyFound") : t("clients.none")}
             />
           ) : (
             filtered.map((c) => (
@@ -93,7 +95,7 @@ export function ClientsScreen() {
         </Card>
         {total > filtered.length && (
           <p className="px-1 text-center text-xs text-muted">
-            Показаны {filtered.length} из {total}, остальных найдёшь поиском
+            {t("clients.shown", { shown: filtered.length, total })}
           </p>
         )}
       </div>
@@ -101,13 +103,14 @@ export function ClientsScreen() {
       <ConfirmDialog
         open={toRemove !== null}
         onOpenChange={(o) => !o && setToRemove(null)}
-        title="Убрать из клиентов?"
+        title={t("clients.removeTitle")}
         description={
-          <>Бот снова начнёт отвечать{" "}
-            <span className="font-medium text-ink">{toRemove?.name || formatPhone(toRemove?.phone ?? "")}</span>.
+          <>{t("clients.removeDescPre")}
+            <span className="font-medium text-ink">{toRemove?.name || formatPhone(toRemove?.phone ?? "")}</span>
+            {t("clients.removeDescPost")}
           </>
         }
-        confirmLabel="Убрать"
+        confirmLabel={t("clients.remove")}
         danger
         onConfirm={confirmRemove}
       />
@@ -116,7 +119,8 @@ export function ClientsScreen() {
 }
 
 function ClientRow({ client, onRemove }: { client: WhitelistClient; onRemove: () => void }) {
-  const name = client.name || "Без имени";
+  const t = useT();
+  const name = client.name || t("common.noName");
   return (
     <div className="flex items-center gap-3 px-4 py-3">
       <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-bg font-display text-sm font-semibold text-accent-ink">
@@ -128,12 +132,12 @@ function ClientRow({ client, onRemove }: { client: WhitelistClient; onRemove: ()
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
           {client.reason && <span className="text-accent-ink">{client.reason}</span>}
           <span>{client.addedBy}</span>
-          {client.addedAt && <span>· {relativeTime(client.addedAt)} назад</span>}
+          {client.addedAt && <span>· {t("time.ago", { time: relativeTime(client.addedAt) })}</span>}
         </div>
       </div>
       <button
         onClick={onRemove}
-        aria-label="Убрать из клиентов"
+        aria-label={t("card.removeClient")}
         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control text-muted transition-colors duration-150 ease-standard hover:bg-danger-bg hover:text-danger"
       >
         <Trash2 size={18} />
@@ -143,6 +147,7 @@ function ClientRow({ client, onRemove }: { client: WhitelistClient; onRemove: ()
 }
 
 function AddClientForm() {
+  const t = useT();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [phone, setPhone] = useState("");
@@ -165,7 +170,7 @@ function AddClientForm() {
           "text-sm font-medium text-muted transition-colors duration-150 ease-standard hover:border-primary/50 hover:text-primary",
         )}
       >
-        <Plus size={16} /> Добавить клиента
+        <Plus size={16} /> {t("clients.add")}
       </button>
     );
   }
@@ -173,26 +178,26 @@ function AddClientForm() {
   return (
     <Card className="space-y-2.5 p-3">
       <div className="flex items-center gap-1 text-[13px] font-semibold text-muted">
-        <UserCheck size={13} /> Новый клиент
+        <UserCheck size={13} /> {t("clients.new")}
       </div>
       <Input
         value={phone}
         onChange={(e) => setPhone(e.target.value)}
-        placeholder="Телефон, напр. +52 155 1234 5678"
+        placeholder={t("clients.phonePh")}
         inputMode="tel"
         autoFocus
       />
       <Input
         value={reason}
         onChange={(e) => setReason(e.target.value)}
-        placeholder="Причина (необязательно)"
+        placeholder={t("clients.reasonPh")}
       />
       <div className="flex justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={() => { setOpen(false); setPhone(""); setReason(""); }}>
-          Отмена
+          {t("common.cancel")}
         </Button>
         <Button variant="primary" size="sm" disabled={!canSubmit} onClick={() => addM.mutate()}>
-          {addM.isPending ? "Добавление…" : "Добавить"}
+          {addM.isPending ? t("clients.adding") : t("common.add")}
         </Button>
       </div>
     </Card>

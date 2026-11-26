@@ -1,6 +1,7 @@
 import { Bot, Clock, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { formatClock } from "@/lib/format";
+import { useT } from "@/lib/i18n";
 import { messageAuthor } from "@/lib/timeline";
 import type { MessageSender, MessageStatus } from "@/lib/types";
 
@@ -17,6 +18,7 @@ interface Props {
 // Подпись исходящего: «Бот» (авто) или кто из команды писал — см. messageAuthor.
 // status (ручная отправка): sending — часы, failed — «не отправлено».
 export function MessageBubble({ sender, direction, text, createdAt, status, author: who }: Props) {
+  const t = useT();
   const outbound = direction === "outbound";
   const author = messageAuthor(sender, who);
   const isBot = sender === "anna";
@@ -50,7 +52,7 @@ export function MessageBubble({ sender, direction, text, createdAt, status, auth
           )}
         >
           {status === "sending" && <Clock size={10} />}
-          {failed && <><AlertCircle size={10} /> не отправлено ·</>}
+          {failed && <><AlertCircle size={10} /> {t("msg.notSent")}</>}
           {formatClock(createdAt)}
         </span>
       </div>

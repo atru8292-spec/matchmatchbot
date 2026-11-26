@@ -4,17 +4,28 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileAudio, Loader2, Sparkles, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
-import { fetchBrief, fetchCallItem, fetchLeadDetail, setCallOutcome, uploadCallRecording } from "@/lib/api";
+import { fetchBrief, fetchCallItem, fetchLeadDetail, leadActions, setCallOutcome, uploadCallRecording } from "@/lib/api";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { callWhen, formatClock, profileLine } from "@/lib/format";
+import { tr, useT, type Key } from "@/lib/i18n";
+import { stageName } from "@/lib/stages";
 import type { CallOutcome, CallSummary, LeadDetail } from "@/lib/types";
 
-export const OUTCOME_LABEL: Record<CallOutcome, string> = {
-  bought: "Купил",
-  not_bought: "Не купил",
-  thinking: "Думает",
-  no_show: "Не пришёл",
-  rescheduled: "Перенёс",
+// Итоги созвона в порядке показа → ключ подписи (словарь i18n).
+const OUTCOME_KEY: Record<CallOutcome, Key> = {
+  bought: "outcome.bought",
+  not_bought: "outcome.not_bought",
+  thinking: "outcome.thinking",
+  no_show: "outcome.no_show",
+  rescheduled: "outcome.rescheduled",
 };
+export const OUTCOMES = Object.keys(OUTCOME_KEY) as CallOutcome[];
+
+/** Подпись итога на текущем языке (незнакомый код с сервера — как есть). */
+export function outcomeLabel(o: CallOutcome): string {
+  const key = OUTCOME_KEY[o];
+  return key ? tr(key) : o;
+}
 
 export const OUTCOME_TONE: Record<CallOutcome, string> = {
   bought: "bg-success-bg text-success",
@@ -37,6 +48,7 @@ function useRefreshCalls(phone: string) {
 function Modal({ open, onOpenChange, title, children, wide }: {
   open: boolean; onOpenChange: (o: boolean) => void; title: string; children: ReactNode; wide?: boolean;
 }) {
+  const t = useT();
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -48,7 +60,7 @@ function Modal({ open, onOpenChange, title, children, wide }: {
         )}>
           <div className="mb-4 flex items-start justify-between gap-4">
             <Dialog.Title className="font-display text-lg font-semibold text-ink">{title}</Dialog.Title>
-            <Dialog.Close aria-label="Закрыть" className="grid h-8 w-8 place-items-center rounded-control text-muted hover:bg-elevated hover:text-ink">
+            <Dialog.Close aria-label={t("common.close")} className="grid h-8 w-8 place-items-center rounded-control text-muted hover:bg-elevated hover:text-ink">
               <X size={18} />
             </Dialog.Close>
           </div>
@@ -65,11 +77,40 @@ export function parseAmount(v: string): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
+// «Купил» → предложить перенести в клиенты: по правилам бот клиентам агентства не пишет (они у Ани лично),
+// но список клиентов меняем только руками — поэтому вопрос, а не автоматом (2026-11-27).
+export function ClientPrompt({ phone, open, onClose }: { phone: string; open: boolean; onClose: () => void }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const m = useMutation({
+    mutationFn: () => leadActions.addWhitelist(phone),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["lead", phone] });
+      qc.invalidateQueries({ queryKey: ["leads"] });
+      qc.invalidateQueries({ queryKey: ["pipeline"] });
+      onClose();
+    },
+  });
+  return (
+    <ConfirmDialog open={open} onOpenChange={(o) => !o && onClose()} title={t("client.promptTitle")}
+                   description={t("client.promptBody")} confirmLabel={t("client.promptYes")}
+                   pending={m.isPending} onConfirm={() => m.mutate()} />
+  );
+}
+
+/** Лид уже в клиентах? (по кэшу карточки; неизвестно — считаем, что нет) */
+function isClientCached(qc: ReturnType<typeof useQueryClient>, phone: string): boolean {
+  return Boolean(qc.getQueryData<{ isClient?: boolean }>(["lead", phone])?.isClient);
+}
+
 // ===== Итог созвона =====
 export function OutcomeDialog({ phone, callId, open, onOpenChange }: {
   phone: string; callId?: number | null; open: boolean; onOpenChange: (o: boolean) => void;
 }) {
+  const t = useT();
+  const qc = useQueryClient();
   const refresh = useRefreshCalls(phone);
+  const [askClient, setAskClient] = useState(false);
   const [outcome, setOutcome] = useState<CallOutcome | null>(null);
   const [reason, setReason] = useState("");
   const [amount, setAmount] = useState("");
@@ -79,40 +120,49 @@ export function OutcomeDialog({ phone, callId, open, onOpenChange }: {
       reason: reason.trim() || undefined,
       amount: parseAmount(amount),
     }),
-    onSuccess: () => { refresh(); onOpenChange(false); setOutcome(null); setReason(""); setAmount(""); },
+    onSuccess: () => {
+      refresh();
+      const ask = outcome === "bought" && !isClientCached(qc, phone);
+      setOutcome(null); setReason(""); setAmount("");
+      if (ask) setAskClient(true);          // окно закроем после ответа про клиентов
+      else onOpenChange(false);
+    },
   });
+  if (askClient) {
+    return <ClientPrompt phone={phone} open onClose={() => { setAskClient(false); onOpenChange(false); }} />;
+  }
   return (
-    <Modal open={open} onOpenChange={onOpenChange} title="Итог созвона">
+    <Modal open={open} onOpenChange={onOpenChange} title={t("outcome.title")}>
       <div className="grid grid-cols-2 gap-2">
-        {(Object.keys(OUTCOME_LABEL) as CallOutcome[]).map((o) => (
+        {OUTCOMES.map((o) => (
           <button key={o} onClick={() => setOutcome(o)} aria-pressed={outcome === o}
                   className={cn("h-11 rounded-control border text-[15px] font-medium transition-colors duration-150 ease-standard",
                                 o === "bought" && "col-span-2",
                                 outcome === o ? "border-primary bg-primary text-on-primary" : "border-line bg-surface text-ink hover:bg-elevated")}>
-            {OUTCOME_LABEL[o]}
+            {outcomeLabel(o)}
           </button>
         ))}
       </div>
       {outcome === "bought" && (
         <label className="mt-4 block">
-          <span className="mb-1 block text-sm text-muted">Сумма, USD (можно пусто)</span>
+          <span className="mb-1 block text-sm text-muted">{t("common.amountOpt")}</span>
           <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal"
                  className="h-11 w-full rounded-control border border-line bg-paper px-3 text-[15px] outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/20" />
         </label>
       )}
       {outcome && outcome !== "bought" && (
         <label className="mt-4 block">
-          <span className="mb-1 block text-sm text-muted">{outcome === "not_bought" ? "Почему" : "Комментарий"} (можно пусто)</span>
+          <span className="mb-1 block text-sm text-muted">{outcome === "not_bought" ? t("common.whyOpt") : t("outcome.commentOpt")}</span>
           <input value={reason} onChange={(e) => setReason(e.target.value)}
-                 placeholder={outcome === "not_bought" ? "дорого, не сейчас, пропал…" : ""}
+                 placeholder={outcome === "not_bought" ? t("common.whyPh") : ""}
                  className="h-11 w-full rounded-control border border-line bg-paper px-3 text-[15px] outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/20" />
         </label>
       )}
-      {m.isError && <p role="alert" className="mt-3 text-sm text-danger">Не сохранилось, попробуй ещё раз</p>}
+      {m.isError && <p role="alert" className="mt-3 text-sm text-danger">{t("outcome.saveFailed")}</p>}
       <div className="mt-5 flex justify-end gap-2">
-        <Button variant="secondary" size="sm" onClick={() => onOpenChange(false)}>Отмена</Button>
+        <Button variant="secondary" size="sm" onClick={() => onOpenChange(false)}>{t("common.cancel")}</Button>
         <Button size="sm" disabled={!outcome || m.isPending} onClick={() => m.mutate()}>
-          {m.isPending ? <Loader2 size={16} className="animate-spin" /> : "Сохранить"}
+          {m.isPending ? <Loader2 size={16} className="animate-spin" /> : t("common.save")}
         </Button>
       </div>
     </Modal>
@@ -122,9 +172,10 @@ export function OutcomeDialog({ phone, callId, open, onOpenChange }: {
 // ===== Загрузка записи =====
 const ACCEPT = "audio/*,video/*,.m4a,.mp3,.ogg,.opus,.wav,.aac,.webm,.mp4,.mov";
 
-export function UploadRecording({ phone, callAt, size = "sm", variant = "secondary", label = "Загрузить запись" }: {
+export function UploadRecording({ phone, callAt, size = "sm", variant = "secondary", label }: {
   phone: string; callAt?: string | null; size?: "sm" | "md"; variant?: "primary" | "secondary"; label?: string;
 }) {
+  const t = useT();
   const refresh = useRefreshCalls(phone);
   const input = useRef<HTMLInputElement>(null);
   const [pct, setPct] = useState<number | null>(null);
@@ -154,7 +205,7 @@ export function UploadRecording({ phone, callAt, size = "sm", variant = "seconda
       setCallId(rec.id);
       refresh();
     } catch (e: any) {
-      setError(e?.message || "Не загрузилось");
+      setError(e?.message || t("upload.failed"));
     } finally {
       setPct(null);
       if (input.current) input.current.value = "";
@@ -162,12 +213,12 @@ export function UploadRecording({ phone, callAt, size = "sm", variant = "seconda
   };
 
   let state: ReactNode = null;
-  if (pct !== null) state = <span className="text-[13px] text-muted tabnums">Загрузка {pct}%</span>;
-  else if (callId !== null && item.isError) state = <span className="text-[13px] text-danger">Не удалось узнать статус, обнови страницу</span>;
+  if (pct !== null) state = <span className="text-[13px] text-muted tabnums">{t("upload.progress", { n: pct })}</span>;
+  else if (callId !== null && item.isError) state = <span className="text-[13px] text-danger">{t("upload.statusFailed")}</span>;
   else if (callId !== null && (!status || status === "processing"))
-    state = <span className="inline-flex items-center gap-1.5 text-[13px] text-muted"><Loader2 size={14} className="animate-spin" /> Расшифровываю, 1–3 минуты</span>;
-  else if (status === "done") state = <span className="text-[13px] text-success">Разбор готов</span>;
-  else if (status === "failed") state = <span className="text-[13px] text-danger">Не разобралось: {item.data?.error || "ошибка"}</span>;
+    state = <span className="inline-flex items-center gap-1.5 text-[13px] text-muted"><Loader2 size={14} className="animate-spin" /> {t("upload.transcribing")}</span>;
+  else if (status === "done") state = <span className="text-[13px] text-success">{t("upload.ready")}</span>;
+  else if (status === "failed") state = <span className="text-[13px] text-danger">{t("upload.notProcessed", { err: item.data?.error || t("upload.errorFallback") })}</span>;
   else if (error) state = <span className="text-[13px] text-danger">{error}</span>;
 
   return (
@@ -175,7 +226,7 @@ export function UploadRecording({ phone, callAt, size = "sm", variant = "seconda
       <input ref={input} type="file" accept={ACCEPT} className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
       <Button variant={variant} size={size} icon={<Upload size={16} />} disabled={pct !== null}
               onClick={() => input.current?.click()}>
-        {label}
+        {label ?? t("upload.label")}
       </Button>
       {state}
     </div>
@@ -184,11 +235,12 @@ export function UploadRecording({ phone, callAt, size = "sm", variant = "seconda
 
 // ===== Подготовка к созвону =====
 export function PrepDialog({ phone, open, onOpenChange }: { phone: string; open: boolean; onOpenChange: (o: boolean) => void }) {
+  const t = useT();
   const detail = useQuery({ queryKey: ["lead", phone], queryFn: () => fetchLeadDetail(phone), enabled: open });
   const brief = useMutation({ mutationFn: () => fetchBrief(phone) });
   const d = detail.data;
   return (
-    <Modal open={open} onOpenChange={onOpenChange} title={d ? `Подготовка: ${d.name || d.whatsappName || "лид"}` : "Подготовка"} wide>
+    <Modal open={open} onOpenChange={onOpenChange} title={d ? t("prep.title", { name: d.name || d.whatsappName || t("common.leadLc") }) : t("common.prep")} wide>
       {!d ? (
         <Loader2 size={20} className="animate-spin text-muted" />
       ) : (
@@ -196,16 +248,16 @@ export function PrepDialog({ phone, open, onOpenChange }: { phone: string; open:
           <PrepFacts d={d} />
           <section>
             <div className="mb-2 flex items-center justify-between gap-3">
-              <h3 className="text-[14px] font-semibold text-ink">Выжимка переписки</h3>
+              <h3 className="text-[14px] font-semibold text-ink">{t("prep.brief")}</h3>
               <Button variant="secondary" size="sm" icon={brief.isPending ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
                       disabled={brief.isPending} onClick={() => brief.mutate()}>
-                {brief.data ? "Обновить" : "Сделать"}
+                {brief.data ? t("prep.refresh") : t("prep.make")}
               </Button>
             </div>
             {brief.data ? (
               <div className="whitespace-pre-wrap rounded-control bg-elevated px-3 py-2.5 text-[14px] leading-relaxed text-ink">{brief.data}</div>
             ) : brief.isError ? (
-              <p className="text-sm text-danger">Не получилось, попробуй ещё раз</p>
+              <p className="text-sm text-danger">{t("prep.failed")}</p>
             ) : null}
           </section>
           <PrepNotes d={d} />
@@ -217,6 +269,7 @@ export function PrepDialog({ phone, open, onOpenChange }: { phone: string; open:
 }
 
 function PrepFacts({ d }: { d: LeadDetail }) {
+  const t = useT();
   const photo = d.photos.find((p) => p.verdict === "ok") ?? d.photos[0];
   const facts = [profileLine(d), d.maritalStatus].filter(Boolean).join(" · ");
   const call = d.videocallAt ? callWhen(d.videocallAt) : null;
@@ -225,20 +278,21 @@ function PrepFacts({ d }: { d: LeadDetail }) {
       {photo && <img src={photo.url} alt="" className="h-24 w-24 shrink-0 rounded-card object-cover" />}
       <div className="min-w-0 space-y-1 text-[14px]">
         {facts && <p className="font-medium text-ink">{facts}</p>}
-        <p className="text-muted">{d.funnelStageLabel}{d.interest ? ` · ${d.interest === "event" ? "ивент" : d.interest === "both" ? "ивент и подбор" : "подбор"}` : ""}</p>
-        {call && <p className="text-muted">Созвон {call}{d.videocallAssignee ? ` · ведёт ${d.videocallAssignee}` : ""}</p>}
-        {d.photos.length > 1 && <p className="text-muted">Фото: {d.photos.length}</p>}
+        <p className="text-muted">{stageName(d.funnelStage, d.funnelStageLabel)}{d.interest ? ` · ${t(d.interest === "event" ? "interestLc.event" : d.interest === "both" ? "interestLc.both" : "interestLc.agency")}` : ""}</p>
+        {call && <p className="text-muted">{t("prep.call", { when: call })}{d.videocallAssignee ? t("prep.handledBy", { name: d.videocallAssignee }) : ""}</p>}
+        {d.photos.length > 1 && <p className="text-muted">{t("prep.photosN", { n: d.photos.length })}</p>}
       </div>
     </div>
   );
 }
 
 function PrepNotes({ d }: { d: LeadDetail }) {
+  const t = useT();
   const notes = d.timeline.filter((i) => i.kind === "note").slice(-3);
   if (!notes.length) return null;
   return (
     <section>
-      <h3 className="mb-2 text-[14px] font-semibold text-ink">Заметки</h3>
+      <h3 className="mb-2 text-[14px] font-semibold text-ink">{t("prep.notes")}</h3>
       <ul className="space-y-1.5">
         {notes.map((n) => n.kind === "note" && (
           <li key={n.id} className="rounded-control bg-accent-bg/60 px-3 py-2 text-[14px] text-ink">{n.text}</li>
@@ -249,17 +303,18 @@ function PrepNotes({ d }: { d: LeadDetail }) {
 }
 
 function PrepLastMessages({ d }: { d: LeadDetail }) {
+  const t = useT();
   const msgs = d.timeline.filter((i) => i.kind === "message").slice(-6);
   if (!msgs.length) return null;
   return (
     <section>
-      <h3 className="mb-2 text-[14px] font-semibold text-ink">Последние сообщения</h3>
+      <h3 className="mb-2 text-[14px] font-semibold text-ink">{t("prep.lastMessages")}</h3>
       <ul className="space-y-1">
         {msgs.map((m) => m.kind === "message" && (
           <li key={m.id} className="text-[14px] leading-snug">
             <span className="text-muted tabnums">{formatClock(m.createdAt)} </span>
             <span className={m.direction === "inbound" ? "text-ink" : "text-muted"}>
-              {m.direction === "inbound" ? "" : "Мы: "}{m.text}
+              {m.direction === "inbound" ? "" : t("format.we")}{m.text}
             </span>
           </li>
         ))}
@@ -270,6 +325,7 @@ function PrepLastMessages({ d }: { d: LeadDetail }) {
 
 // ===== Разбор созвона (в ленте и на экране созвонов) =====
 export function CallSummaryView({ s }: { s: CallSummary }) {
+  const t = useT();
   const list = (title: string, items: string[]) =>
     items.length ? (
       <div>
@@ -280,24 +336,25 @@ export function CallSummaryView({ s }: { s: CallSummary }) {
   return (
     <div className="space-y-2.5">
       <p className="text-[14px] leading-relaxed text-ink">{s.brief}</p>
-      {s.goal && <div><p className="text-[13px] font-semibold text-muted">Чего хочет</p><p className="text-[14px] text-ink">{s.goal}</p></div>}
-      {list("Что для него важно", s.important)}
-      {list("Что смущает", s.objections)}
-      {list("Договорились", s.agreements)}
-      {s.nextStep && <div><p className="text-[13px] font-semibold text-muted">Следующий шаг</p><p className="text-[14px] text-ink">{s.nextStep}</p></div>}
+      {s.goal && <div><p className="text-[13px] font-semibold text-muted">{t("sum.goal")}</p><p className="text-[14px] text-ink">{s.goal}</p></div>}
+      {list(t("sum.important"), s.important)}
+      {list(t("sum.objections"), s.objections)}
+      {list(t("sum.agreements"), s.agreements)}
+      {s.nextStep && <div><p className="text-[13px] font-semibold text-muted">{t("sum.next")}</p><p className="text-[14px] text-ink">{s.nextStep}</p></div>}
     </div>
   );
 }
 
 export function TranscriptButton({ callId }: { callId: number }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const q = useQuery({ queryKey: ["call", callId, "full"], queryFn: () => fetchCallItem(callId), enabled: open });
   return (
     <>
-      <Button variant="ghost" size="sm" icon={<FileAudio size={15} />} onClick={() => setOpen(true)}>Расшифровка</Button>
-      <Modal open={open} onOpenChange={setOpen} title="Расшифровка созвона" wide>
+      <Button variant="ghost" size="sm" icon={<FileAudio size={15} />} onClick={() => setOpen(true)}>{t("transcript.button")}</Button>
+      <Modal open={open} onOpenChange={setOpen} title={t("transcript.title")} wide>
         {q.isPending ? <Loader2 size={20} className="animate-spin text-muted" /> : (
-          <div className="whitespace-pre-wrap text-[14px] leading-relaxed text-ink">{q.data?.transcript || "Пусто"}</div>
+          <div className="whitespace-pre-wrap text-[14px] leading-relaxed text-ink">{q.data?.transcript || t("transcript.empty")}</div>
         )}
       </Modal>
     </>

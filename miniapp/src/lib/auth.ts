@@ -1,5 +1,6 @@
 // Вход в CRM с компьютера по паролю (crm_auth.py, 2026-11-26). Внутри Telegram не нужен — там initData.
 import { ApiError, authHeaders } from "./api";
+import { tr } from "./i18n";
 
 const BASE = (import.meta as any).env?.VITE_API_BASE ?? "/api/mini";
 
@@ -19,7 +20,7 @@ async function post<T>(path: string, body?: unknown): Promise<T> {
     let detail = res.statusText;
     try { detail = (await res.json())?.detail ?? detail; } catch { /* не JSON */ }
     // 401 входа — «неверный пароль», а не «сессия кончилась»: без события выхода
-    throw Object.assign(new Error(typeof detail === "string" ? detail : "Ошибка"), { status: res.status });
+    throw Object.assign(new Error(typeof detail === "string" ? detail : tr("api.error")), { status: res.status });
   }
   return res.json() as Promise<T>;
 }

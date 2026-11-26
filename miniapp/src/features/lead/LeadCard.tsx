@@ -10,6 +10,7 @@ import { cn } from "@/lib/cn";
 import { ApiError, fetchLeadDetail, leadActions, sendMessage } from "@/lib/api";
 import { escalateLabel, initials, isTelegramLead, profileLine } from "@/lib/format";
 import { useMediaQuery, WIDE } from "@/lib/useMediaQuery";
+import { useT } from "@/lib/i18n";
 import type { LeadDetail, LeadMode, LeadPhoto, TimelineItem } from "@/lib/types";
 import { LeadSide } from "./LeadSide";
 import { OutcomeDialog } from "@/features/calls/callUi";
@@ -32,6 +33,7 @@ interface Props {
 // Карточка лида: шапка (кто он, кто ведёт), переписка с полем ответа/заметки, анкета.
 // Обновляется сама каждые 10 секунд — видно, что бот ответил.
 export function LeadCard({ phone, onBack, embedded }: Props) {
+  const t = useT();
   const { data, isPending, isError, refetch } = useQuery({
     queryKey: ["lead", phone],
     queryFn: () => fetchLeadDetail(phone),
@@ -48,7 +50,7 @@ export function LeadCard({ phone, onBack, embedded }: Props) {
       ) : isError || !data ? (
         <>
           <BareHeader onBack={embedded ? undefined : onBack} />
-          <EmptyState title="Не загрузилось" action={<Button variant="secondary" size="sm" onClick={() => refetch()}>Повторить</Button>} />
+          <EmptyState title={t("common.loadFailed")} action={<Button variant="secondary" size="sm" onClick={() => refetch()}>{t("common.retry")}</Button>} />
         </>
       ) : (
         <LeadCardInner detail={data} embedded={embedded} onBack={embedded ? undefined : onBack}
@@ -67,8 +69,9 @@ function BareHeader({ onBack }: { onBack?: () => void }) {
 }
 
 function BackButton({ onBack }: { onBack: () => void }) {
+  const t = useT();
   return (
-    <button onClick={onBack} aria-label="Назад"
+    <button onClick={onBack} aria-label={t("common.back")}
             className="grid h-10 w-10 shrink-0 place-items-center rounded-control text-ink hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
       <ArrowLeft size={20} />
     </button>
@@ -80,6 +83,7 @@ type Confirm = null | "client" | "stop" | { optOutText: string };
 function LeadCardInner({ detail, embedded, onBack, onClose }: {
   detail: LeadDetail; embedded?: boolean; onBack?: () => void; onClose?: () => void;
 }) {
+  const t = useT();
   const wide = useMediaQuery(WIDE) && Boolean(embedded);
   const qc = useQueryClient();
   const phone = detail.phone;
@@ -152,7 +156,7 @@ function LeadCardInner({ detail, embedded, onBack, onClose }: {
     (m === "manual" ? takeoverM : releaseM).mutate();
   };
 
-  const name = detail.name || detail.whatsappName || "Без имени";
+  const name = detail.name || detail.whatsappName || t("common.noName");
   const avatarUrl = verifiedAvatar(detail.photos);
   const facts = [profileLine(detail), detail.maritalStatus].filter(Boolean).join(" · ");
   const reason = escalateLabel(detail.escalateReason);
@@ -162,8 +166,8 @@ function LeadCardInner({ detail, embedded, onBack, onClose }: {
   const chat = (
     <Chat
       detail={detail}
-      onSend={(t, restore) => sendM.mutate({ text: t }, { onError: restore })}
-      onNote={(t) => noteM.mutate(t)}
+      onSend={(text, restore) => sendM.mutate({ text }, { onError: restore })}
+      onNote={(text) => noteM.mutate(text)}
       sending={sendM.isPending}
     />
   );
@@ -192,7 +196,7 @@ function LeadCardInner({ detail, embedded, onBack, onClose }: {
             onStop={() => (detail.doNotContact ? resumeM.mutate() : setConfirm("stop"))}
           />
           {onClose && (
-            <button onClick={onClose} aria-label="Закрыть"
+            <button onClick={onClose} aria-label={t("common.close")}
                     className="grid h-9 w-9 place-items-center rounded-control text-muted hover:bg-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
               <X size={18} />
             </button>
@@ -201,15 +205,15 @@ function LeadCardInner({ detail, embedded, onBack, onClose }: {
       </header>
 
       {detail.doNotContact ? (
-        <Notice tone="danger" text="Бот ему больше не пишет"
+        <Notice tone="danger" text={t("card.stopped")}
                 action={<Button size="sm" variant="secondary" icon={<RotateCcw size={15} />} disabled={busy}
-                                onClick={() => resumeM.mutate()}>Вернуть</Button>} />
+                                onClick={() => resumeM.mutate()}>{t("card.resume")}</Button>} />
       ) : reason ? (
-        <Notice tone="danger" icon={<Hand size={15} />} text={`Бот передал: ${reason}`} />
+        <Notice tone="danger" icon={<Hand size={15} />} text={t("card.handed", { reason })} />
       ) : null}
       {detail.pendingOutcome && !wide && (
-        <Notice tone="danger" text="Созвон прошёл, итога нет"
-                action={<Button size="sm" onClick={() => setOutcomeOpen(true)}>Итог</Button>} />
+        <Notice tone="danger" text={t("card.pendingOutcome")}
+                action={<Button size="sm" onClick={() => setOutcomeOpen(true)}>{t("common.outcome")}</Button>} />
       )}
       <OutcomeDialog phone={phone} open={outcomeOpen} onOpenChange={setOutcomeOpen} />
 
@@ -223,11 +227,11 @@ function LeadCardInner({ detail, embedded, onBack, onClose }: {
       ) : (
         <>
           <div role="tablist" className="flex border-b border-line px-2">
-            {([["chat", "Переписка"], ["profile", "О нём"]] as const).map(([id, label]) => (
+            {([["chat", "card.tabChat"], ["profile", "card.tabProfile"]] as const).map(([id, labelKey]) => (
               <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
                       className={cn("relative h-11 px-4 text-[14px] font-medium transition-colors duration-150 ease-standard",
                                     tab === id ? "text-ink" : "text-muted hover:text-ink")}>
-                {label}
+                {t(labelKey)}
                 {tab === id && <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-primary" />}
               </button>
             ))}
@@ -240,18 +244,18 @@ function LeadCardInner({ detail, embedded, onBack, onClose }: {
 
       <ConfirmDialog
         open={confirm === "client"} onOpenChange={(o) => !o && setConfirm(null)}
-        title="Перенести в клиенты?" description="Бот перестанет ему отвечать, лид уйдёт в «Клиенты»."
-        confirmLabel="В клиенты" onConfirm={() => { setConfirm(null); wlAddM.mutate(); }}
+        title={t("card.toClientsTitle")} description={t("card.toClientsDesc")}
+        confirmLabel={t("card.toClients")} onConfirm={() => { setConfirm(null); wlAddM.mutate(); }}
       />
       <ConfirmDialog
         open={confirm === "stop"} onOpenChange={(o) => !o && setConfirm(null)} danger
-        title="Больше не писать ему?" description="Бот замолчит и не будет присылать напоминания. Вернуть можно в любой момент."
-        confirmLabel="Не писать" onConfirm={() => { setConfirm(null); stopM.mutate(); }}
+        title={t("card.stopTitle")} description={t("card.stopDesc")}
+        confirmLabel={t("card.stopConfirm")} onConfirm={() => { setConfirm(null); stopM.mutate(); }}
       />
       <ConfirmDialog
         open={typeof confirm === "object" && confirm !== null} onOpenChange={(o) => !o && setConfirm(null)} danger
-        title="Он просил не писать" description="Всё равно отправить это сообщение?"
-        confirmLabel="Отправить"
+        title={t("card.optOutTitle")} description={t("card.optOutDesc")}
+        confirmLabel={t("common.send")}
         onConfirm={() => {
           if (typeof confirm === "object" && confirm) sendM.mutate({ text: confirm.optOutText, override: true });
           setConfirm(null);
@@ -274,9 +278,10 @@ function Notice({ tone, text, icon, action }: { tone: "danger"; text: string; ic
 
 // Кто ведёт разговор: бот или я. Один переключатель вместо трёх кнопок.
 function ModeSwitch({ mode, disabled, onChange }: { mode: LeadMode; disabled?: boolean; onChange: (m: LeadMode) => void }) {
+  const t = useT();
   return (
-    <div role="radiogroup" aria-label="Кто отвечает" className="flex shrink-0 rounded-control bg-elevated p-0.5">
-      {([["auto", "Бот"], ["manual", "Я"]] as const).map(([m, label]) => (
+    <div role="radiogroup" aria-label={t("card.whoReplies")} className="flex shrink-0 rounded-control bg-elevated p-0.5">
+      {([["auto", "card.modeBot"], ["manual", "card.modeMe"]] as const).map(([m, labelKey]) => (
         <button key={m} role="radio" aria-checked={mode === m} disabled={disabled} onClick={() => onChange(m)}
                 className={cn(
                   "h-8 min-w-[40px] rounded-[0.5rem] px-2.5 text-[13px] font-semibold sm:px-3 transition-colors duration-150 ease-standard",
@@ -284,7 +289,7 @@ function ModeSwitch({ mode, disabled, onChange }: { mode: LeadMode; disabled?: b
                   mode === m ? (m === "auto" ? "bg-surface text-primary shadow-soft" : "bg-primary text-on-primary shadow-soft")
                              : "text-muted hover:text-ink",
                 )}>
-          {label}
+          {t(labelKey)}
         </button>
       ))}
     </div>
@@ -295,6 +300,7 @@ function Menu({ chatLink, isTg, isClient, stopped, onClient, onStop }: {
   chatLink: string | null; isTg: boolean; isClient: boolean; stopped: boolean;
   onClient: () => void; onStop: () => void;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -309,7 +315,7 @@ function Menu({ chatLink, isTg, isClient, stopped, onClient, onStop }: {
   const item = "flex h-10 w-full items-center gap-2.5 rounded-[0.5rem] px-3 text-left text-[14px] text-ink hover:bg-elevated";
   return (
     <div ref={ref} className="relative">
-      <button aria-label="Ещё" aria-expanded={open} onClick={() => setOpen((o) => !o)}
+      <button aria-label={t("nav.more")} aria-expanded={open} onClick={() => setOpen((o) => !o)}
               className="grid h-9 w-9 place-items-center rounded-control text-muted hover:bg-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
         <MoreHorizontal size={20} />
       </button>
@@ -317,16 +323,16 @@ function Menu({ chatLink, isTg, isClient, stopped, onClient, onStop }: {
         <div role="menu" className="absolute right-0 top-11 z-30 w-60 rounded-card border border-line bg-surface p-1 shadow-lift">
           {chatLink && (
             <a role="menuitem" href={chatLink} target="_blank" rel="noreferrer" className={item} onClick={() => setOpen(false)}>
-              <MessageCircle size={16} className="text-muted" /> Открыть в {isTg ? "Telegram" : "WhatsApp"}
+              <MessageCircle size={16} className="text-muted" /> {t("card.openIn", { app: isTg ? "Telegram" : "WhatsApp" })}
             </a>
           )}
           <button role="menuitem" className={item} onClick={() => { setOpen(false); onClient(); }}>
             {isClient ? <StarOff size={16} className="text-muted" /> : <Star size={16} className="text-muted" />}
-            {isClient ? "Убрать из клиентов" : "В клиенты"}
+            {isClient ? t("card.removeClient") : t("card.toClients")}
           </button>
           <button role="menuitem" className={cn(item, !stopped && "text-danger")} onClick={() => { setOpen(false); onStop(); }}>
             {stopped ? <RotateCcw size={16} className="text-muted" /> : <Ban size={16} />}
-            {stopped ? "Снова писать" : "Больше не писать"}
+            {stopped ? t("card.writeAgain") : t("card.stopWriting")}
           </button>
         </div>
       )}
@@ -338,6 +344,7 @@ function Menu({ chatLink, isTg, isClient, stopped, onClient, onStop }: {
 function Chat({ detail, onSend, onNote, sending }: {
   detail: LeadDetail; onSend: (text: string, restore: () => void) => void; onNote: (text: string) => void; sending: boolean;
 }) {
+  const t = useT();
   const scroller = useRef<HTMLDivElement>(null);
   const first = useRef(true);
   const count = detail.timeline.length;
@@ -352,7 +359,7 @@ function Chat({ detail, onSend, onNote, sending }: {
   return (
     <>
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 lg:px-5">
-        {count ? <Timeline items={detail.timeline} photos={detail.photos} phone={detail.phone} /> : <EmptyState title="Сообщений нет" />}
+        {count ? <Timeline items={detail.timeline} photos={detail.photos} phone={detail.phone} /> : <EmptyState title={t("card.noMessages")} />}
       </div>
       <Composer onSend={onSend} onNote={onNote} sending={sending} />
     </>
@@ -363,24 +370,25 @@ function Chat({ detail, onSend, onNote, sending }: {
 function Composer({ onSend, onNote, sending }: {
   onSend: (text: string, restore: () => void) => void; onNote: (text: string) => void; sending: boolean;
 }) {
+  const t = useT();
   const [mode, setMode] = useState<"reply" | "note">("reply");
   const [text, setText] = useState("");
   const note = mode === "note";
   const submit = () => {
-    const t = text.trim();
-    if (!t || sending) return;
-    if (note) onNote(t);
-    else onSend(t, () => setText(t));
+    const value = text.trim();
+    if (!value || sending) return;
+    if (note) onNote(value);
+    else onSend(value, () => setText(value));
     setText("");
   };
   return (
     <div className="border-t border-line bg-surface" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
       <div className="flex gap-1 px-3 pt-2">
-        {([["reply", "Ответ"], ["note", "Заметка"]] as const).map(([m, label]) => (
+        {([["reply", "composer.reply"], ["note", "composer.note"]] as const).map(([m, labelKey]) => (
           <button key={m} onClick={() => setMode(m)} aria-pressed={mode === m}
                   className={cn("h-7 rounded-full px-3 text-[13px] font-medium transition-colors duration-150 ease-standard",
                                 mode === m ? (m === "note" ? "bg-accent-bg text-accent-ink" : "bg-elevated text-ink") : "text-muted hover:text-ink")}>
-            {label}
+            {t(labelKey)}
           </button>
         ))}
       </div>
@@ -390,14 +398,14 @@ function Composer({ onSend, onNote, sending }: {
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }}
           rows={1}
-          placeholder={note ? "Заметка, лид её не увидит" : "Сообщение лиду"}
+          placeholder={note ? t("composer.notePh") : t("composer.replyPh")}
           className={cn(
             "max-h-32 min-h-[2.75rem] flex-1 resize-none rounded-control border px-3 py-2.5 text-[15px] text-ink outline-none placeholder:text-muted",
             "focus:ring-2",
             note ? "border-accent/60 bg-accent-bg/60 focus:ring-accent/30" : "border-line bg-paper focus:border-primary/60 focus:ring-primary/20",
           )}
         />
-        <Button onClick={submit} disabled={!text.trim() || sending} aria-label={note ? "Сохранить заметку" : "Отправить"}
+        <Button onClick={submit} disabled={!text.trim() || sending} aria-label={note ? t("composer.saveNote") : t("common.send")}
                 className="h-11 px-3">
           {sending ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
         </Button>

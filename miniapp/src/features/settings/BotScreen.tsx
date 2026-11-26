@@ -3,10 +3,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Switch } from "@/components/ui/Switch";
 import { fetchBotPaused, setBotPause, fetchSchedulerEnabled, setSchedulerEnabled } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 // Бот целиком: пауза (отвечает только тестовым номерам) и авто-рассылки (догоны, напоминания).
 // Опасные переключения — через подтверждение.
 export function BotScreen() {
+  const t = useT();
   const qc = useQueryClient();
   const paused = useQuery({ queryKey: ["botPaused"], queryFn: fetchBotPaused });
   const sched = useQuery({ queryKey: ["schedulerEnabled"], queryFn: fetchSchedulerEnabled });
@@ -16,28 +18,28 @@ export function BotScreen() {
   const pauseM = useMutation({
     mutationFn: (v: boolean) => setBotPause(v),
     onSuccess: (r) => { setError(null); qc.setQueryData(["botPaused"], r.botPaused); },
-    onError: () => setError("Не переключилось, попробуй ещё раз"),
+    onError: () => setError(t("bot.toggleFailed")),
   });
   const schedM = useMutation({
     mutationFn: (v: boolean) => setSchedulerEnabled(v),
     onSuccess: (r) => { setError(null); qc.setQueryData(["schedulerEnabled"], r.schedulerEnabled); },
-    onError: () => setError("Не переключилось, попробуй ещё раз"),
+    onError: () => setError(t("bot.toggleFailed")),
   });
 
   return (
     <div className="px-4 py-4">
-      <h1 className="text-xl text-ink">Бот</h1>
+      <h1 className="text-xl text-ink">{t("nav.bot")}</h1>
       <div className="mt-4 divide-y divide-line rounded-card border border-line bg-surface">
         <Row
-          label="Пауза"
-          hint={paused.data ? "Отвечает только тестовым номерам" : "Отвечает всем лидам"}
+          label={t("bot.pause")}
+          hint={paused.data ? t("bot.pauseOnHint") : t("bot.pauseOffHint")}
           checked={!!paused.data}
           disabled={paused.data === undefined || pauseM.isPending}
           onChange={(v) => (v ? pauseM.mutate(true) : setAsk("unpause"))}
         />
         <Row
-          label="Авто-рассылки"
-          hint="Догоны молчащим, напоминания про ивент и созвон"
+          label={t("bot.auto")}
+          hint={t("bot.autoHint")}
           checked={!!sched.data}
           disabled={sched.data === undefined || schedM.isPending}
           onChange={(v) => (v ? setAsk("sched-on") : schedM.mutate(false))}
@@ -47,13 +49,13 @@ export function BotScreen() {
 
       <ConfirmDialog
         open={ask === "unpause"} onOpenChange={(o) => !o && setAsk(null)} danger
-        title="Снять паузу?" description="Бот начнёт отвечать настоящим лидам."
-        confirmLabel="Снять паузу" onConfirm={() => { setAsk(null); pauseM.mutate(false); }}
+        title={t("bot.unpauseTitle")} description={t("bot.unpauseDesc")}
+        confirmLabel={t("bot.unpauseConfirm")} onConfirm={() => { setAsk(null); pauseM.mutate(false); }}
       />
       <ConfirmDialog
         open={ask === "sched-on"} onOpenChange={(o) => !o && setAsk(null)}
-        title="Включить авто-рассылки?" description="Бот сам начнёт писать лидам догоны и напоминания."
-        confirmLabel="Включить" onConfirm={() => { setAsk(null); schedM.mutate(true); }}
+        title={t("bot.autoOnTitle")} description={t("bot.autoOnDesc")}
+        confirmLabel={t("bot.autoOnConfirm")} onConfirm={() => { setAsk(null); schedM.mutate(true); }}
       />
     </div>
   );

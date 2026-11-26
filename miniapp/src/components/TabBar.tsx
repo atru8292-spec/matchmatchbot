@@ -1,4 +1,5 @@
 import { cn } from "@/lib/cn";
+import { useT } from "@/lib/i18n";
 import { isSecondary, MAIN, MORE, PHONE_MAIN, type TabId } from "./nav";
 
 export type { TabId } from "./nav";
@@ -11,11 +12,12 @@ interface Props {
 
 // Нижнее меню телефона: Сегодня, Лиды, Созвоны, Задачи, Ещё. Остальное — внутри «Ещё».
 export function TabBar({ active, onChange, className }: Props) {
+  const t = useT();
   return (
     <nav className={cn("shrink-0 border-t border-line bg-surface", className)}
          style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
       <ul className="mx-auto flex max-w-lg">
-        {[...MAIN.filter((t) => PHONE_MAIN.includes(t.id)), MORE].map(({ id, label, icon: Icon }) => {
+        {[...MAIN.filter((t) => PHONE_MAIN.includes(t.id)), MORE].map(({ id, labelKey, icon: Icon }) => {
           const on = id === active || (id === "more" && isSecondary(active));
           return (
             <li key={id} className="flex-1">
@@ -29,7 +31,7 @@ export function TabBar({ active, onChange, className }: Props) {
                 )}
               >
                 <Icon size={22} strokeWidth={on ? 2.3 : 1.8} />
-                <span className="text-[12px] font-medium">{label}</span>
+                <span className="text-[12px] font-medium">{t(labelKey)}</span>
               </button>
             </li>
           );

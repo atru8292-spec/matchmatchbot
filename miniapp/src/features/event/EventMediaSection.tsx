@@ -4,6 +4,7 @@ import { UploadCloud, Loader2, Trash2, Film, AlertCircle } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { ApiError, deleteEventMedia, fetchEventMedia, uploadEventMedia } from "@/lib/api";
 import type { EventMediaItem } from "@/lib/types";
+import { useT } from "@/lib/i18n";
 
 // Раздел «Медиа с ивентов»: загрузка фото/видео (видео сжимается на сервере под лимит
 // Wazzup 16 МБ; если не влезло — сервер вернёт понятную ошибку), просмотр, удаление.
@@ -15,6 +16,7 @@ const MB = 1024 * 1024;
 const CLIENT_MAX = 200 * MB;
 
 export function EventMediaSection() {
+  const t = useT();
   const qc = useQueryClient();
   const { data: media = [], isPending } = useQuery({ queryKey: KEY, queryFn: fetchEventMedia });
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +25,7 @@ export function EventMediaSection() {
   const uploadM = useMutation({
     mutationFn: (file: File) => uploadEventMedia(file),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
-    onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo subir el archivo"),
+    onError: (e) => setError(e instanceof ApiError ? e.message : t("media.uploadFailed")),
   });
 
   const delM = useMutation({
@@ -36,7 +38,7 @@ export function EventMediaSection() {
     if (!files) return;
     for (const f of Array.from(files)) {
       if (f.size > CLIENT_MAX) {
-        setError(`«${f.name}» es demasiado grande (máx ${CLIENT_MAX / MB} MB).`);
+        setError(t("media.tooBig", { name: f.name, max: CLIENT_MAX / MB }));
         continue;
       }
       uploadM.mutate(f);
@@ -47,9 +49,9 @@ export function EventMediaSection() {
   return (
     <Card className="space-y-3 p-4">
       <div>
-        <div className="text-sm font-medium text-ink">Медиа с ивентов</div>
+        <div className="text-sm font-medium text-ink">{t("media.title")}</div>
         <p className="text-[11px] text-muted">
-          Бот присылает эти фото/видео лидам. Видео сжимается автоматически (лимит 16 МБ).
+          {t("media.hint")}
         </p>
       </div>
 
@@ -64,8 +66,8 @@ export function EventMediaSection() {
         className="flex w-full flex-col items-center justify-center gap-1.5 rounded-control border border-dashed border-line py-5 text-sm text-muted transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-60"
       >
         {uploadM.isPending
-          ? <><Loader2 size={20} className="animate-spin" /> Загрузка… (видео сжимается, подождите)</>
-          : <><UploadCloud size={20} /> Перетащите фото/видео или нажмите, чтобы выбрать</>}
+          ? <><Loader2 size={20} className="animate-spin" /> {t("media.uploading")}</>
+          : <><UploadCloud size={20} /> {t("media.drop")}</>}
       </button>
 
       {error && (
@@ -75,9 +77,9 @@ export function EventMediaSection() {
       )}
 
       {isPending ? (
-        <div className="text-xs text-muted">Загрузка…</div>
+        <div className="text-xs text-muted">{t("media.loading")}</div>
       ) : media.length === 0 ? (
-        <div className="text-xs text-muted">Пока ничего не загружено.</div>
+        <div className="text-xs text-muted">{t("media.empty")}</div>
       ) : (
         <div className="grid grid-cols-3 gap-2">
           {media.map((m) => <MediaTile key={m.id} item={m} onDelete={() => delM.mutate(m.id)} />)}
@@ -88,6 +90,7 @@ export function EventMediaSection() {
 }
 
 function MediaTile({ item, onDelete }: { item: EventMediaItem; onDelete: () => void }) {
+  const t = useT();
   const sizeMb = item.sizeBytes ? (item.sizeBytes / MB).toFixed(1) : null;
   return (
     <div className="relative overflow-hidden rounded-control border border-line bg-surface">
@@ -98,13 +101,13 @@ function MediaTile({ item, onDelete }: { item: EventMediaItem; onDelete: () => v
       )}
       {item.mediaType === "video" && (
         <span className="absolute left-1 top-1 flex items-center gap-0.5 rounded bg-black/60 px-1 py-0.5 text-[9px] font-medium text-white">
-          <Film size={9} /> {sizeMb ? `${sizeMb}МБ` : "video"}
+          <Film size={9} /> {sizeMb ? t("media.mb", { n: sizeMb }) : "video"}
         </span>
       )}
       <button
         type="button"
         onClick={onDelete}
-        aria-label="Удалить"
+        aria-label={t("media.delete")}
         className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-surface/90 text-danger shadow-soft"
       >
         <Trash2 size={13} />

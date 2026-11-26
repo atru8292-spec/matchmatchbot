@@ -7,19 +7,33 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/cn";
 import { fetchPipeline, setStage } from "@/lib/api";
-import { parseAmount } from "@/features/calls/callUi";
+import { ClientPrompt, parseAmount } from "@/features/calls/callUi";
 import { callWhen, initials, profileLine, relativeTime, waitedLabel, waitedTone } from "@/lib/format";
+import { getLang, useT, type Key } from "@/lib/i18n";
 import type { Lead, PipelineColumn } from "@/lib/types";
 
 const WAIT = { calm: "text-muted", warn: "text-accent-ink", late: "text-danger" } as const;
 
+// Подписи колонок приходят с сервера по-русски; для английского — словарь по ключу колонки.
+const COLUMN_KEY: Record<string, Key> = {
+  new: "pipe.new", photo: "pipe.photo", qualified: "pipe.qualified", pitched: "pipe.pitched",
+  call: "pipe.call", bought: "pipe.bought", lost: "pipe.lost",
+};
+function columnLabel(col: PipelineColumn, t: (k: Key) => string): string {
+  if (getLang() === "ru") return col.label;
+  const key = COLUMN_KEY[col.key];
+  return key ? t(key) : col.label;
+}
+
 // Воронка: колонки этапов, карточку тянем мышкой в другой этап. «Купил» спросит сумму, «Не купил» — почему.
 export function PipelineBoard({ onOpen, selected }: { onOpen: (phone: string) => void; selected: string | null }) {
+  const t = useT();
   const qc = useQueryClient();
   const { data, isPending, isError, refetch } = useQuery({ queryKey: ["pipeline"], queryFn: fetchPipeline, refetchInterval: 30_000 });
   const [drag, setDrag] = useState<{ phone: string; from: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [ask, setAsk] = useState<{ lead: Lead; col: PipelineColumn } | null>(null);
+  const [clientAsk, setClientAsk] = useState<string | null>(null);
 
   const move = useMutation({
     mutationFn: (v: { phone: string; col: PipelineColumn; reason?: string; amount?: number }) =>
@@ -52,7 +66,7 @@ export function PipelineBoard({ onOpen, selected }: { onOpen: (phone: string) =>
   };
 
   if (isPending) return <div className="flex gap-3 p-5">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-80 w-64 rounded-card" />)}</div>;
-  if (isError || !data) return <EmptyState title="Не загрузилось" action={<Button variant="secondary" size="sm" onClick={() => refetch()}>Повторить</Button>} />;
+  if (isError || !data) return <EmptyState title={t("common.loadFailed")} action={<Button variant="secondary" size="sm" onClick={() => refetch()}>{t("common.retry")}</Button>} />;
 
   return (
     <div className="flex h-full gap-3 overflow-x-auto p-4">
@@ -65,7 +79,7 @@ export function PipelineBoard({ onOpen, selected }: { onOpen: (phone: string) =>
                                over === col.key && "bg-primary/10 ring-2 ring-primary/30")}>
           <header className="flex items-baseline justify-between px-3 pb-2 pt-3">
             <h2 className={cn("text-[14px] font-semibold", col.key === "bought" ? "text-success" : col.key === "lost" ? "text-muted" : "text-ink")}>
-              {col.label}
+              {columnLabel(col, t)}
             </h2>
             <span className="text-[13px] text-muted tabnums">{col.count}</span>
           </header>
@@ -80,7 +94,7 @@ export function PipelineBoard({ onOpen, selected }: { onOpen: (phone: string) =>
                     <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-elevated text-[11px] font-semibold text-muted">
                       {initials(l.name || l.whatsappName, l.phone)}
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-ink">{l.name || l.whatsappName || "Без имени"}</span>
+                    <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-ink">{l.name || l.whatsappName || t("common.noName")}</span>
                   </div>
                   {profileLine(l) && <p className="mt-1 truncate text-[12px] text-muted">{profileLine(l)}</p>}
                   <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[12px]">
@@ -88,7 +102,7 @@ export function PipelineBoard({ onOpen, selected }: { onOpen: (phone: string) =>
                       <span className="inline-flex items-center gap-1 text-primary"><CalendarClock size={12} />{callWhen(l.videocallAt)}</span>
                     )}
                     {l.waitingSince ? (
-                      <span className={cn("font-semibold", WAIT[waitedTone(l.waitingSince)])}>ждёт {waitedLabel(l.waitingSince)}</span>
+                      <span className={cn("font-semibold", WAIT[waitedTone(l.waitingSince)])}>{t("board.waits", { time: waitedLabel(l.waitingSince) })}</span>
                     ) : (
                       <span className="text-muted">{relativeTime(l.lastMessageAt)}</span>
                     )}
@@ -101,7 +115,12 @@ export function PipelineBoard({ onOpen, selected }: { onOpen: (phone: string) =>
         </section>
       ))}
       {ask && <ResultDialog ask={ask} pending={move.isPending} onClose={() => setAsk(null)}
-                            onSave={(extra) => { move.mutate({ phone: ask.lead.phone, col: ask.col, ...extra }); setAsk(null); }} />}
+                            onSave={(extra) => {
+                              move.mutate({ phone: ask.lead.phone, col: ask.col, ...extra });
+                              if (ask.col.key === "bought" && !ask.lead.isClient) setClientAsk(ask.lead.phone);
+                              setAsk(null);
+                            }} />}
+      {clientAsk && <ClientPrompt phone={clientAsk} open onClose={() => setClientAsk(null)} />}
     </div>
   );
 }
@@ -110,28 +129,30 @@ function ResultDialog({ ask, pending, onClose, onSave }: {
   ask: { lead: Lead; col: PipelineColumn }; pending: boolean; onClose: () => void;
   onSave: (extra: { reason?: string; amount?: number }) => void;
 }) {
+  const t = useT();
   const bought = ask.col.key === "bought";
   const [v, setV] = useState("");
+  const who = ask.lead.name || t("common.lead");
   return (
     <Dialog.Root open onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-ink/40" />
         <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,24rem)] -translate-x-1/2 -translate-y-1/2 rounded-card border border-line bg-surface p-5 shadow-lift focus:outline-none">
           <Dialog.Title className="font-display text-lg font-semibold text-ink">
-            {ask.lead.name || "Лид"}: {bought ? "купил" : "не купил"}
+            {bought ? t("board.bought", { name: who }) : t("board.notBought", { name: who })}
           </Dialog.Title>
           <label className="mt-4 block">
-            <span className="mb-1 block text-sm text-muted">{bought ? "Сумма, USD (можно пусто)" : "Почему (можно пусто)"}</span>
+            <span className="mb-1 block text-sm text-muted">{bought ? t("common.amountOpt") : t("common.whyOpt")}</span>
             <input autoFocus value={v} onChange={(e) => setV(e.target.value)} inputMode={bought ? "decimal" : "text"}
-                   placeholder={bought ? "" : "дорого, не сейчас, пропал…"}
+                   placeholder={bought ? "" : t("common.whyPh")}
                    className="h-11 w-full rounded-control border border-line bg-paper px-3 text-[15px] outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/20" />
           </label>
           <div className="mt-5 flex justify-end gap-2">
-            <Button variant="secondary" size="sm" onClick={onClose}>Отмена</Button>
+            <Button variant="secondary" size="sm" onClick={onClose}>{t("common.cancel")}</Button>
             <Button size="sm" disabled={pending} onClick={() => onSave(bought
               ? { amount: parseAmount(v) }
               : { reason: v.trim() || undefined })}>
-              {pending ? <Loader2 size={16} className="animate-spin" /> : "Сохранить"}
+              {pending ? <Loader2 size={16} className="animate-spin" /> : t("common.save")}
             </Button>
           </div>
         </Dialog.Content>

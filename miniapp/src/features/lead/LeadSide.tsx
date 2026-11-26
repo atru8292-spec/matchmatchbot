@@ -5,10 +5,12 @@ import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { addTask, doneTask, setOwner } from "@/lib/api";
 import { callWhen } from "@/lib/format";
+import { locale, useT, type Key } from "@/lib/i18n";
 import type { LeadDetail, TimelineItem } from "@/lib/types";
 import { OutcomeDialog, PrepDialog, UploadRecording } from "@/features/calls/callUi";
 import { LeadProfile } from "./LeadProfile";
 
+// Имена — это значения поля owner на сервере (данные), не переводим.
 const TEAM = ["Арина", "Аня", "Рита"];
 
 // Правая колонка карточки (на телефоне — вкладка «Анкета»): созвон, кто ведёт, задачи, анкета и фото.
@@ -24,16 +26,17 @@ export function LeadSide({ lead }: { lead: LeadDetail }) {
 }
 
 function CallBlock({ lead }: { lead: LeadDetail }) {
+  const t = useT();
   const [prep, setPrep] = useState(false);
   const [outcome, setOutcome] = useState(false);
   const future = lead.videocallAt && new Date(lead.videocallAt).getTime() > Date.now();
   if (lead.pendingOutcome) {
     return (
       <section className="rounded-card bg-danger-bg/70 p-3.5">
-        <p className="text-[14px] font-semibold text-danger">Созвон прошёл, итога нет</p>
+        <p className="text-[14px] font-semibold text-danger">{t("card.pendingOutcome")}</p>
         {lead.videocallAt && <p className="text-[13px] text-ink/70">{callWhen(lead.videocallAt)}{lead.videocallAssignee ? ` · ${lead.videocallAssignee}` : ""}</p>}
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button size="sm" onClick={() => setOutcome(true)}>Итог</Button>
+          <Button size="sm" onClick={() => setOutcome(true)}>{t("common.outcome")}</Button>
           <UploadRecording phone={lead.phone} callAt={lead.videocallAt} />
         </div>
         <OutcomeDialog phone={lead.phone} open={outcome} onOpenChange={setOutcome} />
@@ -42,22 +45,22 @@ function CallBlock({ lead }: { lead: LeadDetail }) {
   }
   return (
     <section>
-      <h2 className="pb-1.5 text-[13px] font-semibold text-muted">Созвон</h2>
+      <h2 className="pb-1.5 text-[13px] font-semibold text-muted">{t("common.call")}</h2>
       {future ? (
         <>
           <p className="flex items-center gap-2 text-[15px] font-medium text-ink">
             <CalendarClock size={16} className="text-primary" /> {callWhen(lead.videocallAt)}
           </p>
-          {lead.videocallAssignee && <p className="text-[13px] text-muted">ведёт {lead.videocallAssignee}</p>}
+          {lead.videocallAssignee && <p className="text-[13px] text-muted">{t("common.handledBy", { name: lead.videocallAssignee })}</p>}
           <div className="mt-2.5">
-            <Button variant="secondary" size="sm" icon={<ClipboardList size={15} />} onClick={() => setPrep(true)}>Подготовка</Button>
+            <Button variant="secondary" size="sm" icon={<ClipboardList size={15} />} onClick={() => setPrep(true)}>{t("common.prep")}</Button>
           </div>
           <PrepDialog phone={lead.phone} open={prep} onOpenChange={setPrep} />
         </>
       ) : (
         <div className="space-y-2">
-          <p className="text-[14px] text-muted">Не назначен</p>
-          <UploadRecording phone={lead.phone} label="Загрузить запись созвона" />
+          <p className="text-[14px] text-muted">{t("side.notScheduled")}</p>
+          <UploadRecording phone={lead.phone} label={t("side.uploadCallRec")} />
         </div>
       )}
     </section>
@@ -65,6 +68,7 @@ function CallBlock({ lead }: { lead: LeadDetail }) {
 }
 
 function OwnerBlock({ lead }: { lead: LeadDetail }) {
+  const t = useT();
   const qc = useQueryClient();
   const m = useMutation({
     mutationFn: (owner: string | null) => setOwner(lead.phone, owner),
@@ -79,7 +83,7 @@ function OwnerBlock({ lead }: { lead: LeadDetail }) {
   return (
     <section>
       <h2 className="pb-1.5 text-[13px] font-semibold text-muted">
-        Кто ведёт{!lead.owner && lead.videocallAssignee ? ` · созвон у ${lead.videocallAssignee}` : ""}
+        {t("side.owner")}{!lead.owner && lead.videocallAssignee ? t("side.ownerCall", { name: lead.videocallAssignee }) : ""}
       </h2>
       <div className="flex gap-1.5">
         {TEAM.map((n) => {
@@ -97,8 +101,8 @@ function OwnerBlock({ lead }: { lead: LeadDetail }) {
   );
 }
 
-const DUE: { label: string; days: number }[] = [
-  { label: "Сегодня", days: 0 }, { label: "Завтра", days: 1 }, { label: "Через 3 дня", days: 3 }, { label: "Неделя", days: 7 },
+const DUE: { labelKey: Key; days: number }[] = [
+  { labelKey: "time.today", days: 0 }, { labelKey: "time.tomorrow", days: 1 }, { labelKey: "due.in3", days: 3 }, { labelKey: "due.week", days: 7 },
 ];
 
 function dueAt(days: number): string {
@@ -109,6 +113,7 @@ function dueAt(days: number): string {
 }
 
 function TasksBlock({ lead }: { lead: LeadDetail }) {
+  const t = useT();
   const qc = useQueryClient();
   const tasks = lead.timeline.filter((i): i is Extract<TimelineItem, { kind: "task" }> => i.kind === "task" && !i.doneAt);
   const [adding, setAdding] = useState(false);
@@ -123,28 +128,28 @@ function TasksBlock({ lead }: { lead: LeadDetail }) {
   return (
     <section>
       <div className="flex items-center justify-between pb-1.5">
-        <h2 className="text-[13px] font-semibold text-muted">Задачи</h2>
+        <h2 className="text-[13px] font-semibold text-muted">{t("nav.tasks")}</h2>
         {!adding && (
           <button onClick={() => setAdding(true)} className="inline-flex items-center gap-1 text-[13px] font-medium text-primary hover:underline">
-            <Plus size={14} /> Добавить
+            <Plus size={14} /> {t("common.add")}
           </button>
         )}
       </div>
-      {tasks.length === 0 && !adding && <p className="text-[14px] text-muted">Нет</p>}
+      {tasks.length === 0 && !adding && <p className="text-[14px] text-muted">{t("common.none")}</p>}
       <ul className="space-y-1">
-        {tasks.map((t) => {
-          const id = Number(t.id.replace(/\D/g, ""));
-          const late = t.dueAt && new Date(t.dueAt).getTime() < Date.now();
+        {tasks.map((task) => {
+          const id = Number(task.id.replace(/\D/g, ""));
+          const late = task.dueAt && new Date(task.dueAt).getTime() < Date.now();
           return (
-            <li key={t.id} className="flex items-start gap-2.5">
-              <button onClick={() => doneM.mutate(id)} aria-label="Готово"
+            <li key={task.id} className="flex items-start gap-2.5">
+              <button onClick={() => doneM.mutate(id)} aria-label={t("common.done")}
                       className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full border border-line text-transparent hover:border-success hover:text-success">
                 <Check size={12} />
               </button>
               <span className="min-w-0 flex-1 text-[14px] leading-snug text-ink">
-                {t.title}
-                {t.dueAt && <span className={cn("ml-1.5 text-[12px]", late ? "text-danger" : "text-muted")}>
-                  {new Date(t.dueAt).toLocaleDateString("ru-RU", { day: "numeric", month: "short" })}
+                {task.title}
+                {task.dueAt && <span className={cn("ml-1.5 text-[12px]", late ? "text-danger" : "text-muted")}>
+                  {new Date(task.dueAt).toLocaleDateString(locale(), { day: "numeric", month: "short" })}
                 </span>}
               </span>
             </li>
@@ -153,20 +158,20 @@ function TasksBlock({ lead }: { lead: LeadDetail }) {
       </ul>
       {adding && (
         <form onSubmit={(e) => { e.preventDefault(); if (title.trim()) addM.mutate(); }} className="mt-1 space-y-2">
-          <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Что сделать"
+          <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("side.whatToDo")}
                  className="h-10 w-full rounded-control border border-line bg-paper px-3 text-[14px] outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/20" />
           <div className="flex flex-wrap gap-1.5">
             {DUE.map((d) => (
               <button type="button" key={d.days} onClick={() => setDays(d.days)} aria-pressed={days === d.days}
                       className={cn("h-7 rounded-full border px-2.5 text-[12px] font-medium",
                                     days === d.days ? "border-primary bg-primary text-on-primary" : "border-line text-muted hover:text-ink")}>
-                {d.label}
+                {t(d.labelKey)}
               </button>
             ))}
           </div>
           <div className="flex gap-2">
-            <Button type="submit" size="sm" disabled={!title.trim() || addM.isPending}>Сохранить</Button>
-            <Button type="button" variant="ghost" size="sm" onClick={() => { setAdding(false); setTitle(""); }}>Отмена</Button>
+            <Button type="submit" size="sm" disabled={!title.trim() || addM.isPending}>{t("common.save")}</Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => { setAdding(false); setTitle(""); }}>{t("common.cancel")}</Button>
           </div>
         </form>
       )}

@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/lib/cn";
 import { fetchBotPaused } from "@/lib/api";
+import { useT } from "@/lib/i18n";
+import { LangSwitch } from "./LangSwitch";
 import { ACCOUNT, MAIN, SECONDARY, type NavItem, type TabId } from "./nav";
 
 interface Props {
@@ -11,9 +13,11 @@ interface Props {
 }
 
 // Боковое меню компьютера: главные разделы сверху, остальное ниже мельче; у «Бот» — работает ли он.
+// Внизу — аккаунт и переключатель языка RU | EN.
 export function Sidebar({ active, onChange, userName, className }: Props) {
+  const t = useT();
   const paused = useQuery({ queryKey: ["botPaused"], queryFn: fetchBotPaused, refetchInterval: 60_000 });
-  const item = ({ id, label, icon: Icon }: NavItem, small?: boolean) => {
+  const item = ({ id, labelKey, label, icon: Icon }: NavItem, small?: boolean) => {
     const on = id === active;
     return (
       <li key={id}>
@@ -28,10 +32,10 @@ export function Sidebar({ active, onChange, userName, className }: Props) {
           )}
         >
           <Icon size={small ? 17 : 19} strokeWidth={on ? 2.2 : 1.8} className={on ? "text-primary" : undefined} />
-          <span className="flex-1 text-left">{label}</span>
+          <span className="flex-1 text-left">{label ?? t(labelKey)}</span>
           {id === "bot" && paused.data !== undefined && (
             <span className={cn("text-[12px]", paused.data ? "text-danger" : "text-success")}>
-              {paused.data ? "пауза" : "работает"}
+              {paused.data ? t("nav.botPausedShort") : t("nav.botRunning")}
             </span>
           )}
         </button>
@@ -47,6 +51,10 @@ export function Sidebar({ active, onChange, userName, className }: Props) {
       <ul className="mt-6 space-y-0.5 border-t border-line px-3 pt-4">{SECONDARY.map((t) => item(t, true))}</ul>
       <div className="flex-1" />
       {userName && <ul className="border-t border-line p-3">{item({ ...ACCOUNT, label: userName }, true)}</ul>}
+      <div className="flex items-center justify-between gap-2 border-t border-line px-5 py-3">
+        <span className="text-[13px] text-muted">{t("lang.label")}</span>
+        <LangSwitch />
+      </div>
     </nav>
   );
 }

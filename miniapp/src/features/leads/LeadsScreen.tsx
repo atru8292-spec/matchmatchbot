@@ -8,6 +8,7 @@ import { LeadRowSkeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/cn";
 import { fetchLeads, downloadLeadsExport } from "@/lib/api";
 import { STAGES, stageMeta } from "@/lib/stages";
+import { useT } from "@/lib/i18n";
 import { useDebounced } from "@/lib/useDebounced";
 import type { FunnelStage } from "@/lib/types";
 import { LeadRow } from "./LeadRow";
@@ -28,6 +29,7 @@ function readView(): View {
 // «Лиды» как входящие: сначала те, кто ждёт ответа человека (дольше ждущие сверху), рядом все.
 // Список обновляется сам каждые 20 секунд.
 export function LeadsScreen({ onOpenLead, selected, hideTitle }: Props) {
+  const t = useT();
   const [view, setViewState] = useState<View>(readView);
   const [search, setSearch] = useState("");
   const [stage, setStage] = useState<FunnelStage | "">("");
@@ -65,15 +67,15 @@ export function LeadsScreen({ onOpenLead, selected, hideTitle }: Props) {
     <div className="flex flex-col">
       <header className="sticky top-0 z-10 border-b border-line bg-paper/95 backdrop-blur">
         <div className={cn("flex items-center justify-between px-4 pb-3 pt-4", hideTitle && "pb-0 pt-2")}>
-          {hideTitle ? <span /> : <h1 className="text-xl text-ink">Лиды</h1>}
-          <Button variant="ghost" size="sm" className="px-2" aria-label="Скачать таблицу" title="Скачать таблицу (CSV)"
+          {hideTitle ? <span /> : <h1 className="text-xl text-ink">{t("nav.leads")}</h1>}
+          <Button variant="ghost" size="sm" className="px-2" aria-label={t("leads.download")} title={t("leads.downloadCsv")}
                   onClick={onExport} disabled={exporting || leads.length === 0}>
             <Download size={18} className={cn(exporting && "animate-pulse")} />
           </Button>
         </div>
 
         <div role="tablist" className="mx-4 grid grid-cols-2 gap-1 rounded-control bg-elevated p-1">
-          {([["waiting", "Ждут ответа"], ["all", "Все"]] as const).map(([v, label]) => (
+          {([["waiting", "leads.waiting"], ["all", "common.all"]] as const).map(([v, labelKey]) => (
             <button
               key={v}
               role="tab"
@@ -85,7 +87,7 @@ export function LeadsScreen({ onOpenLead, selected, hideTitle }: Props) {
                 view === v ? "bg-surface text-ink shadow-soft" : "text-muted hover:text-ink",
               )}
             >
-              {label}
+              {t(labelKey)}
               {v === "waiting" && waiting > 0 && (
                 <span className="min-w-[20px] rounded-full bg-danger px-1.5 text-[12px] font-semibold leading-5 text-surface tabnums">
                   {waiting}
@@ -100,17 +102,17 @@ export function LeadsScreen({ onOpenLead, selected, hideTitle }: Props) {
             className="min-w-0 flex-1"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Имя или телефон"
+            placeholder={t("common.nameOrPhone")}
             inputMode="search"
             leading={<Search size={18} />}
             trailing={search ? (
-              <button onClick={() => setSearch("")} aria-label="Очистить" className="text-muted hover:text-ink">
+              <button onClick={() => setSearch("")} aria-label={t("common.clear")} className="text-muted hover:text-ink">
                 <X size={16} />
               </button>
             ) : null}
           />
           <select
-            aria-label="Этап"
+            aria-label={t("common.stage")}
             value={stage}
             onChange={(e) => setStage(e.target.value as FunnelStage | "")}
             className={cn(
@@ -119,7 +121,7 @@ export function LeadsScreen({ onOpenLead, selected, hideTitle }: Props) {
               stage ? "border-primary/60 text-ink" : "border-line text-muted",
             )}
           >
-            <option value="">Все этапы</option>
+            <option value="">{t("common.allStages")}</option>
             {(Object.keys(STAGES) as FunnelStage[]).map((s) => (
               <option key={s} value={s}>{stageMeta(s).label}</option>
             ))}
@@ -131,16 +133,16 @@ export function LeadsScreen({ onOpenLead, selected, hideTitle }: Props) {
         {isPending ? (
           Array.from({ length: 6 }).map((_, i) => <LeadRowSkeleton key={i} />)
         ) : isError ? (
-          <EmptyState title="Не загрузилось" action={<Button variant="secondary" size="sm" onClick={() => refetch()}>Повторить</Button>} />
+          <EmptyState title={t("common.loadFailed")} action={<Button variant="secondary" size="sm" onClick={() => refetch()}>{t("common.retry")}</Button>} />
         ) : leads.length === 0 ? (
           filtered ? (
-            <EmptyState title="Никого не нашлось"
-                        action={<Button variant="secondary" size="sm" onClick={() => { setSearch(""); setStage(""); }}>Сбросить</Button>} />
+            <EmptyState title={t("common.nobodyFound")}
+                        action={<Button variant="secondary" size="sm" onClick={() => { setSearch(""); setStage(""); }}>{t("common.reset")}</Button>} />
           ) : view === "waiting" ? (
-            <EmptyState title="Никто не ждёт ответа"
-                        action={<Button variant="secondary" size="sm" onClick={() => setView("all")}>Все лиды</Button>} />
+            <EmptyState title={t("leads.emptyWaiting")}
+                        action={<Button variant="secondary" size="sm" onClick={() => setView("all")}>{t("leads.allLeads")}</Button>} />
           ) : (
-            <EmptyState title="Лидов пока нет" />
+            <EmptyState title={t("leads.none")} />
           )
         ) : (
           leads.map((lead) => (

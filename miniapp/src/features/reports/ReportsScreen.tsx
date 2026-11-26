@@ -6,8 +6,8 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/cn";
 import { fetchReport } from "@/lib/api";
-import { OUTCOME_LABEL, OUTCOME_TONE } from "@/features/calls/callUi";
-import type { CallOutcome } from "@/lib/types";
+import { OUTCOMES, OUTCOME_TONE, outcomeLabel } from "@/features/calls/callUi";
+import { getLang, locale, useT, type Key } from "@/lib/i18n";
 
 const CDMX = "America/Mexico_City";
 
@@ -21,13 +21,25 @@ function shift(month: string, d: number): string {
 }
 function monthName(month: string, short = false): string {
   const [y, m] = month.split("-").map(Number);
-  const s = new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString("ru-RU", { month: short ? "short" : "long", year: "numeric", timeZone: "UTC" });
+  const s = new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString(locale(), { month: short ? "short" : "long", year: "numeric", timeZone: "UTC" });
   return s.charAt(0).toUpperCase() + s.slice(1).replace(" г.", "");
 }
 const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 
+// Шаги воронки приходят с сервера по-русски; для английского — словарь по ключу шага.
+const FUNNEL_KEY: Record<string, Key> = {
+  leads: "repf.leads", qualified: "repf.qualified", pitched: "repf.pitched",
+  call: "repf.call", held: "repf.held", bought: "repf.bought",
+};
+function funnelLabel(f: { key: string; label: string }, t: (k: Key) => string): string {
+  if (getLang() === "ru") return f.label;
+  const key = FUNNEL_KEY[f.key];
+  return key ? t(key) : f.label;
+}
+
 // Отчёт за месяц: воронка с переходами, итоги созвонов, деньги, почему не купили, по менеджерам и по месяцам.
 export function ReportsScreen() {
+  const t = useT();
   const [month, setMonth] = useState(currentMonth);
   const { data, isPending, isError, refetch } = useQuery({
     queryKey: ["report", month], queryFn: () => fetchReport(month), placeholderData: keepPreviousData,
@@ -38,30 +50,30 @@ export function ReportsScreen() {
   return (
     <div className="px-4 py-4">
       <div className="flex items-center gap-2">
-        <h1 className="mr-auto text-xl text-ink">Отчёт</h1>
-        <button onClick={() => setMonth((m) => shift(m, -1))} aria-label="Предыдущий месяц"
+        <h1 className="mr-auto text-xl text-ink">{t("rep.title")}</h1>
+        <button onClick={() => setMonth((m) => shift(m, -1))} aria-label={t("rep.prev")}
                 className="grid h-9 w-9 place-items-center rounded-control text-muted hover:bg-elevated hover:text-ink"><ChevronLeft size={18} /></button>
         <span className="min-w-[132px] text-center text-[15px] font-medium text-ink">{monthName(month)}</span>
-        <button onClick={() => setMonth((m) => shift(m, 1))} disabled={isCurrent} aria-label="Следующий месяц"
+        <button onClick={() => setMonth((m) => shift(m, 1))} disabled={isCurrent} aria-label={t("rep.next")}
                 className="grid h-9 w-9 place-items-center rounded-control text-muted hover:bg-elevated hover:text-ink disabled:opacity-30"><ChevronRight size={18} /></button>
       </div>
 
       {isPending ? (
         <div className="mt-5 space-y-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-28 w-full rounded-card" />)}</div>
       ) : isError || !data ? (
-        <EmptyState title="Не загрузилось" action={<Button variant="secondary" size="sm" onClick={() => refetch()}>Повторить</Button>} />
+        <EmptyState title={t("common.loadFailed")} action={<Button variant="secondary" size="sm" onClick={() => refetch()}>{t("common.retry")}</Button>} />
       ) : (
         <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
           <section className="lg:row-span-2">
             <h2 className="pb-2 text-[13px] font-semibold text-muted">
-              За месяц · лиды из WhatsApp {data.leads.whatsapp}{data.leads.telegram ? `, из Telegram ${data.leads.telegram}` : ""}
+              {t("rep.month", { n: data.leads.whatsapp })}{data.leads.telegram ? t("rep.monthTg", { n: data.leads.telegram }) : ""}
             </h2>
             <ol className="space-y-3 rounded-card border border-line bg-surface p-4">
               {data.funnel.map((f) => {
                 return (
                   <li key={f.key}>
                     <div className="flex items-baseline justify-between gap-3 text-[14px]">
-                      <span className="text-ink">{f.label}</span>
+                      <span className="text-ink">{funnelLabel(f, t)}</span>
                       <span className="font-semibold text-ink tabnums">{f.value}</span>
                     </div>
                     <div className="mt-1 h-2 rounded-full bg-elevated">
@@ -72,23 +84,23 @@ export function ReportsScreen() {
               })}
             </ol>
             <p className="mt-3 text-[14px] text-ink">
-              Продажи: <span className="font-semibold">{usd(data.amount)}</span>
-              {data.avgDaysToBuy !== null && <span className="text-muted"> · от первого сообщения до покупки в среднем {data.avgDaysToBuy} дн</span>}
+              {t("rep.sales")} <span className="font-semibold">{usd(data.amount)}</span>
+              {data.avgDaysToBuy !== null && <span className="text-muted">{t("rep.avgDays", { n: data.avgDaysToBuy })}</span>}
             </p>
           </section>
 
           <section>
-            <h2 className="pb-2 text-[13px] font-semibold text-muted">Итоги созвонов</h2>
+            <h2 className="pb-2 text-[13px] font-semibold text-muted">{t("rep.outcomes")}</h2>
             <div className="flex flex-wrap gap-2">
-              {(Object.keys(OUTCOME_LABEL) as CallOutcome[]).map((o) => (
+              {OUTCOMES.map((o) => (
                 <span key={o} className={cn("rounded-full px-3 py-1 text-[13px] font-medium", data.calls[o] ? OUTCOME_TONE[o] : "bg-elevated text-muted")}>
-                  {OUTCOME_LABEL[o]} <span className="tabnums font-semibold">{data.calls[o]}</span>
+                  {outcomeLabel(o)} <span className="tabnums font-semibold">{data.calls[o]}</span>
                 </span>
               ))}
             </div>
             {data.byManager.length > 0 && (
               <table className="mt-4 w-full text-[14px]">
-                <thead><tr className="text-left text-[12px] text-muted"><th className="pb-1 font-semibold">Кто вёл</th><th className="pb-1 font-semibold">Созвонов</th><th className="pb-1 font-semibold">Купили</th></tr></thead>
+                <thead><tr className="text-left text-[12px] text-muted"><th className="pb-1 font-semibold">{t("rep.who")}</th><th className="pb-1 font-semibold">{t("rep.calls")}</th><th className="pb-1 font-semibold">{t("rep.bought")}</th></tr></thead>
                 <tbody>
                   {data.byManager.map((m) => (
                     <tr key={m.name} className="border-t border-line"><td className="py-1.5 text-ink">{m.name}</td><td className="tabnums">{m.calls}</td><td className="tabnums">{m.bought}</td></tr>
@@ -99,25 +111,25 @@ export function ReportsScreen() {
           </section>
 
           <section>
-            <h2 className="pb-2 text-[13px] font-semibold text-muted">Почему не купили · {data.notBought}</h2>
+            <h2 className="pb-2 text-[13px] font-semibold text-muted">{t("rep.whyNot", { n: data.notBought })}</h2>
             {data.reasons.length ? (
               <ul className="space-y-1 text-[14px]">
                 {data.reasons.map((r) => (
                   <li key={r.reason} className="flex justify-between gap-3"><span className="text-ink">{r.reason}</span><span className="tabnums text-muted">{r.count}</span></li>
                 ))}
               </ul>
-            ) : <p className="text-[14px] text-muted">Причины не указаны</p>}
+            ) : <p className="text-[14px] text-muted">{t("rep.noReasons")}</p>}
           </section>
 
           <section className="lg:col-span-2">
-            <h2 className="pb-2 text-[13px] font-semibold text-muted">По месяцам</h2>
+            <h2 className="pb-2 text-[13px] font-semibold text-muted">{t("rep.byMonth")}</h2>
             <div className="overflow-x-auto">
               <table className="w-full text-[14px]">
-                <thead><tr className="text-left text-[12px] text-muted"><th className="pb-1 font-semibold">Месяц</th><th className="pb-1 font-semibold">Лиды</th><th className="pb-1 font-semibold">Купили</th></tr></thead>
+                <thead><tr className="text-left text-[12px] text-muted"><th className="pb-1 font-semibold">{t("rep.monthCol")}</th><th className="pb-1 font-semibold">{t("rep.leads")}</th><th className="pb-1 font-semibold">{t("rep.bought")}</th></tr></thead>
                 <tbody>
-                  {[...data.trend].reverse().map((t) => (
-                    <tr key={t.month} className={cn("border-t border-line", t.month === month && "font-semibold")}>
-                      <td className="py-1.5 text-ink">{monthName(t.month, true)}</td><td className="tabnums">{t.leads}</td><td className="tabnums">{t.bought}</td>
+                  {[...data.trend].reverse().map((row) => (
+                    <tr key={row.month} className={cn("border-t border-line", row.month === month && "font-semibold")}>
+                      <td className="py-1.5 text-ink">{monthName(row.month, true)}</td><td className="tabnums">{row.leads}</td><td className="tabnums">{row.bought}</td>
                     </tr>
                   ))}
                 </tbody>

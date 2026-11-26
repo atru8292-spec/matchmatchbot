@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/cn";
 import { fetchEvent, saveEvent, uploadInvitation } from "@/lib/api";
 import type { EventSettings } from "@/lib/types";
+import { useT } from "@/lib/i18n";
 import { DayOfReminder } from "./DayOfReminder";
 import { EventMediaSection } from "./EventMediaSection";
 
@@ -19,12 +20,13 @@ const todayStr = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Ameri
 const isUrl = (v: string) => /^https?:\/\//i.test(v.trim());
 
 export function EventScreen() {
+  const t = useT();
   const { data, isPending, isError, refetch } = useQuery({ queryKey: KEY, queryFn: fetchEvent });
 
   return (
     <div className="flex h-full flex-col">
       <header className="sticky top-0 z-10 border-b border-line bg-paper/90 px-4 py-3 backdrop-blur">
-        <h1 className="text-xl text-ink">Ивент</h1>
+        <h1 className="text-xl text-ink">{t("nav.event")}</h1>
       </header>
       {isPending ? (
         <FormSkeleton />
@@ -32,8 +34,8 @@ export function EventScreen() {
         <div className="flex flex-1 items-center justify-center">
           <EmptyState
             icon={<CloudOff size={26} />}
-            title="Не загрузилось"
-            action={<Button variant="secondary" size="sm" onClick={() => refetch()}>Повторить</Button>}
+            title={t("common.loadFailed")}
+            action={<Button variant="secondary" size="sm" onClick={() => refetch()}>{t("common.retry")}</Button>}
           />
         </div>
       ) : (
@@ -44,6 +46,7 @@ export function EventScreen() {
 }
 
 function EventForm({ initial }: { initial: EventSettings }) {
+  const t = useT();
   const qc = useQueryClient();
   const [active, setActive] = useState(initial.eventActive);
   const [date, setDate] = useState(initial.eventDate);
@@ -91,18 +94,18 @@ function EventForm({ initial }: { initial: EventSettings }) {
   // Валидация (фронт): дата не в прошлом, ссылки — URL, обязательные при активном ивенте.
   const err: Record<string, string> = {};
   if (active) {
-    if (!date) err.date = "Укажите дату";
-    else if (date < todayStr()) err.date = "Дата не может быть в прошлом";
-    if (!start.trim()) err.start = "Укажите время начала";
-    if (!address.trim()) err.address = "Укажите адрес";
+    if (!date) err.date = t("ev.errDate");
+    else if (date < todayStr()) err.date = t("ev.errPast");
+    if (!start.trim()) err.start = t("ev.errStart");
+    if (!address.trim()) err.address = t("ev.errAddress");
   }
   const priceOk = (v: string) => /^[\d.,\s]+$/.test(v.trim());
-  if (priceNonmember.trim() && !priceOk(priceNonmember)) err.priceNonmember = "Только цифры";
-  if (priceOld.trim() && !priceOk(priceOld)) err.priceOld = "Только цифры";
-  if (eventLink.trim() && !isUrl(eventLink)) err.eventLink = "Нужен URL (http…)";
-  if (courseLink.trim() && !isUrl(courseLink)) err.courseLink = "Нужен URL (http…)";
-  if (invUrl.trim() && !isUrl(invUrl)) err.invUrl = "Нужен URL (http…)";
-  if (invReady && !invUrl.trim()) err.invReady = "Задайте URL картинки";
+  if (priceNonmember.trim() && !priceOk(priceNonmember)) err.priceNonmember = t("ev.errDigits");
+  if (priceOld.trim() && !priceOk(priceOld)) err.priceOld = t("ev.errDigits");
+  if (eventLink.trim() && !isUrl(eventLink)) err.eventLink = t("ev.errUrl");
+  if (courseLink.trim() && !isUrl(courseLink)) err.courseLink = t("ev.errUrl");
+  if (invUrl.trim() && !isUrl(invUrl)) err.invUrl = t("ev.errUrl");
+  if (invReady && !invUrl.trim()) err.invReady = t("ev.errInvUrl");
   const hasErrors = Object.keys(err).length > 0;
 
   const onSave = () => {
@@ -127,23 +130,23 @@ function EventForm({ initial }: { initial: EventSettings }) {
         <Card className="space-y-3 p-4">
           <SwitchRow
             icon={<CalendarHeart size={18} />}
-            label="Ивент активен"
-            hint={active ? "Напоминания о нём рассылаются" : "Напоминания не рассылаются"}
+            label={t("ev.active")}
+            hint={active ? t("ev.activeOn") : t("ev.activeOff")}
             checked={active}
             onChange={setActive}
           />
-          <Field label="Дата" required={active} error={err.date}>
+          <Field label={t("ev.date")} required={active} error={err.date}>
             <Input type="date" value={date} min={todayStr()} onChange={(e) => setDate(e.target.value)} />
           </Field>
           <div className="grid grid-cols-2 gap-2">
-            <Field label="Время начала" required={active} error={err.start}>
+            <Field label={t("ev.start")} required={active} error={err.start}>
               <Input value={start} onChange={(e) => setStart(e.target.value)} placeholder="8:30 PM" />
             </Field>
-            <Field label="Время окончания">
+            <Field label={t("ev.end")}>
               <Input value={end} onChange={(e) => setEnd(e.target.value)} placeholder="12:00 AM" />
             </Field>
           </div>
-          <Field label="Адрес" required={active} error={err.address}>
+          <Field label={t("ev.address")} required={active} error={err.address}>
             <Input
               value={address}
               onChange={(e) => setAddress(e.target.value)}
@@ -151,12 +154,12 @@ function EventForm({ initial }: { initial: EventSettings }) {
               leading={<MapPin size={18} />}
             />
           </Field>
-          <Field label="Цена билета (MXN)" error={err.priceNonmember} hint="Единая цена для всех">
+          <Field label={t("ev.price")} error={err.priceNonmember} hint={t("ev.priceHint")}>
             <Input value={priceNonmember} onChange={(e) => setPriceNonmember(e.target.value)}
               placeholder="5,000" inputMode="numeric" leading={<Tag size={18} />} />
           </Field>
-          <Field label="Старая цена (скидка)" error={err.priceOld}
-            hint="Показывается зачёркнутой «antes X», пусто — без скидки">
+          <Field label={t("ev.oldPrice")} error={err.priceOld}
+            hint={t("ev.oldPriceHint")}>
             <Input value={priceOld} onChange={(e) => setPriceOld(e.target.value)}
               placeholder="9,000" inputMode="numeric" leading={<Tag size={18} />} />
           </Field>
@@ -164,13 +167,13 @@ function EventForm({ initial }: { initial: EventSettings }) {
 
         {/* Ссылки */}
         <Card className="space-y-3 p-4">
-          <Field label="Ссылка на оплату / бронь" error={err.eventLink}
-            hint="Попадёт в напоминания об ивенте">
+          <Field label={t("ev.payLink")} error={err.eventLink}
+            hint={t("ev.payLinkHint")}>
             <Input value={eventLink} onChange={(e) => setEventLink(e.target.value)}
               placeholder="https://…" inputMode="url" leading={<CreditCard size={18} />} />
           </Field>
-          <Field label="Ссылка на курсы" error={err.courseLink}
-            hint="Предлагается в отказных сценариях">
+          <Field label={t("ev.courseLink")} error={err.courseLink}
+            hint={t("ev.courseLinkHint")}>
             <Input value={courseLink} onChange={(e) => setCourseLink(e.target.value)}
               placeholder="https://…" inputMode="url" leading={<GraduationCap size={18} />} />
           </Field>
@@ -178,7 +181,7 @@ function EventForm({ initial }: { initial: EventSettings }) {
 
         {/* Приглашение */}
         <Card className="space-y-3 p-4">
-          <div className="text-sm font-medium text-ink">Картинка-приглашение</div>
+          <div className="text-sm font-medium text-ink">{t("ev.invitation")}</div>
 
           {/* Зона загрузки: клик или drag-and-drop */}
           <input
@@ -201,26 +204,26 @@ function EventForm({ initial }: { initial: EventSettings }) {
             )}
           >
             {uploadM.isPending ? (
-              <><Loader2 size={20} className="animate-spin" /> Загрузка…</>
+              <><Loader2 size={20} className="animate-spin" /> {t("common.uploading")}</>
             ) : (
-              <><UploadCloud size={20} /> Перетащите картинку или нажмите, чтобы выбрать</>
+              <><UploadCloud size={20} /> {t("ev.drop")}</>
             )}
           </button>
 
           {uploadM.isError && (
-            <p className="text-xs text-danger">Не удалось загрузить файл. Попробуйте другой.</p>
+            <p className="text-xs text-danger">{t("ev.uploadFailed")}</p>
           )}
           {err.invUrl && <p className="text-xs text-danger">{err.invUrl}</p>}
 
           {/* Превью загруженной картинки */}
           {isUrl(invUrl) && (
             <div className="relative">
-              <img src={invUrl} alt="Превью приглашения"
+              <img src={invUrl} alt={t("ev.preview")}
                 className="max-h-48 w-full rounded-control border border-line object-cover" />
               <button
                 type="button"
                 onClick={() => onInvUrl("")}
-                aria-label="Убрать картинку"
+                aria-label={t("ev.removeImage")}
                 className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-surface/90 text-ink shadow-soft"
               >
                 <X size={16} />
@@ -230,13 +233,13 @@ function EventForm({ initial }: { initial: EventSettings }) {
 
           <SwitchRow
             icon={<ImageIcon size={18} />}
-            label="Отправлять приглашение"
+            label={t("ev.sendInvitation")}
             hint={
               err.invReady
                 ? undefined
                 : invUrl.trim() !== initial.invitationUrl.trim()
-                  ? "Проверьте картинку и подтвердите отправку"
-                  : "Бот приложит картинку к приглашению"
+                  ? t("ev.checkImage")
+                  : t("ev.botAttaches")
             }
             error={err.invReady}
             checked={invReady}
@@ -257,12 +260,12 @@ function EventForm({ initial }: { initial: EventSettings }) {
         style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
         {saved && (
           <span className="inline-flex items-center gap-1 text-sm font-medium text-success">
-            <Check size={16} /> Сохранено
+            <Check size={16} /> {t("common.saved")}
           </span>
         )}
         <Button className="ml-auto" variant="primary" size="md"
           onClick={onSave} disabled={hasErrors || saveM.isPending}>
-          {saveM.isPending ? "Сохранение…" : "Сохранить"}
+          {saveM.isPending ? t("common.saving") : t("common.save")}
         </Button>
       </div>
     </>

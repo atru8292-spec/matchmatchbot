@@ -8,6 +8,8 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/cn";
 import { fetchDayOfPreview, fetchDayOfRecipients, fetchLeads, sendDayOf } from "@/lib/api";
 import type { DayOfRecipient, DayOfSendResult } from "@/lib/types";
+import { locale, useT } from "@/lib/i18n";
+import { stageName } from "@/lib/stages";
 
 // Совпадает с scheduler.PAID_STAGES на бэкенде — для расчёта шаблона у найденных лидов.
 const PAID = new Set(["event_attended", "client_agency"]);
@@ -20,9 +22,10 @@ type Row = {
 };
 
 const fmtDate = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleDateString("ru-RU", { day: "numeric", month: "long" }) : "";
+  iso ? new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "long" }) : "";
 
 export function DayOfReminder() {
+  const t = useT();
   const qc = useQueryClient();
   const preview = useQuery({ queryKey: ["dayof-preview"], queryFn: fetchDayOfPreview });
   const recips = useQuery({ queryKey: ["dayof-recipients"], queryFn: fetchDayOfRecipients });
@@ -45,17 +48,17 @@ export function DayOfReminder() {
       return (searchQ.data?.leads ?? []).filter((l) => !l.isClient).map((l) => ({
         phone: l.phone,
         name: l.name || l.whatsappName || l.phone.replace("wa_", ""),
-        stageLabel: l.funnelStageLabel,
+        stageLabel: stageName(l.funnelStage, l.funnelStageLabel),
         template: defTmpl(l.funnelStage),
         alreadySent: false,
         sentAt: null,
       }));
     }
     return (recips.data?.recipients ?? []).map((r: DayOfRecipient) => ({
-      phone: r.phone, name: r.name, stageLabel: r.funnelStageLabel,
+      phone: r.phone, name: r.name, stageLabel: stageName(r.funnelStage, r.funnelStageLabel),
       template: r.template, alreadySent: r.alreadySent, sentAt: r.sentAt,
     }));
-  }, [search, searchQ.data, recips.data]);
+  }, [search, searchQ.data, recips.data, t]); // t — пересчёт подписей этапа при смене языка
 
   const sendM = useMutation({
     mutationFn: (v: { phones: string[]; force: boolean }) =>
@@ -95,17 +98,17 @@ export function DayOfReminder() {
       <Card className="space-y-3 p-4">
         <div className="flex items-center gap-2">
           <BellRing size={18} className="text-primary" />
-          <div className="text-sm font-medium text-ink">Напоминание в день ивента</div>
+          <div className="text-sm font-medium text-ink">{t("dayof.title")}</div>
         </div>
-        <p className="text-xs text-muted">Что получат люди в день ивента, с текущими значениями.</p>
+        <p className="text-xs text-muted">{t("dayof.desc")}</p>
         {preview.isPending ? (
           <Skeleton className="h-40 w-full rounded-card" />
         ) : preview.isError ? (
-          <div className="flex items-center gap-2 text-sm text-danger"><CloudOff size={16} /> Не удалось загрузить</div>
+          <div className="flex items-center gap-2 text-sm text-danger"><CloudOff size={16} /> {t("dayof.loadFailed")}</div>
         ) : (
           <div className="space-y-3">
-            <TemplateBlock title="Оплатившим, без ссылки" bubbles={preview.data.templateA} />
-            <TemplateBlock title="Не оплатившим, со ссылкой" bubbles={preview.data.templateB} />
+            <TemplateBlock title={t("dayof.tplA")} bubbles={preview.data.templateA} />
+            <TemplateBlock title={t("dayof.tplB")} bubbles={preview.data.templateB} />
           </div>
         )}
       </Card>
@@ -114,21 +117,21 @@ export function DayOfReminder() {
       <Card className="space-y-3 p-4">
         <div className="flex items-center gap-2">
           <Send size={18} className="text-primary" />
-          <div className="text-sm font-medium text-ink">Отправить напоминание вручную</div>
+          <div className="text-sm font-medium text-ink">{t("dayof.manual")}</div>
         </div>
 
         <Input value={search} onChange={(e) => setSearch(e.target.value)}
-          placeholder="Поиск по имени или номеру…" leading={<Search size={18} />} />
+          placeholder={t("dayof.search")} leading={<Search size={18} />} />
 
         {/* Список получателей */}
         <div className="max-h-64 overflow-y-auto rounded-control border border-line">
           {recips.isPending || (search.trim().length >= 2 && searchQ.isPending) ? (
             <div className="p-3"><Skeleton className="h-20 w-full rounded-control" /></div>
           ) : recips.isError ? (
-            <p className="p-4 text-center text-xs text-danger">Не удалось загрузить список. Обновите экран.</p>
+            <p className="p-4 text-center text-xs text-danger">{t("dayof.listFailed")}</p>
           ) : rows.length === 0 ? (
             <p className="p-4 text-center text-xs text-muted">
-              {search.trim().length >= 2 ? "Никого не нашли" : "Пока нет лидов, записанных на ивент. Найдите человека через поиск."}
+              {search.trim().length >= 2 ? t("dayof.notFound") : t("dayof.empty")}
             </p>
           ) : (
             rows.map((row) => {
@@ -147,10 +150,10 @@ export function DayOfReminder() {
                   </div>
                   <span className={cn("rounded px-1.5 py-0.5 text-xs font-medium",
                     shownTemplate(row) === "A" ? "bg-emerald-100 text-emerald-700" : "bg-sky-100 text-sky-700")}>
-                    Шаблон {shownTemplate(row)}
+                    {t("dayof.template", { x: shownTemplate(row) })}
                   </span>
                   {row.alreadySent && (
-                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-700">отправлено</span>
+                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-700">{t("dayof.sentBadge")}</span>
                   )}
                 </button>
               );
@@ -160,13 +163,13 @@ export function DayOfReminder() {
 
         {/* Переопределение шаблона */}
         <div>
-          <div className="mb-1 text-xs font-medium text-muted">Шаблон</div>
+          <div className="mb-1 text-xs font-medium text-muted">{t("dayof.templateLabel")}</div>
           <div className="flex gap-1">
             {(["auto", "A", "B"] as Mode[]).map((m) => (
               <button key={m} type="button" onClick={() => setMode(m)}
                 className={cn("flex-1 rounded-control border py-1.5 text-sm transition-colors",
                   mode === m ? "border-primary bg-primary/10 text-primary" : "border-line text-muted hover:border-primary/40")}>
-                {m === "auto" ? "Авто по статусу" : m}
+                {m === "auto" ? t("dayof.auto") : m}
               </button>
             ))}
           </div>
@@ -176,15 +179,15 @@ export function DayOfReminder() {
         {result && result.duplicates.length > 0 && (
           <div className="space-y-2 rounded-control border border-amber-300 bg-amber-50 p-3">
             <div className="flex items-center gap-2 text-sm font-medium text-amber-800">
-              <AlertTriangle size={16} /> Уже отправлено ранее
+              <AlertTriangle size={16} /> {t("dayof.already")}
             </div>
             {result.duplicates.map((d) => (
               <div key={d.phone} className="text-xs text-amber-800">
-                {d.name}: уже получил {fmtDate(d.sentAt)}
+                {t("dayof.alreadyGot", { name: d.name, date: fmtDate(d.sentAt) })}
               </div>
             ))}
             <Button variant="secondary" size="sm" onClick={onResendDuplicates} disabled={sendM.isPending}>
-              Отправить повторно ({result.duplicates.length})
+              {t("dayof.resend", { n: result.duplicates.length })}
             </Button>
           </div>
         )}
@@ -193,7 +196,7 @@ export function DayOfReminder() {
         {result && (result.sent.length > 0 || result.failed.length > 0) && (
           <div className="space-y-1 text-xs">
             {result.sent.length > 0 && (
-              <div className="flex items-center gap-1 text-success"><Check size={14} /> Отправлено: {result.sent.length}</div>
+              <div className="flex items-center gap-1 text-success"><Check size={14} /> {t("dayof.sentN", { n: result.sent.length })}</div>
             )}
             {result.failed.map((f) => (
               <div key={f.phone} className="text-danger">✕ {f.name}: {f.reason}</div>
@@ -203,8 +206,8 @@ export function DayOfReminder() {
 
         <Button className="w-full" variant="primary" size="md"
           onClick={onSend} disabled={!selectedPhones.length || sendM.isPending}>
-          {sendM.isPending ? <><Loader2 size={16} className="animate-spin" /> Отправка…</>
-            : `Отправить (${selectedPhones.length})`}
+          {sendM.isPending ? <><Loader2 size={16} className="animate-spin" /> {t("dayof.sending")}</>
+            : t("dayof.send", { n: selectedPhones.length })}
         </Button>
       </Card>
     </>
@@ -212,12 +215,13 @@ export function DayOfReminder() {
 }
 
 function TemplateBlock({ title, bubbles }: { title: string; bubbles: string[] }) {
+  const t = useT();
   return (
     <div>
       <div className="mb-1.5 text-xs font-medium text-muted">{title}</div>
       <div className="space-y-1.5">
         {bubbles.length === 0 ? (
-          <div className="text-xs text-danger">Шаблон не задан</div>
+          <div className="text-xs text-danger">{t("dayof.noTemplate")}</div>
         ) : (
           bubbles.map((b, i) => (
             <div key={i} className="rounded-2xl rounded-tl-sm bg-primary/5 px-3 py-2 text-sm text-ink">{b}</div>

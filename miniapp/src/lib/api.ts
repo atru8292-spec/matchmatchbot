@@ -3,6 +3,7 @@
 //
 // Пока USE_MOCKS=true (Фаза 0) реальные запросы к бэкенду не идут — данные из mock.ts.
 // При соединении с API просто выключим USE_MOCKS и включим fetchLeadsApi.
+import { tr } from "./i18n";
 import { initTelegram } from "./telegram";
 import {
   mockClients, mockGetEvent, mockLeadDetail, mockLeads, mockLeadsCsv, mockSetEvent, mockStats, USE_MOCKS,
@@ -269,7 +270,7 @@ function fileToBase64(file: File): Promise<string> {
       const s = String(r.result);
       resolve(s.slice(s.indexOf(",") + 1));
     };
-    r.onerror = () => reject(new Error("Не удалось прочитать файл"));
+    r.onerror = () => reject(new Error(tr("api.readFileFailed")));
     r.readAsDataURL(file);
   });
 }
@@ -404,9 +405,9 @@ export function uploadCallRecording(phone: string, file: File, onProgress: (pct:
       let body: any = null;
       try { body = JSON.parse(xhr.responseText); } catch { /* не JSON */ }
       if (xhr.status >= 200 && xhr.status < 300 && body?.call) resolve(body.call as CallRecord);
-      else reject(new ApiError(xhr.status, body?.detail || xhr.statusText || "Не загрузилось"));
+      else reject(new ApiError(xhr.status, body?.detail || xhr.statusText || tr("api.uploadFailed")));
     };
-    xhr.onerror = () => reject(new ApiError(0, "Нет связи с сервером"));
+    xhr.onerror = () => reject(new ApiError(0, tr("api.noConnection")));
     const form = new FormData();
     form.append("file", file);
     if (callAt) form.append("callAt", callAt);

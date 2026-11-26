@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/cn";
 import { fetchAssignees, saveAssignees } from "@/lib/api";
 import { listTimezones } from "@/lib/timezones";
+import { useT } from "@/lib/i18n";
 import type { AssigneeSchedule, AssigneesResponse } from "@/lib/types";
 
 const KEY = ["assignees"];
@@ -16,12 +17,13 @@ const TIMEZONES = listTimezones();
 const MAX_RESULTS = 40;
 
 export function ScheduleScreen() {
+  const t = useT();
   const { data, isPending, isError, refetch } = useQuery({ queryKey: KEY, queryFn: fetchAssignees });
 
   return (
     <div className="flex h-full flex-col">
       <header className="sticky top-0 z-10 border-b border-line bg-paper/90 px-4 py-3 backdrop-blur">
-        <h1 className="text-xl text-ink">Расписание звонков</h1>
+        <h1 className="text-xl text-ink">{t("sched.title")}</h1>
       </header>
       {isPending ? (
         <FormSkeleton />
@@ -29,8 +31,8 @@ export function ScheduleScreen() {
         <div className="flex flex-1 items-center justify-center">
           <EmptyState
             icon={<CloudOff size={26} />}
-            title="Не загрузилось"
-            action={<Button variant="secondary" size="sm" onClick={() => refetch()}>Повторить</Button>}
+            title={t("common.loadFailed")}
+            action={<Button variant="secondary" size="sm" onClick={() => refetch()}>{t("common.retry")}</Button>}
           />
         </div>
       ) : (
@@ -41,6 +43,7 @@ export function ScheduleScreen() {
 }
 
 function ScheduleForm({ initial }: { initial: AssigneesResponse }) {
+  const t = useT();
   const qc = useQueryClient();
   const [rows, setRows] = useState<AssigneeSchedule[]>(initial.assignees);
   const [saved, setSaved] = useState(false);
@@ -61,7 +64,7 @@ function ScheduleForm({ initial }: { initial: AssigneesResponse }) {
   // Валидация: конец должен быть позже начала (совпадает с проверкой на бэкенде).
   const errors: Record<string, string> = {};
   for (const r of rows) {
-    if (r.end <= r.start) errors[r.slug] = "Время окончания должно быть позже начала";
+    if (r.end <= r.start) errors[r.slug] = t("sched.endAfterStart");
   }
   const hasErrors = Object.keys(errors).length > 0;
 
@@ -83,15 +86,15 @@ function ScheduleForm({ initial }: { initial: AssigneesResponse }) {
               />
               <span className="text-sm font-medium text-ink">{row.name}</span>
             </div>
-            <Field label="Часовой пояс">
+            <Field label={t("sched.tz")}>
               <TimezoneCombobox value={row.tz} onChange={(tz) => setRow(row.slug, { tz })} />
             </Field>
             <div className="grid grid-cols-2 gap-2">
-              <Field label="Доступна с">
+              <Field label={t("sched.from")}>
                 <Input type="time" value={row.start}
                   onChange={(e) => setRow(row.slug, { start: e.target.value })} />
               </Field>
-              <Field label="До" error={errors[row.slug]}>
+              <Field label={t("sched.to")} error={errors[row.slug]}>
                 <Input type="time" value={row.end}
                   onChange={(e) => setRow(row.slug, { end: e.target.value })} />
               </Field>
@@ -104,12 +107,12 @@ function ScheduleForm({ initial }: { initial: AssigneesResponse }) {
         style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
         {saved && (
           <span className="inline-flex items-center gap-1 text-sm font-medium text-success">
-            <Check size={16} /> Сохранено
+            <Check size={16} /> {t("common.saved")}
           </span>
         )}
         <Button className="ml-auto" variant="primary" size="md"
           onClick={onSave} disabled={hasErrors || saveM.isPending}>
-          {saveM.isPending ? "Сохранение…" : "Сохранить"}
+          {saveM.isPending ? t("common.saving") : t("common.save")}
         </Button>
       </div>
     </>
@@ -117,6 +120,7 @@ function ScheduleForm({ initial }: { initial: AssigneesResponse }) {
 }
 
 function TimezoneCombobox({ value, onChange }: { value: string; onChange: (tz: string) => void }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState(value);
   const closeTimer = useRef<number | null>(null);
@@ -144,12 +148,12 @@ function TimezoneCombobox({ value, onChange }: { value: string; onChange: (tz: s
           // delay para que el click en una opción (onMouseDown preventDefault) alcance a disparar
           closeTimer.current = window.setTimeout(() => { setOpen(false); setQuery(value); }, 150);
         }}
-        placeholder="Поиск: город или регион…"
+        placeholder={t("sched.tzSearch")}
       />
       {open && (
         <div className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-control border border-line bg-surface shadow-soft">
           {results.length === 0 ? (
-            <div className="px-3 py-2 text-sm text-muted">Ничего не найдено</div>
+            <div className="px-3 py-2 text-sm text-muted">{t("sched.nothing")}</div>
           ) : (
             results.map((tz) => (
               <button

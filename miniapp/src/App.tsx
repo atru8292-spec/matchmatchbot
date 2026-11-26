@@ -20,9 +20,12 @@ import { clearInvite, readInvite } from "@/lib/auth";
 import { LoginScreen, SetPasswordScreen } from "@/features/auth/LoginScreen";
 import { AccountScreen } from "@/features/auth/AccountScreen";
 import { DESKTOP, useMediaQuery } from "@/lib/useMediaQuery";
+import { useLang } from "@/lib/i18n";
 
 // В браузере (не Telegram) — сначала вход по паролю (2026-11-26). Внутри Telegram — сразу CRM (initData).
 export default function App() {
+  // смена языка RU/EN перерисовывает всё дерево (подписи из lib/format и т.п. читают язык при рендере)
+  useLang();
   const isTelegram = initTelegram().isTelegram;
   const qc = useQueryClient();
   const [invite, setInvite] = useState(readInvite);

@@ -10,6 +10,7 @@ import { cn } from "@/lib/cn";
 import { fetchLeads } from "@/lib/api";
 import { callWhen, relativeTime, senderPrefix, waitedLabel, waitedTone } from "@/lib/format";
 import { STAGES, stageMeta } from "@/lib/stages";
+import { useT } from "@/lib/i18n";
 import { useDebounced } from "@/lib/useDebounced";
 import type { FunnelStage, Lead } from "@/lib/types";
 
@@ -35,6 +36,7 @@ function sortValue(l: Lead, k: SortKey): string | number {
 export function LeadsTable({ onOpen, selected, userName }: {
   onOpen: (phone: string) => void; selected: string | null; userName: string | null;
 }) {
+  const t = useT();
   const [view, setView] = useState<View>("all");
   const [search, setSearch] = useState("");
   const [stage, setStage] = useState<FunnelStage | "">("");
@@ -71,7 +73,11 @@ export function LeadsTable({ onOpen, selected, userName }: {
     </th>
   );
 
-  const views: [View, string][] = [["waiting", `Ждут ответа${data ? ` · ${data.waiting}` : ""}`], ...(userName ? [["mine", "Мои"] as [View, string]] : []), ["all", "Все"]];
+  const views: [View, string][] = [
+    ["waiting", `${t("leads.waiting")}${data ? ` · ${data.waiting}` : ""}`],
+    ...(userName ? [["mine", t("leads.mine")] as [View, string]] : []),
+    ["all", t("common.all")],
+  ];
 
   return (
     <div className="flex h-full flex-col">
@@ -85,30 +91,30 @@ export function LeadsTable({ onOpen, selected, userName }: {
             </button>
           ))}
         </div>
-        <Input className="h-9 w-64" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Имя или телефон"
+        <Input className="h-9 w-64" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("common.nameOrPhone")}
                leading={<Search size={16} />}
-               trailing={search ? <button onClick={() => setSearch("")} aria-label="Очистить" className="text-muted"><X size={14} /></button> : null} />
-        <select aria-label="Этап" value={stage} onChange={(e) => setStage(e.target.value as FunnelStage | "")}
+               trailing={search ? <button onClick={() => setSearch("")} aria-label={t("common.clear")} className="text-muted"><X size={14} /></button> : null} />
+        <select aria-label={t("common.stage")} value={stage} onChange={(e) => setStage(e.target.value as FunnelStage | "")}
                 className="h-9 rounded-control border border-line bg-surface px-2.5 text-[14px] text-ink outline-none focus:border-primary/60">
-          <option value="">Все этапы</option>
+          <option value="">{t("common.allStages")}</option>
           {STAGE_ORDER.map((s) => <option key={s} value={s}>{stageMeta(s).label}</option>)}
         </select>
-        <span className="ml-auto text-[13px] text-muted tabnums">{data ? `${rows.length} из ${data.total}` : ""}</span>
+        <span className="ml-auto text-[13px] text-muted tabnums">{data ? t("table.count", { shown: rows.length, total: data.total }) : ""}</span>
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto">
         {isPending ? (
           <div className="space-y-2 p-5">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-9 w-full" />)}</div>
         ) : isError ? (
-          <EmptyState title="Не загрузилось" action={<Button variant="secondary" size="sm" onClick={() => refetch()}>Повторить</Button>} />
+          <EmptyState title={t("common.loadFailed")} action={<Button variant="secondary" size="sm" onClick={() => refetch()}>{t("common.retry")}</Button>} />
         ) : rows.length === 0 ? (
-          <EmptyState title={view === "waiting" ? "Никто не ждёт ответа" : "Никого не нашлось"} />
+          <EmptyState title={view === "waiting" ? t("leads.emptyWaiting") : t("common.nobodyFound")} />
         ) : (
           <table className="w-full border-separate border-spacing-0 text-[14px]">
             <thead>
               <tr>
-                {th("name", "Имя", "pl-5")}{th("age", "Возр.")}{th("stage", "Этап")}{th("owner", "Ведёт")}
-                {th("call", "Созвон")}{th("last", "Последнее сообщение")}{th("wait", "Ждёт", "pr-5")}
+                {th("name", t("table.name"), "pl-5")}{th("age", t("table.age"))}{th("stage", t("common.stage"))}{th("owner", t("table.owner"))}
+                {th("call", t("common.call"))}{th("last", t("table.last"))}{th("wait", t("table.wait"), "pr-5")}
               </tr>
             </thead>
             <tbody>
@@ -119,7 +125,7 @@ export function LeadsTable({ onOpen, selected, userName }: {
                       className={cn("cursor-pointer [&>td]:border-b [&>td]:border-line [&>td]:px-3 [&>td]:py-2",
                                     on ? "bg-elevated" : "hover:bg-elevated/60")}>
                     <td className="!pl-5">
-                      <div className="max-w-[220px] truncate font-medium text-ink">{l.name || l.whatsappName || "Без имени"}</div>
+                      <div className="max-w-[220px] truncate font-medium text-ink">{l.name || l.whatsappName || t("common.noName")}</div>
                       <div className="max-w-[220px] truncate text-[12px] text-muted">{[l.profession, l.city].filter(Boolean).join(" · ")}</div>
                     </td>
                     <td className="text-ink tabnums">{l.age ?? ""}</td>
@@ -143,7 +149,7 @@ export function LeadsTable({ onOpen, selected, userName }: {
         )}
         {data?.hasMore && (
           <div className="p-4 text-center">
-            <Button variant="secondary" size="sm" disabled={isFetching} onClick={() => setLimit((n) => n + 100)}>Показать ещё</Button>
+            <Button variant="secondary" size="sm" disabled={isFetching} onClick={() => setLimit((n) => n + 100)}>{t("table.more")}</Button>
           </div>
         )}
       </div>

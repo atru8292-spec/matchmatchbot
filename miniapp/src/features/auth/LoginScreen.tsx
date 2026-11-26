@@ -4,6 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { fetchCrmUsers, login, MIN_PASSWORD, setPasswordByInvite, type Invite } from "@/lib/auth";
+import { useT } from "@/lib/i18n";
+import { LangSwitch } from "@/components/LangSwitch";
 
 // Экран входа в CRM с компьютера (2026-11-26): выбрать себя, ввести пароль.
 // Без invite — вход; с invite (разовая ссылка) — придумать пароль и сразу войти.
@@ -20,7 +22,8 @@ function saveLastLogin(v: string) {
 
 function Shell({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-h-full items-start justify-center bg-paper px-4 py-16 sm:items-center sm:py-0">
+    <div className="relative flex min-h-full items-start justify-center bg-paper px-4 py-16 sm:items-center sm:py-0">
+      <LangSwitch className="absolute right-4 top-4" />
       <div className="w-full max-w-[380px]">
         <p className="mb-8 font-display text-[15px] font-semibold tracking-tight text-ink">
           MatchMatch <span className="text-muted font-medium">CRM</span>
@@ -37,6 +40,7 @@ function PasswordField({ id, label, value, onChange, autoComplete, autoFocus, in
   id: string; label: string; value: string; onChange: (v: string) => void;
   autoComplete: string; autoFocus?: boolean; invalid?: boolean;
 }) {
+  const t = useT();
   const [shown, setShown] = useState(false);
   return (
     <div>
@@ -59,7 +63,7 @@ function PasswordField({ id, label, value, onChange, autoComplete, autoFocus, in
         <button
           type="button"
           onClick={() => setShown((s) => !s)}
-          aria-label={shown ? "Скрыть пароль" : "Показать пароль"}
+          aria-label={shown ? t("login.hidePassword") : t("login.showPassword")}
           className="grid h-10 w-10 place-items-center rounded-control text-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         >
           {shown ? <EyeOff size={18} /> : <Eye size={18} />}
@@ -70,6 +74,7 @@ function PasswordField({ id, label, value, onChange, autoComplete, autoFocus, in
 }
 
 export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
+  const t = useT();
   const users = useQuery({ queryKey: ["crm-users"], queryFn: fetchCrmUsers, staleTime: Infinity });
   const [who, setWho] = useState<string | null>(readLastLogin());
   const [password, setPassword] = useState("");
@@ -83,8 +88,8 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!who) { setError("Выбери, кто входит"); return; }
-    if (!password) { setError("Введи пароль"); return; }
+    if (!who) { setError(t("login.pickWho")); return; }
+    if (!password) { setError(t("login.enterPassword")); return; }
     setBusy(true);
     setError(null);
     try {
@@ -92,7 +97,7 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
       saveLastLogin(who);
       onLoggedIn();
     } catch (err: any) {
-      setError(err?.status === 401 ? "Неверный пароль" : err?.message || "Не получилось войти");
+      setError(err?.status === 401 ? t("login.wrongPassword") : err?.message || t("login.failed"));
       setPassword("");
     } finally {
       setBusy(false);
@@ -100,14 +105,14 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
   }
 
   return (
-    <Shell title="Вход">
+    <Shell title={t("login.title")}>
       <form onSubmit={submit} noValidate className="space-y-6">
         <fieldset>
-          <legend className="mb-1.5 text-sm font-medium text-ink">Кто входит</legend>
+          <legend className="mb-1.5 text-sm font-medium text-ink">{t("login.who")}</legend>
           {users.isLoading ? (
             <div className="h-12 animate-pulse rounded-control bg-elevated" />
           ) : users.isError ? (
-            <p className="text-sm text-danger">Сервер не ответил. Обнови страницу.</p>
+            <p className="text-sm text-danger">{t("login.serverDown")}</p>
           ) : (
             <div role="radiogroup" className="grid grid-cols-3 gap-2">
               {users.data!.map((u) => {
@@ -137,17 +142,17 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
         </fieldset>
 
         <div ref={pwdRef}>
-          <PasswordField id="password" label="Пароль" value={password} onChange={(v) => { setPassword(v); setError(null); }}
+          <PasswordField id="password" label={t("login.password")} value={password} onChange={(v) => { setPassword(v); setError(null); }}
                          autoComplete="current-password" autoFocus={Boolean(who)} invalid={Boolean(error && who)} />
           <p role="alert" className="mt-2 min-h-[20px] text-sm text-danger">{error}</p>
         </div>
 
         <Button type="submit" className="h-12 w-full" disabled={busy}
                 icon={busy ? <LoaderCircle size={18} className="animate-spin" /> : undefined}>
-          Войти
+          {t("login.submit")}
         </Button>
         <p className="text-[13px] leading-relaxed text-muted">
-          Забыла пароль? Напиши Арине, она пришлёт новую ссылку.
+          {t("login.forgot")}
         </p>
       </form>
     </Shell>
@@ -155,6 +160,7 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
 }
 
 export function SetPasswordScreen({ invite, onDone }: { invite: Invite; onDone: () => void }) {
+  const t = useT();
   const users = useQuery({ queryKey: ["crm-users"], queryFn: fetchCrmUsers, staleTime: Infinity });
   const name = users.data?.find((u) => u.login === invite.login)?.name;
   const [p1, setP1] = useState("");
@@ -164,8 +170,8 @@ export function SetPasswordScreen({ invite, onDone }: { invite: Invite; onDone: 
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (p1.length < MIN_PASSWORD) { setError(`Минимум ${MIN_PASSWORD} символов`); return; }
-    if (p1 !== p2) { setError("Пароли не совпадают"); return; }
+    if (p1.length < MIN_PASSWORD) { setError(t("setpw.min", { n: MIN_PASSWORD })); return; }
+    if (p1 !== p2) { setError(t("setpw.mismatch")); return; }
     setBusy(true);
     setError(null);
     try {
@@ -173,24 +179,24 @@ export function SetPasswordScreen({ invite, onDone }: { invite: Invite; onDone: 
       saveLastLogin(invite.login);
       onDone();
     } catch (err: any) {
-      setError(err?.message || "Не получилось сохранить пароль");
+      setError(err?.message || t("setpw.failed"));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Shell title={name ? `${name}, придумай пароль` : "Придумай пароль"}
-           subtitle="Ссылка одноразовая, после сохранения она перестанет работать.">
+    <Shell title={name ? t("setpw.titleNamed", { name }) : t("setpw.title")}
+           subtitle={t("setpw.subtitle")}>
       <form onSubmit={submit} noValidate className="space-y-5">
-        <PasswordField id="new" label={`Пароль (от ${MIN_PASSWORD} символов)`} value={p1}
+        <PasswordField id="new" label={t("setpw.label", { n: MIN_PASSWORD })} value={p1}
                        onChange={(v) => { setP1(v); setError(null); }} autoComplete="new-password" autoFocus />
-        <PasswordField id="repeat" label="Ещё раз" value={p2} onChange={(v) => { setP2(v); setError(null); }}
+        <PasswordField id="repeat" label={t("setpw.repeat")} value={p2} onChange={(v) => { setP2(v); setError(null); }}
                        autoComplete="new-password" invalid={Boolean(error)} />
         <p role="alert" className="min-h-[20px] text-sm text-danger">{error}</p>
         <Button type="submit" className="h-12 w-full" disabled={busy}
                 icon={busy ? <LoaderCircle size={18} className="animate-spin" /> : undefined}>
-          Сохранить и войти
+          {t("setpw.submit")}
         </Button>
       </form>
     </Shell>

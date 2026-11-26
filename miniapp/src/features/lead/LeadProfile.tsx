@@ -6,9 +6,11 @@ import { patchLeadFields, type LeadFieldsPatch } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { callWhen, formatPhone, isTelegramLead } from "@/lib/format";
 import { VERDICT } from "@/lib/photoVerdict";
+import { useT, type Key } from "@/lib/i18n";
 import type { LeadDetail, LeadPhoto } from "@/lib/types";
 
-const INTEREST_LABEL: Record<string, string> = { event: "Ивент", agency: "Подбор", both: "Ивент и подбор" };
+// Код интереса (значение поля на сервере) → ключ подписи.
+const INTEREST_KEY: Record<string, Key> = { event: "interest.event", agency: "interest.agency", both: "interest.both" };
 
 function Row({ label, value }: { label: string; value: string | null | undefined }) {
   if (!value) return null;
@@ -36,6 +38,7 @@ function EditRow({ lead, label, field, value, display, options }: {
   lead: LeadDetail; label: string; field: FieldKey; value: string; display?: string | null;
   options?: [string, string][];
 }) {
+  const t = useT();
   const qc = useQueryClient();
   const [edit, setEdit] = useState(false);
   const [v, setV] = useState(value);
@@ -62,7 +65,7 @@ function EditRow({ lead, label, field, value, display, options }: {
           {options ? (
             <select autoFocus value={v} onChange={(e) => setV(e.target.value)}
                     className="h-8 min-w-0 flex-1 rounded-[8px] border border-primary/60 bg-paper px-2 text-[14px] outline-none">
-              <option value="">не указано</option>
+              <option value="">{t("prof.notSet")}</option>
               {options.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
           ) : (
@@ -70,8 +73,8 @@ function EditRow({ lead, label, field, value, display, options }: {
                    onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") { setEdit(false); setV(value); } }}
                    className="h-8 min-w-0 flex-1 rounded-[8px] border border-primary/60 bg-paper px-2 text-[14px] outline-none" />
           )}
-          <button onClick={save} disabled={m.isPending} aria-label="Сохранить" className="grid h-8 w-8 place-items-center rounded-[8px] text-primary hover:bg-elevated"><Check size={16} /></button>
-          <button onClick={() => { setEdit(false); setV(value); }} aria-label="Отмена" className="grid h-8 w-8 place-items-center rounded-[8px] text-muted hover:bg-elevated"><X size={16} /></button>
+          <button onClick={save} disabled={m.isPending} aria-label={t("common.save")} className="grid h-8 w-8 place-items-center rounded-[8px] text-primary hover:bg-elevated"><Check size={16} /></button>
+          <button onClick={() => { setEdit(false); setV(value); }} aria-label={t("common.cancel")} className="grid h-8 w-8 place-items-center rounded-[8px] text-muted hover:bg-elevated"><X size={16} /></button>
         </dd>
       </div>
     );
@@ -81,7 +84,7 @@ function EditRow({ lead, label, field, value, display, options }: {
             className="group flex w-full items-baseline justify-between gap-4 rounded-[8px] py-1.5 text-left hover:bg-elevated/60">
       <dt className="shrink-0 text-[14px] text-muted">{label}</dt>
       <dd className="flex min-w-0 items-center gap-1.5 text-right text-[14px] font-medium text-ink">
-        {display || value || <span className="font-normal text-muted">добавить</span>}
+        {display || value || <span className="font-normal text-muted">{t("prof.add")}</span>}
         <Pencil size={12} className="shrink-0 text-muted opacity-0 group-hover:opacity-100" />
       </dd>
     </button>
@@ -90,45 +93,47 @@ function EditRow({ lead, label, field, value, display, options }: {
 
 // Анкета лида (поля правятся на месте), контакты, фото. Справа от переписки или во вкладке «О нём».
 export function LeadProfile({ lead }: { lead: LeadDetail }) {
+  const t = useT();
+  const interestOptions = Object.entries(INTEREST_KEY).map(([k, key]) => [k, t(key)] as [string, string]);
   const callFuture = lead.videocallAt && new Date(lead.videocallAt).getTime() > Date.now() - 3_600_000;
   const phone = isTelegramLead(lead.phone) ? lead.contactPhone : formatPhone(lead.phone);
   return (
     <div className="divide-y divide-line">
-      <Section title="Анкета">
+      <Section title={t("prof.title")}>
         <dl>
-          <EditRow lead={lead} label="Интерес" field="interest" value={lead.interest ?? ""}
-                   display={lead.interest ? INTEREST_LABEL[lead.interest] ?? lead.interest : null}
-                   options={Object.entries(INTEREST_LABEL) as [string, string][]} />
-          <EditRow lead={lead} label="Возраст" field="age" value={lead.age ? String(lead.age) : ""} />
-          <EditRow lead={lead} label="Профессия" field="profession" value={lead.profession ?? ""} />
-          <EditRow lead={lead} label="Город" field="city" value={lead.city ?? ""} />
-          <EditRow lead={lead} label="Семейное положение" field="maritalStatus" value={lead.maritalStatus ?? ""} />
+          <EditRow lead={lead} label={t("prof.interest")} field="interest" value={lead.interest ?? ""}
+                   display={lead.interest ? (INTEREST_KEY[lead.interest] ? t(INTEREST_KEY[lead.interest]) : lead.interest) : null}
+                   options={interestOptions} />
+          <EditRow lead={lead} label={t("prof.age")} field="age" value={lead.age ? String(lead.age) : ""} />
+          <EditRow lead={lead} label={t("prof.profession")} field="profession" value={lead.profession ?? ""} />
+          <EditRow lead={lead} label={t("prof.city")} field="city" value={lead.city ?? ""} />
+          <EditRow lead={lead} label={t("prof.marital")} field="maritalStatus" value={lead.maritalStatus ?? ""} />
         </dl>
       </Section>
 
       {callFuture && (
-        <Section title="Созвон">
+        <Section title={t("common.call")}>
           <p className="text-[15px] font-medium text-ink">{callWhen(lead.videocallAt)}</p>
-          {lead.videocallAssignee && <p className="text-[14px] text-muted">ведёт {lead.videocallAssignee}</p>}
+          {lead.videocallAssignee && <p className="text-[14px] text-muted">{t("common.handledBy", { name: lead.videocallAssignee })}</p>}
         </Section>
       )}
 
-      <Section title="Контакты">
+      <Section title={t("prof.contacts")}>
         <dl>
-          <Row label="Телефон" value={phone} />
+          <Row label={t("prof.phone")} value={phone} />
           <Row label="Telegram" value={lead.telegramUsername ? `@${lead.telegramUsername}` : null} />
           <Row label="Email" value={lead.email} />
         </dl>
-        {!phone && !lead.telegramUsername && !lead.email && <p className="py-1.5 text-[14px] text-muted">Нет</p>}
+        {!phone && !lead.telegramUsername && !lead.email && <p className="py-1.5 text-[14px] text-muted">{t("common.none")}</p>}
       </Section>
 
-      <Section title={lead.photos.length ? `Фото · ${lead.photos.length}` : "Фото"}>
-        {lead.photos.length ? <Photos photos={lead.photos} /> : <p className="py-1.5 text-[14px] text-muted">Нет</p>}
+      <Section title={lead.photos.length ? t("prof.photosN", { n: lead.photos.length }) : t("common.photos")}>
+        {lead.photos.length ? <Photos photos={lead.photos} /> : <p className="py-1.5 text-[14px] text-muted">{t("common.none")}</p>}
       </Section>
 
       {lead.isClient && (
-        <Section title="Клиент">
-          <p className="text-[14px] text-ink">{lead.clientReason || "в списке клиентов, бот ему не пишет"}</p>
+        <Section title={t("prof.client")}>
+          <p className="text-[14px] text-ink">{lead.clientReason || t("prof.clientDefault")}</p>
         </Section>
       )}
     </div>
@@ -136,6 +141,7 @@ export function LeadProfile({ lead }: { lead: LeadDetail }) {
 }
 
 function Photos({ photos }: { photos: LeadPhoto[] }) {
+  const t = useT();
   const [open, setOpen] = useState<LeadPhoto | null>(null);
   return (
     <>
@@ -147,7 +153,7 @@ function Photos({ photos }: { photos: LeadPhoto[] }) {
               <div className="aspect-square overflow-hidden rounded-[10px] bg-elevated ring-primary/40 group-focus-visible:ring-2">
                 <img src={p.url} alt="" loading="lazy" className="h-full w-full object-cover" />
               </div>
-              {v && <span className={cn("mt-1 inline-block rounded-full px-1.5 py-0.5 text-[11px] font-medium", v.cls)}>{v.label}</span>}
+              {v && <span className={cn("mt-1 inline-block rounded-full px-1.5 py-0.5 text-[11px] font-medium", v.cls)}>{t(v.labelKey)}</span>}
             </button>
           );
         })}
@@ -156,9 +162,9 @@ function Photos({ photos }: { photos: LeadPhoto[] }) {
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-40 bg-ink/70" />
           <Dialog.Content className="fixed inset-4 z-50 flex items-center justify-center focus:outline-none">
-            <Dialog.Title className="sr-only">Фото</Dialog.Title>
+            <Dialog.Title className="sr-only">{t("common.photos")}</Dialog.Title>
             {open && <img src={open.url} alt="" className="max-h-full max-w-full rounded-card object-contain" />}
-            <Dialog.Close className="absolute right-0 top-0 grid h-10 w-10 place-items-center rounded-full bg-surface text-ink" aria-label="Закрыть">
+            <Dialog.Close className="absolute right-0 top-0 grid h-10 w-10 place-items-center rounded-full bg-surface text-ink" aria-label={t("common.close")}>
               <X size={18} />
             </Dialog.Close>
           </Dialog.Content>

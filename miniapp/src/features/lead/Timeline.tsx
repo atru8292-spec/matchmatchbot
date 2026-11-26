@@ -1,7 +1,8 @@
 import { Milestone, UserCog, Bot, Ban, RotateCcw, Star, StarOff, ListTodo } from "lucide-react";
 import { CallItemCard } from "./CallItemCard";
 import { formatDay } from "@/lib/format";
-import { ACTION_TEXT, stageChangeText } from "@/lib/timeline";
+import { locale, tr, useLang } from "@/lib/i18n";
+import { actionText, stageChangeText } from "@/lib/timeline";
 import type { LeadPhoto, TimelineAction, TimelineItem } from "@/lib/types";
 import { MessageBubble } from "./MessageBubble";
 import { PhotoMessageBubble } from "./PhotoMessageBubble";
@@ -31,6 +32,7 @@ function isPhotoPlaceholder(item: TimelineItem): boolean {
 // у messages/lead_photos нет общего id, но обе стороны пишутся в том же порядке,
 // в котором лид прислал фото (см. main._process_photos).
 export function Timeline({ items, photos, phone }: { items: TimelineItem[]; photos: LeadPhoto[]; phone: string }) {
+  useLang(); // подписи строк считаются в lib (tr) — перерисовка при смене языка
   const photoQueue = [...photos].sort((a, b) => (a.receivedAt || "").localeCompare(b.receivedAt || ""));
   let photoIdx = 0;
   let lastDay = "";
@@ -67,7 +69,7 @@ function renderItem(item: TimelineItem, phone: string, photo?: LeadPhoto) {
       return <SystemRow icon={<Milestone size={12} />} text={stageChangeText(item.fromStage, item.toStage)} createdAt={item.createdAt} />;
     case "action": {
       const Icon = ACTION_ICON[item.action];
-      return <SystemRow icon={<Icon size={12} />} text={ACTION_TEXT[item.action]} createdAt={item.createdAt} />;
+      return <SystemRow icon={<Icon size={12} />} text={actionText(item.action)} createdAt={item.createdAt} />;
     }
     case "note":
       return <NoteCard text={item.text} createdAt={item.createdAt} />;
@@ -76,8 +78,8 @@ function renderItem(item: TimelineItem, phone: string, photo?: LeadPhoto) {
     case "task":
       return (
         <SystemRow icon={<ListTodo size={12} />} createdAt={item.createdAt}
-                   text={`${item.doneAt ? "Сделано" : "Задача"}: ${item.title}${item.dueAt && !item.doneAt
-                     ? `, до ${new Date(item.dueAt).toLocaleDateString("ru-RU", { day: "numeric", month: "short" })}` : ""}`} />
+                   text={`${tr(item.doneAt ? "tl.taskDone" : "tl.task", { title: item.title })}${item.dueAt && !item.doneAt
+                     ? tr("tl.taskDue", { date: new Date(item.dueAt).toLocaleDateString(locale(), { day: "numeric", month: "short" }) }) : ""}`} />
       );
   }
 }
