@@ -154,7 +154,7 @@ async def test_inverted_marks_removed_from_bot_bubbles_not_hers(monkeypatch):
 
 def test_prompt_style_and_situations():
     p = at.PROMPT_PATH.read_text(encoding="utf-8")
-    for x in ("sin «¿» ni «¡»", "minúscula", "«A ti»", "«si, si es posible»", "jaja eso es secreto 😄",
+    for x in ("sin «¿» ni «¡»", "minúscula", "«A ti»", "«si, si es posible»", "jaja eso es secreto",
               "pasale mi numero y que me escriba", "todos los criterios que son importantes para ti", "en nuestra llamada",
               "pregunta_preferencia", "el contacto de una chica"):
         assert x in p, x
@@ -180,9 +180,9 @@ async def test_voice_not_transcribed_asks_to_write(monkeypatch):
 
 def test_no_fact_fallback_owner_rule():
     t = at.Turno({"interest": "agency"}, {"prior": []}, "son católicas?", "servicio", {}, [], None)
-    assert at.no_se(t) == "eso lo platicamos en la llamada, todos los criterios que son importantes para ti 😊"
+    assert at.no_se(t) == "eso lo platicamos en la llamada, todos los criterios que son importantes para ti"
     t2 = at.Turno({"interest": "agency", "videocall_event_id": "ev1"}, {"prior": []}, "son católicas?", "servicio", {}, [], None)
-    assert at.no_se(t2) == "eso lo platicamos en nuestra llamada 😊"
+    assert at.no_se(t2) == "eso lo platicamos en nuestra llamada"
     notas = at.revisar(t, ["Sí, todas son católicas."], {})
     assert any("lo ven en la llamada" in n for n in notas)
 

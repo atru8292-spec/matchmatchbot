@@ -677,3 +677,35 @@ def test_emoji_ok_after_plain_turn():
 
 def test_emoji_only_bubble_dropped():
     assert agente_tools.sin_emoji_seguido(["😊", "ok"], _mem_turno("hola 🤍")) == ["ok"]
+
+
+# ===== аудит 2026-11-26, этап 0 =====
+
+@pytest.mark.parametrize("texto,ultimo,want", [
+    ("si", "es una noche para solteros, quieres ir?", False),     # «да» на приглашение — не «холост»
+    ("si", "Platicame de ti - eres soltero? tu edad? a que te dedicas?", True),
+    ("si", "y estas soltero ahorita?", True),
+])
+def test_si_a_soltero_only_when_asked_about_him(texto, ultimo, want):
+    assert agente_tools.si_a_soltero(texto, ultimo) is want
+
+
+@pytest.mark.parametrize("frase,want", [
+    ("nos vemos en el evento", True),
+    ("te confirmo en cuanto tenga la direccion del evento", True),
+    ("nos vemos el 9 en cancun", True),
+    ("nos vemos en la llamada del lunes", False),
+    ("te confirmo la hora de la llamada", False),
+    ("perfecto, te agendo", False),
+])
+def test_sobre_evento(frase, want):
+    assert agente_tools.sobre_evento(frase) is want
+
+
+def test_prompt_and_literals_without_emojis():
+    import re
+    emo = re.compile("[\U0001F300-\U0001FAFF☀-➿]")
+    prompt = open("anna_prompt_agente_tools.md", encoding="utf-8").read()
+    assert not emo.search(prompt)
+    for x in (agente_tools.NO_SE_AGENDADA, agente_tools.NO_SE_EVENTO, agente_tools.NO_SE_PREGUNTA):
+        assert not emo.search(x)

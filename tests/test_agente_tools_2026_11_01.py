@@ -266,7 +266,7 @@ def test_selfcheck_skipped_without_question_facts_or_step():
 def test_prompt_shorter_keeps_examples():
     prompt = at.PROMPT_PATH.read_text(encoding="utf-8")
     assert len(prompt) < 14500        # + стиль Ани, ситуации, шаг и «на звонке» (решения владелицы 2026-11-03)
-    for x in ("«2 o 3»", "«Jaja gracias 😊»", "«perdon, me explique mal 😊 …»", "«puedes viernes a las 9am ?»",
+    for x in ("«2 o 3»", "«Jaja gracias»", "«perdon, me explique mal …»", "«puedes viernes a las 9am ?»",
               "llamar_a_anya", "horarios_libres", "reservar", "enviar_link", "perfil", "separado"):
         assert x in prompt
 

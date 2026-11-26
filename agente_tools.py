@@ -71,7 +71,7 @@ def _textos() -> dict[str, list[str]]:
         "catalogo": [servicio.CATALOGO],
         "no_puede_evento": [agente.NO_PUEDE_EVENTO],
         "fuera_ciudad": [servicio.FUERA_SIN_CIUDAD],
-        "extranjeros": ["Claro, también ayudamos a hombres de otros países 😊"],
+        "extranjeros": ["Claro, también ayudamos a hombres de otros países"],
         "nombre_email": [servicio.NOMBRE_EMAIL],
         "suerte": [servicio.SUERTE],
         "pregunta_preferencia": [interes.PREGUNTA_PREFERENCIA],
@@ -476,7 +476,8 @@ def sin_emoji_seguido(burbujas: list, mem: dict) -> list:
 
 _SI_RE = re.compile(r"^\W*(?:s[ií]+|sip|claro|as[ií]\s+es|correcto|exacto|afirmativo|yes)\b(?!\s+(?:pero|aunque))",
                     re.IGNORECASE)
-_PREGUNTA_SOLTERO_RE = re.compile(r"\bsolter[oa]s?\b[^.!?]*\?|\best[aá]s\s+solter", re.IGNORECASE)
+# вопрос именно о нём: «eres soltero?», «estás soltero?», «… soltero?» (не «noche para solteros, quieres ir?»)
+_PREGUNTA_SOLTERO_RE = re.compile(r"\b(?:eres|est[aá]s)\s+solter[oa]\b|\bsolter[oa]\s*\?", re.IGNORECASE)
 
 
 def si_a_soltero(texto: str, ultimo_bot: str) -> bool:
@@ -741,7 +742,7 @@ def _tono_turno(t: "Turno", propios: list[str]) -> list[str]:
             and not situaciones.cita_con_anna(texto):
         notas.append("No te hizo ningún cumplido: sin «jaja gracias»; contesta lo suyo.")
     if _COMO_ESTAS_RE.search(texto) and not any(_BIEN_RE.search(b) for b in propios + list(t.saludo)):
-        notas.append("Te preguntó cómo estás: contesta corto como persona («muy bien, gracias 😊»), y luego el paso.")
+        notas.append("Te preguntó cómo estás: contesta corto como persona («muy bien, gracias»), y luego el paso.")
     presentados = [x for x in [servicio.BIENVENIDA, servicio.bienvenida_tras_saludo()] + list(t.saludo)
                    + [m.get("text") or "" for m in t.mem.get("prior") or [] if memory.autor(m) != "lead"]
                    if len(x or "") > 150]
@@ -1021,7 +1022,7 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
     agendado = bool(t._lead_q().get("videocall_event_id"))
     if not t.reserva:
         prom = [x for b in burbujas for x in (rag._sentences(b) or [b])
-                if _promete(_sin_hora_evento(x, t), t) and not _es_oferta(x, t)]
+                if _promete(_sin_hora_evento(x, t), t) and not _es_oferta(x, t) and not sobre_evento(x)]
         if agendado:      # записан — «nos vemos el martes 😊» можно; новый час или «ya quedó» без reservar — нет
             prom = [x for x in prom if _HORA_TXT_RE.search(x) or _CAMBIO_RE.search(x)]
         if prom:
@@ -1030,13 +1031,13 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
     suyos_all = [x for ts in _textos().values() for x in ts] + t.suyos
     propios = [b for b in burbujas if b not in suyos_all]
     if not t.reserva:
-        luego = [b for b in propios if _HORA_LUEGO_RE.search(b) and not _es_oferta(b, t)]
+        luego = [b for b in propios if _HORA_LUEGO_RE.search(b) and not _es_oferta(b, t) and not sobre_evento(b)]
         if luego:
             notas.append(f"No prometas la hora para después: {luego}. Llama ahora a horarios_libres y ofrécele UNA hora "
                          "concreta con su texto_oferta. Si horarios_libres dice que faltan datos, pregúntale "
                          "exactamente lo que falta.")
     if not t.reserva:
-        conf = [b for b in propios if _CONFIRMA_RE.search(b) and not _es_oferta(b, t)
+        conf = [b for b in propios if _CONFIRMA_RE.search(b) and not _es_oferta(b, t) and not sobre_evento(b)
                 and not (agendado and not (_HORA_TXT_RE.search(b) or _CAMBIO_RE.search(b)))
                 and any(_CONFIRMA_RE.search(x) and "?" not in x for x in (rag._sentences(b) or [b]))]
         conf += [b for b in propios if b not in conf and _CAMBIO_RE.search(b) and _HORA_TXT_RE.search(b)
@@ -1258,6 +1259,17 @@ def _promete(x: str, t: "Turno | None" = None) -> bool:
     return "?" not in x and agente.promete_llamada(x)
 
 
+# Фраза про ивент, а не про звонок: «nos vemos en el evento», «te confirmo la hora del evento», «nos vemos el 9 en
+# cancun» — правила «обещание звонка / часа без reservar» её не касаются (аудит 2026-11-26: ложные переписывания)
+_EVENTO_FRASE_RE = re.compile(r"\bevento\b|\bboleto\b|slavic|connect\s+night|\bcanc[uú]n\b|\bpolanco\b", re.IGNORECASE)
+_LLAMADA_FRASE_RE = re.compile(r"\bllamada\b|videollamada|video\s*llamada|\bzoom\b|\bmeet\b|\bhablamos\b|\bplaticamos\b",
+                               re.IGNORECASE)
+
+
+def sobre_evento(x: str) -> bool:
+    return bool(_EVENTO_FRASE_RE.search(x or "")) and not _LLAMADA_FRASE_RE.search(x or "")
+
+
 def _sin_hora_evento(x: str, t: Turno) -> str:
     """Час начала ивента («8:30 PM») — факт карточки, не обещание звонка: «Es el 18 a las 8:30 PM… y una llamada
     breve» (L001, 2026-11-01)."""
@@ -1440,10 +1452,10 @@ async def conversar(t: Turno, ctx: dict) -> dict:
                                                     "completa (puedes usar herramientas). Mismo formato JSON."})
 
 
-NO_SE = "eso lo platicamos en la llamada, todos los criterios que son importantes para ti 😊"   # решение 2026-11-03
-NO_SE_AGENDADA = "eso lo platicamos en nuestra llamada 😊"
-NO_SE_EVENTO = "dejame confirmarlo y te digo 😊"
-NO_SE_PREGUNTA = "y tu que prefieres? 😊"
+NO_SE = "eso lo platicamos en la llamada, todos los criterios que son importantes para ti"   # решение 2026-11-03
+NO_SE_AGENDADA = "eso lo platicamos en nuestra llamada"
+NO_SE_EVENTO = "dejame confirmarlo y te digo"
+NO_SE_PREGUNTA = "y tu que prefieres?"
 
 
 def no_se(t: "Turno") -> str:
@@ -1507,7 +1519,7 @@ async def respaldo(t: Turno, limpio: list[str], out: dict, card: dict) -> dict:
         sin_dato.append((t.texto or "")[:200])               # Ане — вопрос без ответа
     burbujas += paso
     if not burbujas:
-        burbujas = ["claro 😊"]
+        burbujas = ["claro"]
     return {**out, "bubbles": burbujas, "sin_dato": sin_dato}
 
 
@@ -1623,7 +1635,7 @@ async def preparar(t: Turno) -> dict:
     if _NO_ENTENDIO_RE.fullmatch((t.texto or "").strip()):
         extra["no_te_entendio"] = {"tu_ultimo_mensaje": (_turnos_bot(t.mem) or [[]])[0][-1:],
                                    "nota": "No entendió ESTE mensaje tuyo: dilo otra vez más simple y con otras "
-                                           "palabras (lo mismo, no otro tema), empezando con «perdon, me explique mal 😊»."}
+                                           "palabras (lo mismo, no otro tema), empezando con «perdon, me explique mal»."}
     return extra
 
 
@@ -1854,7 +1866,9 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     rama = {"evento": "evento", "servicio": "agencia"}.get(ruta, "sin_definir")
     if mensajes and not es_saludo and not t.link and not _DESPIDE_RE.search(texto) \
             and _whatsapp(lead, mem, texto, rama).get("pidelo_ahora") \
-            and not any(tg_keyboards.asks_phone(m) for m in mensajes if isinstance(m, str)):
+            and not any(tg_keyboards.asks_phone(m) for m in mensajes if isinstance(m, str)) \
+            and sum(1 for m in mensajes if isinstance(m, str) and "?" in m) < 2:
+        # не больше двух вопросов за ход (аудит 2026-11-26): уже два — номер в следующий ход (pidelo_ahora останется)
         # не на прощании / «не интересно» и не когда звонок уже записан и данные отправлены
         # номер лида из Telegram — обязательно (решение владелицы 2026-11-26: «лида надо запомнить»):
         # модель не попросила сама — её фраза кодом, последней; кнопку «поделиться» поставит main
