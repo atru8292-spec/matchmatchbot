@@ -48,6 +48,12 @@ def _wa_link(phone: str, lead: dict | None = None) -> str:
     return f"https://wa.me/{digits}"
 
 
+def crm_link(phone: str) -> str:
+    """Карточка лида в CRM (браузер, вход по паролю): …/app/?lead=<ключ лида>."""
+    from urllib.parse import quote
+    return f"{settings.mini_app_url.rstrip('/')}/?lead={quote(phone or '', safe='')}"
+
+
 def _chat_row(text: str, phone: str) -> list[list[dict]]:
     """Строка с кнопкой-ссылкой на чат WhatsApp; у Telegram-лида ссылки нет — пустой список."""
     return [] if is_tg(phone) else [[{"text": text, "url": _wa_link(phone)}]]
@@ -111,6 +117,8 @@ async def _send_business_alert(text: str, reply_markup: dict | None = None, *,
     только ей. also_dev — по реальному лиду ещё и в её личный чат (оплата, готов к созвону:
     «Ане и мне», решение 2026-10-24). Каждая отправка независима (_send_telegram сама не бросает)."""
     chats = list(alert_recipients(phone))
+    if phone and "/app/?lead=" not in text:
+        text = f"{text}\n🗂 В CRM: {crm_link(phone)}"     # сразу в карточку лида (2026-11-26)
     dev = (settings.tg_alerts_chat_id or "").strip()
     if also_dev and dev and dev not in chats:
         chats.append(dev)

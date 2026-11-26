@@ -83,3 +83,17 @@ def test_fields(client, monkeypatch):
 def test_404(client, monkeypatch):
     monkeypatch.setattr(db, "get_lead_by_phone", AsyncMock(return_value=None))
     assert client.put("/api/mini/lead/wa_1/fields", json={"age": 40}).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_alerta_con_enlace_a_crm(monkeypatch):
+    import escalation
+    sent = []
+
+    async def fake(token, chat, text, markup=None):
+        sent.append(text); return True
+    monkeypatch.setattr(escalation, "_send_telegram", fake)
+    monkeypatch.setattr(escalation, "alert_recipients", lambda p: ("1",))
+    await escalation._send_business_alert("hola", phone="tg_123")
+    assert sent[0].endswith("/app/?lead=tg_123") and "🗂 В CRM:" in sent[0]
+    assert escalation.crm_link("wa_52155").endswith("/app/?lead=wa_52155")
