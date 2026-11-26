@@ -458,6 +458,35 @@ def nombre_email_texto(lead: dict, mem: dict, texto: str | None) -> str:
     return servicio.NOMBRE_EMAIL
 
 
+def sin_emoji_seguido(burbujas: list, mem: dict) -> list:
+    """В прошлом ответе бота уже был смайлик — в этом ответе модели без смайликов (жалоба владелицы
+    2026-11-26: «смайликами общается»). Её тексты дословно (приветствие, описание) сюда не попадают."""
+    ultimo = (_turnos_bot(mem) or [[]])[0]
+    if not any(rag._EMOJI_RE.search(x or "") for x in ultimo):
+        return burbujas
+    out = []
+    for b in burbujas:
+        if isinstance(b, str):
+            b = re.sub(r"[ \t]{2,}", " ", rag._EMOJI_RE.sub("", b)).strip()
+            if not b:
+                continue
+        out.append(b)
+    return out
+
+
+_SI_RE = re.compile(r"^\W*(?:s[ií]+|sip|claro|as[ií]\s+es|correcto|exacto|afirmativo|yes)\b(?!\s+(?:pero|aunque))",
+                    re.IGNORECASE)
+_PREGUNTA_SOLTERO_RE = re.compile(r"\bsolter[oa]s?\b[^.!?]*\?|\best[aá]s\s+solter", re.IGNORECASE)
+
+
+def si_a_soltero(texto: str, ultimo_bot: str) -> bool:
+    """Короткое «si» (до 6 слов, без «no») сразу после её вопроса «eres soltero?»."""
+    t = (texto or "").strip()
+    if not t or len(re.findall(r"\w+", t)) > 6 or re.search(r"\bno\b|casad|novia|pareja|esposa", t, re.IGNORECASE):
+        return False
+    return bool(_SI_RE.match(t)) and bool(_PREGUNTA_SOLTERO_RE.search(ultimo_bot or ""))
+
+
 def descripcion_evento(lead: dict, mem: dict, ruta: str, settings: dict) -> list[str]:
     """Её описание ивента (greeting_event без «Hola, soy Anna» и анкеты), с реальными датой и местом:
     лид после общего приветствия выбрал ивент, ивент впереди, описание ещё не звучало. Иначе []."""
@@ -1686,6 +1715,10 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     sep = separado(texto) if lead.get("is_single") is not True else None
     if sep:
         mem["datos_turno"] = {**(mem["datos_turno"] or {}), "is_single": True}      # не в браке — как холост
+    if lead.get("is_single") is not True and si_a_soltero(texto, mem.get("ultimo_mensaje_anna") or ""):
+        # «si» на её «eres soltero?» — холост; кодом, не ждём guardar_dato (живой тест 2026-11-26:
+        # модель не сохранила «si», и бот спросил «eres soltero?» ещё раз)
+        mem["datos_turno"] = {**(mem["datos_turno"] or {}), "is_single": True}
     lead_turno = {**lead, **(mem.get("datos_turno") or {})}
     if "[фото одобрено" in texto:
         lead_turno["photo_received"] = True
@@ -1817,7 +1850,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
             falta_p = None
         if falta_p and not revisar(t, [falta_p], interes.tarjeta_evento(settings)):
             burb.append(falta_p)                                   # модель так и не добавила шаг — кодом
-    mensajes = sin_pagina_sin_link(list(saludo or []) + sin_invertidos(t, burb))
+    mensajes = sin_pagina_sin_link(list(saludo or []) + sin_emoji_seguido(sin_invertidos(t, burb), mem))
     rama = {"evento": "evento", "servicio": "agencia"}.get(ruta, "sin_definir")
     if mensajes and not es_saludo and not t.link and not _DESPIDE_RE.search(texto) \
             and _whatsapp(lead, mem, texto, rama).get("pidelo_ahora") \

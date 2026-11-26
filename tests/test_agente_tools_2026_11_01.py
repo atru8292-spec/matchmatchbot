@@ -166,17 +166,17 @@ async def test_anketa_not_repeated_right_after_greeting(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_anketa_second_time_allowed_after_three_turns_third_not(monkeypatch):
-    d, g = dialogo(monkeypatch, {"interest": "agency"}, {"x": [fin(["Claro 😊 ¿Eres soltero?"]), fin(["Claro 😊 ¿Eres soltero?"]),
-                                                                   fin(["Claro 😊 ¿Eres soltero?"]), fin(["Claro 😊"])]})
+    d, g = dialogo(monkeypatch, {"interest": "agency"}, {"x": [fin(["Claro, ¿Eres soltero?"]), fin(["Claro, ¿Eres soltero?"]),
+                                                                   fin(["Claro, ¿Eres soltero?"]), fin(["Claro 😊"])]})
     agencia(d)
     for q, a in (("¿y de dónde son?", "De Rusia, Ucrania y Bielorrusia 😊"), ("¿y viven aquí?", "Muchas sí 😊"),
                  ("¿y hablan español?", "Algunas sí 😊")):
         d._add("lead", q)
         d._add("anna", a)
     res = await d.say("x ¿y cómo eligen?")
-    assert all_text(res) == ["Claro 😊 Eres soltero?"]                 # второй раз — через три ответа, можно
+    assert all_text(res) == ["Claro, Eres soltero?"]                 # второй раз — через три ответа, можно
     res = await d.say("x ok, interesante")
-    assert all_text(res) == ["Claro 😊 Eres soltero?"]                 # короткий вопрос — шаг (2026-11-03)
+    assert all_text(res) == ["Claro, Eres soltero?"]                 # короткий вопрос — шаг (2026-11-03)
     res = await d.say("x ya veo")
     assert all_text(res)[-1] == "Claro 😊" and "dos veces" in g.correcciones[-1]   # третий раз подряд — нет
 

@@ -641,3 +641,39 @@ class TestPreguntaAlFinal:
         r = {"messages": ["y me pasas tu whatsapp?"], "send_event_photo": True}
         agente_tools.pregunta_al_final(r)
         assert r["messages"] == ["y me pasas tu whatsapp?"]
+
+
+# ===== живой тест 2026-11-26: «si» на «eres soltero?», смайлики подряд =====
+
+@pytest.mark.parametrize("texto,ultimo,want", [
+    ("si", "gracias! 😊 eres soltero?", True),
+    ("Sí", "y estás soltero?", True),
+    ("si soy soltero", "eres soltero?", True),
+    ("claro", "eres soltero?", True),
+    ("si", "cuantos años tienes?", False),
+    ("no", "eres soltero?", False),
+    ("si pero tengo novia", "eres soltero?", False),
+    ("si, 35 años, abogado y vivo en cdmx con mi familia", "eres soltero?", False),
+])
+def test_si_a_soltero(texto, ultimo, want):
+    assert agente_tools.si_a_soltero(texto, ultimo) is want
+
+
+def _mem_turno(*bot_texts):
+    prior = [{"direction": "inbound", "sender": "lead", "text": "hola"}]
+    prior += [{"direction": "outbound", "sender": "anna", "text": t} for t in bot_texts]
+    return {"prior": prior}
+
+
+def test_no_emoji_after_emoji_turn():
+    out = agente_tools.sin_emoji_seguido(["muy bien 😊 y a que te dedicas?"], _mem_turno("gracias! 😊"))
+    assert out == ["muy bien y a que te dedicas?"]
+
+
+def test_emoji_ok_after_plain_turn():
+    msgs = ["muy bien 😊 y a que te dedicas?"]
+    assert agente_tools.sin_emoji_seguido(msgs, _mem_turno("gracias, y tu edad?")) == msgs
+
+
+def test_emoji_only_bubble_dropped():
+    assert agente_tools.sin_emoji_seguido(["😊", "ok"], _mem_turno("hola 🤍")) == ["ok"]

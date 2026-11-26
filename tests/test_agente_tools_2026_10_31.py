@@ -242,7 +242,7 @@ async def test_her_text_copied_without_tool_also_checked(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_her_text_not_repeated_within_three_turns(monkeypatch):
-    nuevo = "Te pregunto por tus fotos 😊 Si prefieres, me pasas tu Instagram."
+    nuevo = "Te pregunto por tus fotos. Si prefieres, me pasas tu Instagram."  # без смайлика: прошлый ответ со смайликом (2026-11-26)
     d, g = dialogo(monkeypatch, {**CALIF, "photo_received": False}, {"Qué": [
         ("tool", "texto_anya", {"nombre": "para_que_foto"}), fin([nuevo])]})
     agencia(d)

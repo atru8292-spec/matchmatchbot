@@ -56,7 +56,7 @@ CASOS = [
     ("calif", "¿Cuánto dura la llamada?", "unos 30 minutos"),
     ("calif", "gracias por la info", "a ti 😊"),
     ("evento", "¿Cómo hay que ir vestido?", "elegante, la máscara te la damos"),
-    ("evento", "Me encanta la idea del evento", "que bueno 😊"),
+    ("evento", "Me encanta la idea del evento", "que bueno!"),
     ("evento", "Cada cuando hacen estos eventos?", "mas o menos cada mes"),
     ("evento", "¿Dónde viven las chicas del evento?", "en CDMX o cerca"),
 ]
