@@ -2185,6 +2185,13 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
             burb.append(falta_p)                                   # модель так и не добавила шаг — кодом
     if not es_charla:
         burb = sin_redoblar_datos(t, burb)             # на болтовню — без лёгкого вопроса (владелица: не продавать)
+    if "precio_generico" in t.listos and any(re.search(r"6[,.]?000|boleto", b) for b in burb if isinstance(b, str)):
+        # «сколько стоит» без контекста — как Аня, только ивент: цену подбора и «что интереснее» модель не добавляет
+        # (живая проверка 2026-11-26: снова вышли обе цены)
+        sin = [b for b in burb if not (isinstance(b, str) and ("depende de tus necesidades" in b
+                                                               or interes.PREGUNTA_PREFERENCIA.replace("¿", "") in
+                                                               b.replace("¿", "")))]
+        burb = sin or burb
     literales = {x for ts in _textos().values() for x in ts} | set(t.suyos)
     mensajes = sin_repetir(sin_pagina_sin_link(list(saludo or []) + sin_emoji_seguido(sin_invertidos(t, burb), mem,
                                                                                          literales)))
