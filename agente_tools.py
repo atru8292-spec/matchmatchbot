@@ -214,7 +214,12 @@ class Turno:
     async def guardar_dato(self, campo: str = "", valor: str = "") -> dict:
         v = str(valor or "").strip()
         if campo == "soltero":
-            self.datos["is_single"] = not re.match(r"^\W*no\b", v, re.IGNORECASE) and v.lower() not in ("false", "0")
+            soltero = not re.match(r"^\W*no\b", v, re.IGNORECASE) and v.lower() not in ("false", "0")
+            if not soltero and not _DICE_NO_SOLTERO_RE.search(self.texto or ""):
+                # «не холост» = прощание «Suerte!»: только если он сам это сказал (стенд 2026-11-26: на «es real esto?»
+                # модель сохранила «no», и лид получил «Suerte!»)
+                return {"error": "Guarda soltero: no solo si él dijo que no es soltero, que está casado o que tiene pareja."}
+            self.datos["is_single"] = soltero
             m = _ESTADO_CIVIL_RE.search(v)
             if m and self.datos["is_single"]:
                 self.separado = self.separado or m.group(0).lower()
@@ -523,6 +528,8 @@ _SI_RE = re.compile(r"^\W*(?:s[ií]+|sip|claro|as[ií]\s+es|correcto|exacto|afir
 _PREGUNTA_SOLTERO_RE = re.compile(r"\b(?:eres|est[aá]s)\s+solter[oa]\b|\bsolter[oa]\s*\?", re.IGNORECASE)
 
 
+_DICE_NO_SOLTERO_RE = re.compile(r"\bno\b|casad|novia|pareja|esposa|comprometid|relaci[oó]n|vivo\s+con|"
+                                 r"estoy\s+con\s+alguien|saliendo\s+con", re.IGNORECASE)
 _NIEGA_SOLTERO_RE = re.compile(r"\bno\b|casad|novia|pareja|esposa|relaci[oó]n|comprometid|vivo\s+con|mujer",
                                re.IGNORECASE)
 
@@ -622,8 +629,8 @@ def textos_por_pregunta(texto: str, tipo: str, settings: dict) -> dict:
     if _COMO_FUNCIONA_SERV_RE.search(texto):
         out["como_funciona"] = _textos()["como_funciona"]
     if _FOTOS_CHICAS_RE.search(texto):
-        out["catalogo_evento" if tipo == "evento" else "catalogo"] = \
-            _textos()["catalogo_evento" if tipo == "evento" else "catalogo"]
+        clave = "catalogo" if tipo == "agencia" or not interes.evento_vigente(settings) else "catalogo_evento"
+        out[clave] = _textos()[clave]
     if _PRECIO_RE.search(texto) and tipo == "sin_definir" and interes.evento_vigente(settings):
         precio_ev = agente.render("[event_precio]", settings)
         if precio_ev:
@@ -1234,7 +1241,10 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
     if oficina:
         notas.append(f"Suena a oficina: {oficina}. Pregunta como en un chat, por ejemplo «¿Eres soltero? ¿Cuántos años "
                      "tienes y a qué te dedicas?», sin «necesito saber» ni «para avanzar».")
-    torcidos = [b for b in burbujas if b not in suyos_all and any(_casi(b, s_) for s_ in suyos_all)]
+    # тот же текст с маленькой буквы или без ударений — не «изменён» (Аня сама так пишет; лишние переписывания)
+    suyos_norm = {_norm(s_) for s_ in suyos_all}
+    torcidos = [b for b in burbujas if b not in suyos_all and _norm(b) not in suyos_norm
+                and any(_casi(b, s_) for s_ in suyos_all)]
     if torcidos:
         notas.append(f"Estos mensajes parecen un texto de Anna cambiado: {torcidos}. Ponlo exactamente como lo da "
                      "texto_anya o escríbelo con tus palabras.")
@@ -1396,7 +1406,10 @@ _HECHO_RE = re.compile(r"\b(?:ya\s+)?(?:est[aá]|queda|qued[oó])\s+(?:agendad|c
 def _promete(x: str, t: "Turno | None" = None) -> bool:
     """Обещание записи или часа без reservar. Вопрос-предложение часа («¿Te queda el lunes a las 11?», «¿Qué día te
     queda mejor?») — не обещание. Квалифицированному лиду, которому уже предлагали время, «y te aparto la llamada» —
-    можно; нельзя только сказать, что записан."""
+    можно; нельзя только сказать, что записан. Просьба номера («asi te tengo agendado») — не обещание (стенд
+    2026-11-26: из-за неё почти каждый ответ уходил на переписывание)."""
+    if tg_keyboards.asks_phone(x):
+        return False
     calificado = t is not None and agenda.falta_calificacion(t._lead_q()) is None and bool(
         t.slots or t._lead_q().get("videocall_event_id")
         or agenda.ofrecido(t.mem.get("ultimo_mensaje_anna") or "", agenda.ahora()))

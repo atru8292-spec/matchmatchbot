@@ -160,3 +160,29 @@ def test_precio_both_only_when_route_unknown():
 
 def test_no_hints_on_plain_text():
     assert at.textos_por_pregunta("hola, soy Juan", "sin_definir", S_EV) == {}
+
+
+# ───── стенд 2026-11-26, второй прогон: конфликты правил и ложное «Suerte!» ─────
+
+def test_phone_ask_is_not_a_booking_promise():
+    assert at._promete("y me pasas tu número? asi te tengo agendado") is False
+    assert at._promete("listo, te agendo el lunes") is True
+
+
+@pytest.mark.asyncio
+async def test_model_cannot_mark_not_single_without_evidence():
+    t = at.Turno({"phone": "tg_1"}, {"prior": []}, "es real esto? parece fake", "sin_definir", {}, [], None)
+    r = await t.guardar_dato("soltero", "no")
+    assert "error" in r and "is_single" not in t.datos
+
+
+@pytest.mark.asyncio
+async def test_model_marks_not_single_when_he_said_so():
+    t = at.Turno({"phone": "tg_1"}, {"prior": []}, "no, estoy casado", "sin_definir", {}, [], None)
+    assert (await t.guardar_dato("soltero", "no")) == {"ok": True} and t.datos["is_single"] is False
+
+
+def test_fotos_chicas_unknown_route_uses_event_answer():
+    assert "catalogo_evento" in at.textos_por_pregunta("puedo ver fotos de las chicas?", "sin_definir", S_EV)
+    assert "catalogo" in at.textos_por_pregunta("puedo ver fotos de las chicas?", "sin_definir",
+                                                {**S_EV, "event_active": "0"})
