@@ -575,6 +575,31 @@ async def _pause(phone: str, delay: float) -> None:
         left -= step
 
 
+# Не больше одного смайлика на весь ответ лиду, включая её готовые тексты (решение владелицы 2026-11-26:
+# «оставь один в сообщении, макс 1 раз»; Аня руками — ~1% сообщений со смайликом). Первый оставляем.
+# Флаги (🇷🇺) — не смайлики, не трогаем.
+_EMOJI_SEND_RE = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF]\uFE0F?(?:[\U0001F3FB-\U0001F3FF])?")
+
+
+def un_emoji(bubbles: list) -> list:
+    out, visto = [], False
+    for b in bubbles:
+        if not isinstance(b, str):
+            out.append(b)
+            continue
+        def keep_first(m):
+            nonlocal visto
+            if visto:
+                return ""
+            visto = True
+            return m.group(0)
+        nb = _EMOJI_SEND_RE.sub(keep_first, b)
+        nb = re.sub(r"[ \t]{2,}", " ", nb).replace(" \n", "\n").strip() if nb != b else b
+        if nb:
+            out.append(nb)
+    return out or bubbles
+
+
 async def send(phone: str, messages: list, allow_repeat_links: bool = False,
                keyboard: dict | None = None) -> int:
     """Отправить бабблы лиду последовательно с задержками. Вернуть число отправленных.
@@ -623,7 +648,7 @@ async def send(phone: str, messages: list, allow_repeat_links: bool = False,
             logger.exception("sender: алерт о метке не ушёл [%s]", phone)
         if not clean:
             clean = [SAFE_TEXT]          # лиду — безопасный текст без меток
-    bubbles = clean
+    bubbles = un_emoji(clean)
     sent = 0
     since = _reply_started_at()
     # клавиатура Telegram к последнему сообщению; без своей — убрать оставшуюся открытой

@@ -709,3 +709,31 @@ def test_prompt_and_literals_without_emojis():
     assert not emo.search(prompt)
     for x in (agente_tools.NO_SE_AGENDADA, agente_tools.NO_SE_EVENTO, agente_tools.NO_SE_PREGUNTA):
         assert not emo.search(x)
+
+
+# ===== не больше одного смайлика на ответ (владелица 2026-11-26) =====
+
+def test_un_emoji_keeps_first_only():
+    assert sender.un_emoji(["¡Hola! 🤍", "conviene más. 😉 Puedo", "correctas. ❤️"]) == \
+        ["¡Hola! 🤍", "conviene más. Puedo", "correctas."]
+
+
+def test_un_emoji_skin_tone_and_flags():
+    assert sender.un_emoji(["👩🏼 30 mujeres", "📍 Polanco"]) == ["👩🏼 30 mujeres", "Polanco"]
+    assert sender.un_emoji(["Rusia 🇷🇺 y más 😊"]) == ["Rusia 🇷🇺 y más 😊"]       # флаг — не смайлик
+
+
+def test_un_emoji_never_empty_and_drops_emoji_only_bubble():
+    assert sender.un_emoji(["hola 😊", "🤍", "ok"]) == ["hola 😊", "ok"]
+    assert sender.un_emoji(["😊"]) == ["😊"]
+
+
+@pytest.mark.asyncio
+async def test_send_applies_emoji_cap(monkeypatch):
+    one = AsyncMock(return_value=True)
+    monkeypatch.setattr(sender, "send_one", one)
+    monkeypatch.setattr(sender, "_pause", AsyncMock())
+    monkeypatch.setattr(sender, "render_bubbles", AsyncMock(side_effect=lambda m, p, a: list(m)))
+    monkeypatch.setattr(db, "save_outbound", AsyncMock())
+    await sender.send("tg_5", ["hola 🤍", "que tal 😊"])
+    assert [c.args[1] for c in one.await_args_list] == ["hola 🤍", "que tal"]
