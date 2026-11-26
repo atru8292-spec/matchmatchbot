@@ -283,7 +283,8 @@ async def _reply_after_greeting(phone: str, text: str) -> list[str]:
         r = await ai_conversation.generate_reply({"phone": phone, "funnel_stage": "new"}, [], text)
     finally:
         db.get_conversation_history = real
-    return [m for m in (r.get("messages") or []) if isinstance(m, str)]
+    # after_media — вопрос после видео/фото ивента (туда переезжает просьба номера), тоже ответ лиду
+    return [m for m in (r.get("messages") or []) + (r.get("after_media") or []) if isinstance(m, str)]
 
 
 async def check_tg_asks_whatsapp_after_interest():
