@@ -35,7 +35,7 @@ REGRESO_LARGO_DAYS = 3
 NOTES_LIMIT = 5
 
 EVENT_KEYS = ["event_active", "event_seats_available", "event_date", "event_start", "event_address",
-              "event_price_nonmember", "event_price_next", "event_link",
+              "event_price_nonmember", "event_price_next", "event_link", "event_next_note",
               "event_price_old", "event_presale_until"]
 
 _SYSTEM_TEXT_RE = re.compile(r"^\s*\[[^\]]+\]\s*$")

@@ -524,3 +524,24 @@ class TestSaveUsername:
     async def test_error_swallowed(self, monkeypatch):
         monkeypatch.setattr(db, "set_tg_username", AsyncMock(side_effect=RuntimeError("db")))
         await main._save_tg_username("tg_777", "juanp")   # не бросает
+
+
+def test_event_card_next_note_and_hora_wording():
+    import interes
+    s = {"event_active": "1", "event_date": "2099-12-09", "event_address": "Cancún", "event_start": "",
+         "event_next_note": "El siguiente evento es en enero en CDMX."}
+    card = interes.tarjeta_evento(s)
+    assert card["si_no_puede_ir"] == "El siguiente evento es en enero en CDMX."
+    assert "confirm" not in card["hora"]          # самопроверка ловит «te la confirmo» как обещание часа
+
+
+def test_event_card_no_next_note_key_absent():
+    import interes
+    card = interes.tarjeta_evento({"event_active": "1", "event_date": "2099-12-09", "event_address": "CDMX",
+                                   "event_start": "8:30 PM"})
+    assert "si_no_puede_ir" not in card
+
+
+def test_event_next_note_reaches_agent_settings():
+    import memory
+    assert "event_next_note" in memory.EVENT_KEYS

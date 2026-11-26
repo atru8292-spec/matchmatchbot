@@ -133,9 +133,12 @@ def tarjeta_evento(settings: dict) -> dict:
         or render_evento("[event_weekday] [event_date]", settings)
     card = {"hay_evento": True, "nombre": "Slavic-Latino Connect Night",
             "cuando": cuando,
+            # формулировка, которую самопроверка не путает с обещанием часа звонка (живой тест 2026-11-26)
             "hora": None if (settings.get("event_start") or "").strip() else
-            "todavía no está confirmada: dile que se la confirmas pronto",
+            "todavía no la tenemos; si pregunta: «aun no tengo la hora exacta del evento»",
             "lugar": render_evento("[event_address]", settings),
+            # если не может / живёт не там (ивент 9.12 в Канкуне — «в январе в CDMX», решение владелицы 2026-11-26)
+            "si_no_puede_ir": (settings.get("event_next_note") or "").strip() or None,
             "tema": (settings.get("event_theme_phrase") or "").strip() or None,
             "nota": "El cliente pregunta por el evento: contesta con estos datos y las fichas del evento."}
     return {k: v for k, v in card.items() if v}
