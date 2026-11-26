@@ -40,3 +40,9 @@ def test_confirma_sin_reserva():
 def test_prohibido():
     assert "prohibido" in check_turn({}, ["para completar tu perfil"], [], False)
     assert "prohibido" in check_turn({}, ["¿cómo estás?"], [], False)
+    assert "prohibido" not in check_turn({}, ["¡Hola! 🤍"], [], False)        # её приветствие №1
+
+
+def test_foto_ok_when_data_given_same_turn():
+    after = {"is_single": True, "age": 35, "profession": "abogado"}
+    assert "foto_temprana" not in check_turn({}, ["mandame unas fotos tuyas porfa"], [], False, after)

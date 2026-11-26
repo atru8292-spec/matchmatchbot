@@ -68,3 +68,44 @@ def test_does_not_override_known():
 def test_age_never_parsed_here():
     m = _mem("cuantos años tienes?")
     assert "age" not in at.respuestas_sueltas("25", m, {})
+
+
+# ───── ревью 2026-11-26: ложные срабатывания, которые могли молча заблокировать лида ─────
+
+@pytest.mark.parametrize("pregunta,texto", [
+    (FULL, "Carlos"),                                    # одно слово на всю анкету — не профессия
+    (FULL, "Buenas tardes, soy abogado"),                # приветствие — не имя
+    (FULL, "Muy bien, gracias"),
+    (FULL, "Estoy en una junta, te escribo luego"),
+    (FULL, "35, abogado, Juan"),
+    (FULL, "abogado, 40"),                               # профессия первой — не имя
+    ("y a que te dedicas?", "ahorita no puedo, estoy con mi chofer"),
+    ("y a que te dedicas?", "tengo un chofer y un mesero"),
+])
+def test_no_false_name_or_profession(pregunta, texto):
+    m = _mem(pregunta)
+    got = at.respuestas_sueltas(texto, m, rag.datos_de_texto(texto, m))
+    assert "name" not in got and "profession" not in got, got
+
+
+@pytest.mark.parametrize("texto,ultimo,want", [
+    ("si, tengo una relacion", "eres soltero?", False),
+    ("si, estoy comprometido", "eres soltero?", False),
+    ("si", "eres soltero? ok. te late una llamada?", False),     # «si» на последний вопрос — про звонок
+    ("si", "Platicame de ti - eres soltero? tu edad? a que te dedicas?", True),
+])
+def test_si_a_soltero_last_question(texto, ultimo, want):
+    assert at.si_a_soltero(texto, ultimo) is want
+
+
+def test_te_marco_is_about_call():
+    assert at.sobre_evento("Te marco mañana a las 5, antes del evento") is False
+
+
+def test_emoji_rule_keeps_literals_and_never_empties():
+    mem = {"prior": [{"direction": "inbound", "sender": "lead", "text": "x"},
+                     {"direction": "outbound", "sender": "anna", "text": "hola 🤍"}]}
+    lit = "Te pregunto por tus fotos 😊"
+    assert at.sin_emoji_seguido([lit, "claro 😊"], mem, {lit}) == [lit, "claro"]
+    assert at.sin_emoji_seguido(["😊"], mem) == ["😊"]               # не пустой ответ
+

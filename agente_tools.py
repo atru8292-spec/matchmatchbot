@@ -458,20 +458,25 @@ def nombre_email_texto(lead: dict, mem: dict, texto: str | None) -> str:
     return servicio.NOMBRE_EMAIL
 
 
-def sin_emoji_seguido(burbujas: list, mem: dict) -> list:
+def emoji_reciente(mem: dict) -> bool:
+    return any(rag._EMOJI_RE.search(x or "") for x in (_turnos_bot(mem) or [[]])[0])
+
+
+def sin_emoji_seguido(burbujas: list, mem: dict, literales: set | None = None) -> list:
     """В прошлом ответе бота уже был смайлик — в этом ответе модели без смайликов (жалоба владелицы
-    2026-11-26: «смайликами общается»). Её тексты дословно (приветствие, описание) сюда не попадают."""
-    ultimo = (_turnos_bot(mem) or [[]])[0]
-    if not any(rag._EMOJI_RE.search(x or "") for x in ultimo):
+    2026-11-26: «смайликами общается»). Её тексты дословно (literales) не трогаем; пузырь из одних смайликов
+    убираем, но ответ пустым не делаем."""
+    if not emoji_reciente(mem):
         return burbujas
+    literales = literales or set()
     out = []
     for b in burbujas:
-        if isinstance(b, str):
+        if isinstance(b, str) and b not in literales:
             b = re.sub(r"[ \t]{2,}", " ", rag._EMOJI_RE.sub("", b)).strip()
             if not b:
                 continue
         out.append(b)
-    return out
+    return out or burbujas
 
 
 _SI_RE = re.compile(r"^\W*(?:s[ií]+|sip|claro|as[ií]\s+es|correcto|exacto|afirmativo|yes)\b(?!\s+(?:pero|aunque))",
@@ -480,17 +485,31 @@ _SI_RE = re.compile(r"^\W*(?:s[ií]+|sip|claro|as[ií]\s+es|correcto|exacto|afir
 _PREGUNTA_SOLTERO_RE = re.compile(r"\b(?:eres|est[aá]s)\s+solter[oa]\b|\bsolter[oa]\s*\?", re.IGNORECASE)
 
 
+_NIEGA_SOLTERO_RE = re.compile(r"\bno\b|casad|novia|pareja|esposa|relaci[oó]n|comprometid|vivo\s+con|mujer",
+                               re.IGNORECASE)
+
+
+def _ultima_pregunta(texto: str) -> str:
+    """Последнее предложение-вопрос текста («…eres soltero? tu edad? a que te dedicas?» — вся анкета)."""
+    preguntas = [s for s in re.split(r"(?<=[.!])\s+|\n+", texto or "") if "?" in s]
+    return preguntas[-1] if preguntas else ""
+
+
 def si_a_soltero(texto: str, ultimo_bot: str) -> bool:
     """Короткое «si» (до 6 слов, без «no») сразу после её вопроса «eres soltero?»."""
     t = (texto or "").strip()
-    if not t or len(re.findall(r"\w+", t)) > 6 or re.search(r"\bno\b|casad|novia|pareja|esposa", t, re.IGNORECASE):
+    if not t or len(re.findall(r"\w+", t)) > 6 or _NIEGA_SOLTERO_RE.search(t):
         return False
-    return bool(_SI_RE.match(t)) and bool(_PREGUNTA_SOLTERO_RE.search(ultimo_bot or ""))
+    return bool(_SI_RE.match(t)) and bool(_PREGUNTA_SOLTERO_RE.search(_ultima_pregunta(ultimo_bot)))
 
 
 # Слова, которые не имя и не профессия, даже если стоят на их месте в ответе
 _NO_DATO = {"si", "sí", "sip", "no", "nop", "nel", "claro", "ok", "va", "gracias", "hola", "jaja", "bien", "listo",
             "soltero", "soltera", "divorciado", "separado", "viudo", "casado", "anna", "ana", "aqui", "aquí"}
+# вежливость, приветствие, «занят» — не имя и не профессия (ревью 2026-11-26: «Buenas tardes» → имя)
+_CORTESIA_RE = re.compile(r"\b(?:buen[oa]s?|tardes|noches|d[ií]as|hola|gracias|muy|estoy|ahorita|momento|luego|"
+                          r"despu[eé]s|ocupad|junta|perd[oó]n|disculp|saludos|gusto|igualmente|claro|bueno|bien|"
+                          r"escribo|aviso|mañana|hoy|ahora|porque|para\s+qu[eé])\b", re.IGNORECASE)
 _NO_PROFESION_RE = re.compile(r"\b(?:solter|casad|divorciad|separad|viud|novia|esposa|pareja|hijos?|años|edad|"
                               r"foto|instagram|llamada|evento|boleto|precio|cuesta)\w*", re.IGNORECASE)
 _PREFIJO_PROF_RE = re.compile(r"^\W*(?:y\s+)?(?:soy|trabajo\s+(?:como|de|en)|me\s+dedico\s+a|me\s+dedico\s+al?|"
@@ -515,7 +534,7 @@ def respuestas_sueltas(texto: str, mem: dict, ya: dict) -> dict:
     out: dict = {}
     partes = [p.strip(" .!-") for p in re.split(r"[,;\n]+|\.\s+|\s+y\s+(?=[a-záéíóúñ])", t) if p.strip(" .!-")]
     usadas = set()
-    niega = re.search(r"\bno\b|casad|tengo\s+(?:novia|esposa|pareja)|comprometid", t, re.IGNORECASE)
+    niega = _NIEGA_SOLTERO_RE.search(t)
     if "is_single" in preguntas and ya.get("is_single") is not True and not niega:
         for i, p in enumerate(partes):
             if re.fullmatch(r"(?:s[ií]+|sip|claro|soltero)(?:\s+soy\s+soltero)?", p, re.IGNORECASE) \
@@ -523,13 +542,21 @@ def respuestas_sueltas(texto: str, mem: dict, ya: dict) -> dict:
                 out["is_single"] = True
                 usadas.add(i)
                 break
-    if "name" in preguntas and not ya.get("name") and len(partes) >= (2 if "profession" in preguntas else 1):
+    # имя: первый кусок, если остальные куски похожи на ответы анкеты (si / число / профессия) или спрошено одно имя
+    otros_son_respuestas = len(partes) >= 2 and any(
+        _NUM_RE.search(p) or _SI_RE.match(p) or p.lower() in _NO_DATO for p in partes[1:])
+    if "name" in preguntas and not ya.get("name") and (otros_son_respuestas or preguntas == {"name"}):
         p0 = _PREFIJO_NOMBRE_RE.sub("", partes[0]).strip()
         if 0 not in usadas and _NOMBRE_RE.fullmatch(p0) and p0.lower() not in _NO_DATO \
+                and not _CORTESIA_RE.search(p0) and not rag.datos_de_texto(p0, {}).get("profession") \
                 and p0.lower() != str(ya.get("profession") or "").lower():
             out["name"] = p0.title()
             usadas.add(0)
-    if "profession" in preguntas and not ya.get("profession"):
+    # профессия: ответ только на «a que te dedicas?» (коротко) или последний кусок явной анкеты из ≥3 ответов
+    solo_profesion = preguntas == {"profession"} and len(re.findall(r"\w+", t)) <= 6
+    anketa_clara = len(partes) >= 3 and otros_son_respuestas
+    if "profession" in preguntas and not ya.get("profession") and (solo_profesion or anketa_clara) \
+            and not _CORTESIA_RE.search(t):
         resto = [p for i, p in enumerate(partes) if i not in usadas and not _NUM_RE.fullmatch(p)
                  and p.lower() not in _NO_DATO]
         if resto:
@@ -1315,7 +1342,8 @@ def _promete(x: str, t: "Turno | None" = None) -> bool:
 # Фраза про ивент, а не про звонок: «nos vemos en el evento», «te confirmo la hora del evento», «nos vemos el 9 en
 # cancun» — правила «обещание звонка / часа без reservar» её не касаются (аудит 2026-11-26: ложные переписывания)
 _EVENTO_FRASE_RE = re.compile(r"\bevento\b|\bboleto\b|slavic|connect\s+night|\bcanc[uú]n\b|\bpolanco\b", re.IGNORECASE)
-_LLAMADA_FRASE_RE = re.compile(r"\bllamada\b|videollamada|video\s*llamada|\bzoom\b|\bmeet\b|\bhablamos\b|\bplaticamos\b",
+_LLAMADA_FRASE_RE = re.compile(r"\bllamada\b|videollamada|video\s*llamada|\bzoom\b|\bmeet\b|\bhablamos\b|\bplaticamos\b|"
+                               r"\bte\s+(?:marco|llamo|escribo)\b",
                                re.IGNORECASE)
 
 
@@ -1789,6 +1817,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     sueltas = respuestas_sueltas(texto, mem, {**lead, **(mem["datos_turno"] or {})})
     if sueltas:
         mem["datos_turno"] = {**(mem["datos_turno"] or {}), **sueltas}
+        if sueltas.get("profession"):
+            mem["profesion_inferida"] = sueltas["profession"]
     lead_turno = {**lead, **(mem.get("datos_turno") or {})}
     if "[фото одобрено" in texto:
         lead_turno["photo_received"] = True
@@ -1824,7 +1854,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         return rag._silent("лид спрашивает про места", kind=rag.FUERA_DE_BASE, rag_meta={**meta, "fuentes": ["seats"]})
     if servicio.ya_sale_con_alguien(texto) or agente._CON_ALGUIEN_RE.search(texto):
         return agente.suerte(meta)
-    p_bajo = agente.bajo_ingreso((mem["datos_turno"] or {}).get("profession"), texto)
+    prof_turno = (mem["datos_turno"] or {}).get("profession")
+    p_bajo = agente.bajo_ingreso(None if prof_turno == mem.get("profesion_inferida") else prof_turno, texto)
     if p_bajo:
         return rag._silent(f"низкооплачиваемая профессия ({p_bajo})", kind=rag.FUERA_DE_BASE, bajo_ingreso=p_bajo,
                            extracted=rag.con_datos({}, mem), rag_meta={**meta, "fuentes": ["bajo_ingreso"]})
@@ -1875,7 +1906,10 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
             meta["fuentes"].append("descripcion_evento")
     t = Turno(lead_turno, mem, texto, ruta, settings, recs, cost)
     red = agente.red_social(texto)
-    if red and not lead_turno.get("photo_received"):
+    if red and re.search(r"matchmatch|rusaencdmx|xooooooma|milahenderson", red, re.IGNORECASE):
+        red = None                               # наш аккаунт, не его (ревью 2026-11-26)
+    pidio_foto = any("photo" in antirepeticion.slots_preguntados(x) for x in (_turnos_bot(mem) or [[]])[0])
+    if red and pidio_foto and not lead_turno.get("photo_received"):
         # @ или ссылка на соцсеть вместо фото — шаг фото пройден, Ане алерт с ником; кодом, как было в agente.py
         # (решение 2026-10-31), не только через guardar_dato instagram (аудит 2026-11-26: регресс агентного режима)
         t.red = red
@@ -1912,7 +1946,9 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         return await _edad_fuera(age, extracted, meta)
     if extracted.get("is_single") is False:
         return {**agente.suerte(meta), "extracted": extracted}
-    p_bajo = agente.bajo_ingreso(lead_fin.get("profession") if isinstance(lead_fin.get("profession"), str) else None)
+    prof_fin = lead_fin.get("profession") if isinstance(lead_fin.get("profession"), str) else None
+    # угаданная кодом из неявного ответа — не повод блокировать (ревью 2026-11-26); явная/сохранённая моделью — да
+    p_bajo = agente.bajo_ingreso(None if prof_fin and prof_fin == mem.get("profesion_inferida") else prof_fin)
     if p_bajo and not lead.get("profession"):
         return rag._silent(f"низкооплачиваемая профессия ({p_bajo})", kind=rag.FUERA_DE_BASE, bajo_ingreso=p_bajo,
                            extracted=extracted, rag_meta=meta)
@@ -1926,7 +1962,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
             falta_p = None
         if falta_p and not revisar(t, [falta_p], interes.tarjeta_evento(settings)):
             burb.append(falta_p)                                   # модель так и не добавила шаг — кодом
-    mensajes = sin_pagina_sin_link(list(saludo or []) + sin_emoji_seguido(sin_invertidos(t, burb), mem))
+    literales = {x for ts in _textos().values() for x in ts} | set(t.suyos)
+    mensajes = sin_pagina_sin_link(list(saludo or []) + sin_emoji_seguido(sin_invertidos(t, burb), mem, literales))
     rama = {"evento": "evento", "servicio": "agencia"}.get(ruta, "sin_definir")
     if mensajes and not es_saludo and not t.link and not _DESPIDE_RE.search(texto) \
             and _whatsapp(lead, mem, texto, rama).get("pidelo_ahora") \
@@ -1936,7 +1973,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         # не на прощании / «не интересно» и не когда звонок уже записан и данные отправлены
         # номер лида из Telegram — обязательно (решение владелицы 2026-11-26: «лида надо запомнить»):
         # модель не попросила сама — её фраза кодом, последней; кнопку «поделиться» поставит main
-        mensajes.append(PIDE_WHATSAPP)
+        # её 🤍 — только если в прошлом ответе смайлика не было (смайлики не подряд)
+        mensajes.append(rag._EMOJI_RE.sub("", PIDE_WHATSAPP).strip() if emoji_reciente(mem) else PIDE_WHATSAPP)
         meta.setdefault("notas", []).append("whatsapp: pedido por código")
     extra: dict = {}
     if t.reserva:

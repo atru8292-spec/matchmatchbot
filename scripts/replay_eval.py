@@ -117,10 +117,14 @@ def _preguntados(texts: list[str]) -> set[str]:
     return out
 
 
-def check_turn(lead_before: dict, bubbles: list[str], prev_bot: list[str], reservado: bool) -> list[str]:
+def check_turn(lead_before: dict, bubbles: list[str], prev_bot: list[str], reservado: bool,
+               lead_after: dict | None = None) -> list[str]:
     v = []
     model = [b for b in bubbles if isinstance(b, str)]
     known = {s for s in SLOTS if (lead_before.get(s) is True if s == "is_single" else lead_before.get(s))}
+    # для «фото рано» — с данными, которые он дал в этом же сообщении
+    after = lead_after or lead_before
+    known_after = {s for s in SLOTS if (after.get(s) is True if s == "is_single" else after.get(s))}
     if lead_before.get("photo_received"):
         known.add("photo")
     rep = _preguntados(model) & known
@@ -130,14 +134,15 @@ def check_turn(lead_before: dict, bubbles: list[str], prev_bot: list[str], reser
         v.append("emoji_seguido")
     if any(PAGINA_RE.search(b) for b in model) and not any(URL_RE.search(b) for b in model):
         v.append("pagina_sin_link")
-    faltan = [s for s in ("is_single", "age", "profession") if s not in known]
+    faltan = [s for s in ("is_single", "age", "profession") if s not in known_after]
     if faltan and any(rag.pide_foto(b) for b in model):
         v.append("foto_temprana")
     if sum(1 for b in model if "?" in b) > 2:
         v.append("demasiadas_q")
     if not reservado and any(CONFIRMA_RE.search(b) and LLAMADA_RE.search(b) for b in model):
         v.append("confirma_sin_reserva")
-    if any(PROHIBIDO_RE.search(b) or re.match(r"^\s*[¿¡]", b) for b in model):
+    # «¿» в начале — не её стиль; «¡Hola!» — её одобренное приветствие №1, не считаем
+    if any(PROHIBIDO_RE.search(b) or re.match(r"^\s*¿", b) for b in model):
         v.append("prohibido")
     return v
 
@@ -182,7 +187,9 @@ async def run(convs: int, turns: int, seed: int) -> dict:
                     conv["turnos"].append({"lead": texto[:200], "bot": [], "accion": r.get("action"),
                                            "motivo": (r.get("silent_reason") or "")[:200]})
                     break                       # бот замолчал (Аня ответит сама) — дальше этот диалог не ведём
-                viol = check_turn(before, bubbles, prev_bot, bool(r.get("agenda")))
+                ext0 = r.get("extracted") or {}
+                after = {**before, **{k: v for k, v in ext0.items() if k in SLOTS and v not in (None, "")}}
+                viol = check_turn(before, bubbles, prev_bot, bool(r.get("agenda")), after)
                 for x in viol:
                     report["violaciones"][x.split(":")[0]] = report["violaciones"].get(x.split(":")[0], 0) + 1
                 report["turnos"] += 1
