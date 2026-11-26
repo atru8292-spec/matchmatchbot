@@ -1,9 +1,9 @@
-import { BarChart3, Bot, CalendarClock, CalendarHeart, CircleUserRound, Clock, FlaskConical, Menu, UserCheck, Users } from "lucide-react";
+import { BarChart3, Bot, CalendarClock, CalendarHeart, CircleUserRound, Clock, Menu, UserCheck, Users } from "lucide-react";
 
 // Разделы CRM. Главные — каждый день (нижнее меню телефона и верх бокового меню), остальные — в «Ещё».
 export type TabId =
   | "leads" | "calls" | "event" | "more"
-  | "clients" | "stats" | "bot" | "schedule" | "test" | "account";
+  | "clients" | "stats" | "bot" | "schedule" | "account";
 
 export interface NavItem { id: TabId; label: string; icon: typeof Users }
 
@@ -20,8 +20,8 @@ export const SECONDARY: NavItem[] = [
   { id: "stats", label: "Статистика", icon: BarChart3 },
   { id: "bot", label: "Бот", icon: Bot },
   { id: "schedule", label: "Часы созвонов", icon: Clock },
-  { id: "test", label: "Тест-чат", icon: FlaskConical },
 ];
+// «Тест-чат» убран из меню (владелица 2026-11-26); экран TestChatScreen в коде остался, в меню его нет
 
 export const ACCOUNT: NavItem = { id: "account", label: "Аккаунт", icon: CircleUserRound };
 

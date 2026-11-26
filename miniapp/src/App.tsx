@@ -10,7 +10,6 @@ import { ClientsScreen } from "@/features/clients/ClientsScreen";
 import { StatsScreen } from "@/features/stats/StatsScreen";
 import { EventScreen } from "@/features/event/EventScreen";
 import { ScheduleScreen } from "@/features/schedule/ScheduleScreen";
-import { TestChatScreen } from "@/features/testchat/TestChatScreen";
 import { initTelegram, applyColorScheme } from "@/lib/telegram";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchMe, UNAUTHORIZED_EVENT } from "@/lib/api";
@@ -122,7 +121,6 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
           {tab === "stats" && <StatsScreen onOpenLead={openLead} />}
           {tab === "bot" && <BotScreen />}
           {tab === "schedule" && <ScheduleScreen />}
-          {tab === "test" && <TestChatScreen />}
           {tab === "account" && userName && <AccountScreen name={userName} />}
         </>
       )}
