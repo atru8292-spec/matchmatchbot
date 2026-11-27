@@ -9,21 +9,23 @@ import { callWhen, dueInDaysCdmx } from "@/lib/format";
 import { locale, useT, type Key } from "@/lib/i18n";
 import type { LeadDetail, TimelineItem } from "@/lib/types";
 import { OutcomeDialog, PrepDialog, UploadRecording } from "@/features/calls/callUi";
-import { LeadProfile } from "./LeadProfile";
+import { LeadAbout, LeadContacts } from "./LeadProfile";
 import { DealsBlock } from "@/features/deals/DealsBlock";
 
 // Имена — это значения поля owner на сервере (данные), не переводим.
 const TEAM = HANDLERS;   // кто ведёт: Аня и Рита (lib/team.ts)
 
-// Правая колонка карточки (на телефоне — вкладка «Анкета»): созвон, кто ведёт, задачи, анкета и фото.
+// Правая колонка карточки (на телефоне — вкладка «О нем»): сначала анкета (кто он), потом созвон,
+// кто ведет, сделки, задачи, контакты.
 export function LeadSide({ lead }: { lead: LeadDetail }) {
   return (
     <div className="space-y-5">
+      <LeadAbout lead={lead} />
       <CallBlock lead={lead} />
       <OwnerBlock lead={lead} />
       <DealsBlock lead={lead} />
       <TasksBlock lead={lead} />
-      <LeadProfile lead={lead} />
+      <LeadContacts lead={lead} />
     </div>
   );
 }

@@ -5,7 +5,7 @@
 // USE_MOCKS=false — данные идут с реального /api/mini/*; моки только для оффлайн-разработки.
 import { STAGES, stageMeta } from "./stages";
 import type {
-  EventSettings, FunnelStage, Lead, LeadDetail, LeadsPage, LeadsQuery, Stats, TimelineItem, WhitelistClient,
+  EventSettings, FunnelStage, Lead, LeadDetail, LeadPhoto, LeadsPage, LeadsQuery, Stats, TimelineItem, WhitelistClient,
   EventGuests, PastCall,
   Deal, DealsBoard, DealProduct,
 } from "./types";
@@ -150,6 +150,16 @@ const MOCK_CALL_ITEMS: TimelineItem[] = [
   { kind: "task", id: "task1", createdAt: ago(25), title: "Написать Карлосу про решение", dueAt: new Date(now + 2 * 86_400_000).toISOString(), doneAt: null, assignee: "Аня" },
 ];
 
+// Фото в демо: нейтральный силуэт вместо настоящих людей (лиды выдуманные).
+const PHOTO = "data:image/svg+xml;utf8," + encodeURIComponent(
+  "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'><rect width='120' height='120' fill='#dfe5e2'/>"
+  + "<circle cx='60' cy='48' r='22' fill='#b4c1bc'/><path d='M16 120c4-26 22-40 44-40s40 14 44 40z' fill='#b4c1bc'/></svg>");
+const MOCK_PHOTOS: Record<string, LeadPhoto[]> = {
+  wa_5215512345678: [{ url: PHOTO, verdict: "ok", receivedAt: ago(290) }, { url: PHOTO, verdict: "ok", receivedAt: ago(289) }],
+  wa_5218187654321: [{ url: PHOTO, verdict: "ok", receivedAt: ago(150) }],
+  wa_5215544332211: [{ url: PHOTO, verdict: "ok", receivedAt: ago(3000) }],
+};
+
 function detailFor(lead: Lead): LeadDetail {
   return {
     ...lead,
@@ -168,7 +178,8 @@ function detailFor(lead: Lead): LeadDetail {
       ? [...(TIMELINES[lead.phone] ?? []), ...(lead.phone === "wa_5215512345678" ? MOCK_CALL_ITEMS : [])] : [
       { kind: "message", id: "m1", direction: "inbound", sender: "lead", text: lead.lastMessagePreview ?? "—", createdAt: lead.lastMessageAt ?? ago(10) },
     ],
-    photos: [],
+    photos: MOCK_PHOTOS[lead.phone] ?? [],
+    photoReceived: !!MOCK_PHOTOS[lead.phone],
   };
 }
 

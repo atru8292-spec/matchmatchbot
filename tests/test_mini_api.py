@@ -286,6 +286,14 @@ class TestLeadDetailEndpoint:
         assert d["firstMessageAt"].startswith("2026-07-01")
         # CRM 2026-11-26: ответственного нет, созвона не было, 2 открытые задачи
         assert d["owner"] is None and d["pendingOutcome"] is False and d["openTasks"] == 2
+        assert d["photoReceived"] is False
+
+    def test_photo_received_flag(self, client, monkeypatch):
+        monkeypatch.setattr(db, "get_lead_by_phone", lambda p: _async({**_lead_row(), "photo_received": True}))
+        monkeypatch.setattr(db, "get_whitelist_entry", lambda p: _async(None))
+        monkeypatch.setattr(db, "get_lead_photos", lambda p, **k: _async([]))
+        monkeypatch.setattr(db, "count_open_tasks", lambda p: _async(0))
+        assert client.get("/api/mini/lead/wa_5215512345678").json()["photoReceived"] is True
 
     def test_client_reason_when_whitelisted(self, client, monkeypatch):
         monkeypatch.setattr(db, "get_lead_by_phone", lambda p: _async(_lead_row()))

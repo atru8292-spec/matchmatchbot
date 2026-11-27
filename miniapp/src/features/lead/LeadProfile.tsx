@@ -4,30 +4,21 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, Pencil, X } from "lucide-react";
 import { patchLeadFields, type LeadFieldsPatch } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { callWhen, formatPhone, isTelegramLead } from "@/lib/format";
+import { formatPhone, isTelegramLead } from "@/lib/format";
 import { VERDICT } from "@/lib/photoVerdict";
-import { useT, type Key } from "@/lib/i18n";
-import type { LeadDetail, LeadPhoto } from "@/lib/types";
+import { locale, useT, type Key } from "@/lib/i18n";
+import type { CallSummary, LeadDetail, LeadPhoto, TimelineItem } from "@/lib/types";
 
 // Код интереса (значение поля на сервере) → ключ подписи.
 const INTEREST_KEY: Record<string, Key> = { event: "interest.event", agency: "interest.agency", both: "interest.both" };
 
-function Row({ label, value }: { label: string; value: string | null | undefined }) {
+function Row({ label, value, tone = "text-ink" }: { label: string; value: string | null | undefined; tone?: string }) {
   if (!value) return null;
   return (
     <div className="flex items-baseline justify-between gap-4 py-1.5">
       <dt className="shrink-0 text-[14px] text-muted">{label}</dt>
-      <dd className="min-w-0 break-words text-right text-[14px] font-medium text-ink">{value}</dd>
+      <dd className={cn("min-w-0 break-words text-right text-[14px] font-medium", tone)}>{value}</dd>
     </div>
-  );
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="py-3 first:pt-0">
-      <h2 className="pb-1 text-[13px] font-semibold text-muted">{title}</h2>
-      {children}
-    </section>
   );
 }
 
@@ -84,57 +75,112 @@ function EditRow({ lead, label, field, value, display, options }: {
             className="group flex w-full items-baseline justify-between gap-4 rounded-[8px] py-1.5 text-left hover:bg-elevated/60">
       <dt className="shrink-0 text-[14px] text-muted">{label}</dt>
       <dd className="flex min-w-0 items-center gap-1.5 text-right text-[14px] font-medium text-ink">
-        {display || value || <span className="font-normal text-muted">{t("prof.add")}</span>}
+        {/* карандаш слева от значения: справа он сдвигал значения относительно строк без правки */}
         <Pencil size={12} className="shrink-0 text-muted opacity-0 group-hover:opacity-100" />
+        {display || value || <span className="font-normal text-muted">{t("prof.add")}</span>}
       </dd>
     </button>
   );
 }
 
-// Анкета лида (поля правятся на месте), контакты, фото. Справа от переписки или во вкладке «О нём».
-export function LeadProfile({ lead }: { lead: LeadDetail }) {
+// Что с фото: одобрено, ждет одобрения Instagram, не подходит или еще не прислал (2026-11-27).
+function photoStatus(lead: LeadDetail): { key: Key; tone: string } {
+  const verdicts = lead.photos.map((p) => p.verdict);
+  if (verdicts.includes("ok")) return { key: "prof.photoOk", tone: "text-success" };
+  if (lead.photoReceived) return lead.photos.length
+    ? { key: "prof.photoOk", tone: "text-success" } : { key: "prof.photoRedOk", tone: "text-success" };
+  if (lead.redPendiente) return { key: "prof.photoRedWait", tone: "text-accent-ink" };
+  if (!lead.photos.length) return { key: "prof.photoNone", tone: "text-muted" };
+  const last = verdicts[verdicts.length - 1];
+  if (last === "reject") return { key: "prof.photoReject", tone: "text-danger" };
+  return { key: "prof.photoCheck", tone: "text-accent-ink" };
+}
+
+// Последний разобранный созвон: из него берем «О нем» и «Кого ищет».
+function lastCallSummary(timeline: TimelineItem[]): { at: string; s: CallSummary } | null {
+  const calls = timeline.filter((i): i is Extract<TimelineItem, { kind: "call" }> => i.kind === "call" && !!i.summary);
+  if (!calls.length) return null;
+  const c = calls.reduce((a, b) => (a.createdAt > b.createdAt ? a : b));
+  return { at: c.createdAt, s: c.summary as CallSummary };
+}
+
+// «27 ноября» (без «Сегодня»: «с Сегодня» читается криво)
+const dayMonth = (iso: string) => new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "long" });
+
+function Bullets({ title, items }: { title: string; items: string[] }) {
+  if (!items.length) return null;
+  return (
+    <div className="pt-2">
+      <p className="pb-0.5 text-[13px] text-muted">{title}</p>
+      <ul className="list-disc space-y-0.5 pl-4 text-[14px] leading-snug text-ink marker:text-muted">
+        {items.slice(0, 4).map((x, i) => <li key={i}>{x}</li>)}
+      </ul>
+    </div>
+  );
+}
+
+// Анкета лида наверху правой колонки: кто он и чего не хватает. Поля правятся на месте (2026-11-27:
+// раньше анкета была в самом низу, под сделками и задачами, и было непонятно, что за лид).
+export function LeadAbout({ lead }: { lead: LeadDetail }) {
   const t = useT();
   const interestOptions = Object.entries(INTEREST_KEY).map(([k, key]) => [k, t(key)] as [string, string]);
-  const callFuture = lead.videocallAt && new Date(lead.videocallAt).getTime() > Date.now() - 3_600_000;
+  const photo = photoStatus(lead);
+  const channel = isTelegramLead(lead.phone) ? "Telegram" : "WhatsApp";
+  const call = lastCallSummary(lead.timeline);
+  const about = call?.s.aboutHim ?? [];
+  const looking = call?.s.lookingFor ?? [];
+  return (
+    <section>
+      <h2 className="pb-1 text-[13px] font-semibold text-muted">{t("prof.title")}</h2>
+      <dl>
+        <EditRow lead={lead} label={t("prof.interest")} field="interest" value={lead.interest ?? ""}
+                 display={lead.interest ? (INTEREST_KEY[lead.interest] ? t(INTEREST_KEY[lead.interest]) : lead.interest) : null}
+                 options={interestOptions} />
+        <EditRow lead={lead} label={t("prof.marital")} field="maritalStatus" value={lead.maritalStatus ?? ""} />
+        <EditRow lead={lead} label={t("prof.age")} field="age" value={lead.age ? String(lead.age) : ""} />
+        <EditRow lead={lead} label={t("prof.profession")} field="profession" value={lead.profession ?? ""} />
+        <EditRow lead={lead} label={t("prof.city")} field="city" value={lead.city ?? ""} />
+        <Row label={t("common.photos")} value={t(photo.key)} tone={photo.tone} />
+        <Row label={t("prof.channel")} value={lead.firstMessageAt ? t("prof.since", { channel, date: dayMonth(lead.firstMessageAt) }) : channel} />
+      </dl>
+      {lead.photos.length > 0 && <Photos photos={lead.photos} />}
+      {call && (
+        <div className="mt-3 border-t border-line pt-3">
+          <p className="text-[13px] font-semibold text-muted">{t("prof.fromCall", { date: dayMonth(call.at) })}</p>
+          {about.length || looking.length ? (
+            <>
+              <Bullets title={t("sum.aboutHim")} items={about} />
+              <Bullets title={t("sum.lookingFor")} items={looking} />
+            </>
+          ) : (
+            <p className="pt-1 text-[14px] leading-snug text-ink">{call.s.brief}</p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// Контакты и «в списке клиентов» — внизу правой колонки.
+export function LeadContacts({ lead }: { lead: LeadDetail }) {
+  const t = useT();
   const phone = isTelegramLead(lead.phone) ? lead.contactPhone : formatPhone(lead.phone);
   return (
-    <div className="divide-y divide-line">
-      <Section title={t("prof.title")}>
-        <dl>
-          <EditRow lead={lead} label={t("prof.interest")} field="interest" value={lead.interest ?? ""}
-                   display={lead.interest ? (INTEREST_KEY[lead.interest] ? t(INTEREST_KEY[lead.interest]) : lead.interest) : null}
-                   options={interestOptions} />
-          <EditRow lead={lead} label={t("prof.age")} field="age" value={lead.age ? String(lead.age) : ""} />
-          <EditRow lead={lead} label={t("prof.profession")} field="profession" value={lead.profession ?? ""} />
-          <EditRow lead={lead} label={t("prof.city")} field="city" value={lead.city ?? ""} />
-          <EditRow lead={lead} label={t("prof.marital")} field="maritalStatus" value={lead.maritalStatus ?? ""} />
-        </dl>
-      </Section>
-
-      {callFuture && (
-        <Section title={t("common.call")}>
-          <p className="text-[15px] font-medium text-ink">{callWhen(lead.videocallAt)}</p>
-          {lead.videocallAssignee && <p className="text-[14px] text-muted">{t("common.handledBy", { name: lead.videocallAssignee })}</p>}
-        </Section>
-      )}
-
-      <Section title={t("prof.contacts")}>
+    <div className="space-y-5">
+      <section>
+        <h2 className="pb-1 text-[13px] font-semibold text-muted">{t("prof.contacts")}</h2>
         <dl>
           <Row label={t("prof.phone")} value={phone} />
           <Row label="Telegram" value={lead.telegramUsername ? `@${lead.telegramUsername}` : null} />
           <Row label="Email" value={lead.email} />
         </dl>
         {!phone && !lead.telegramUsername && !lead.email && <p className="py-1.5 text-[14px] text-muted">{t("common.none")}</p>}
-      </Section>
-
-      <Section title={lead.photos.length ? t("prof.photosN", { n: lead.photos.length }) : t("common.photos")}>
-        {lead.photos.length ? <Photos photos={lead.photos} /> : <p className="py-1.5 text-[14px] text-muted">{t("common.none")}</p>}
-      </Section>
-
+      </section>
       {lead.isClient && (
-        <Section title={t("prof.client")}>
+        <section>
+          <h2 className="pb-1 text-[13px] font-semibold text-muted">{t("prof.client")}</h2>
           <p className="text-[14px] text-ink">{lead.clientReason || t("prof.clientDefault")}</p>
-        </Section>
+        </section>
       )}
     </div>
   );
@@ -145,12 +191,13 @@ function Photos({ photos }: { photos: LeadPhoto[] }) {
   const [open, setOpen] = useState<LeadPhoto | null>(null);
   return (
     <>
-      <div className="grid grid-cols-3 gap-2 pt-1">
+      <div className="grid grid-cols-4 gap-1.5 pt-2">
         {photos.map((p, i) => {
-          const v = p.verdict ? VERDICT[p.verdict] : undefined;
+          // «Одобрено» уже в строке «Фото»; подпись только у тех, что не подошли или ждут проверки
+          const v = p.verdict && p.verdict !== "ok" && p.verdict !== "payment_ok" ? VERDICT[p.verdict] : undefined;
           return (
             <button key={p.url + i} onClick={() => setOpen(p)} className="group text-left focus-visible:outline-none">
-              <div className="aspect-square overflow-hidden rounded-[10px] bg-elevated ring-primary/40 group-focus-visible:ring-2">
+              <div className="aspect-square overflow-hidden rounded-control bg-elevated ring-primary/40 group-focus-visible:ring-2">
                 <img src={p.url} alt="" loading="lazy" className="h-full w-full object-cover" />
               </div>
               {v && <span className={cn("mt-1 inline-block rounded-md px-1.5 py-0.5 text-[11px] font-medium", v.cls)}>{t(v.labelKey)}</span>}

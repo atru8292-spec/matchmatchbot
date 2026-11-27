@@ -516,6 +516,8 @@ def _serialize_lead_detail(lead: dict, wl: Optional[dict], photos: list, last_di
         "owner": extra.get("owner") or None,
         "pendingOutcome": bool(pending_outcome),
         "openTasks": int(open_tasks or 0),
+        # фото одобрено (или одобрен Instagram вместо фото) — для строки «Фото» в анкете (2026-11-27)
+        "photoReceived": bool(lead.get("photo_received")),
     }
 
 

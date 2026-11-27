@@ -82,6 +82,7 @@ export interface LeadDetail extends Lead {
   owner: string | null;          // кто ведёт лида (Арина / Аня / Рита)
   pendingOutcome: boolean;       // созвон прошёл, итог не отмечен
   openTasks: number;
+  photoReceived?: boolean;       // фото одобрено (или одобрен Instagram вместо фото)
   timeline: TimelineItem[];
   photos: LeadPhoto[];
 }
