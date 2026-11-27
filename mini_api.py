@@ -234,8 +234,8 @@ async def list_leads(
         raise HTTPException(status_code=422, detail="mode must be auto|manual")
     if sort not in ("recent", "stage"):
         raise HTTPException(status_code=422, detail="sort must be recent|stage")
-    if view not in ("all", "waiting"):
-        raise HTTPException(status_code=422, detail="view must be all|waiting")
+    if view not in ("all", "waiting", "red"):
+        raise HTTPException(status_code=422, detail="view must be all|waiting|red")
     if stage:
         bad = [s for s in stage if s not in funnel.FUNNEL_STAGES]
         if bad:
@@ -251,7 +251,7 @@ async def list_leads(
         result = await db.list_leads_page(
             stages=stage, mode=mode, interest=interest, since=since,
             search=search, sort=sort, limit=limit, offset=offset, waiting=view == "waiting", owner=owner or None,
-            include_clients=clients,
+            include_clients=clients, red=view == "red",
         )
     except Exception as e:
         # Конвенция проекта: сбой не молчит — лог + алерт разработке в Telegram.

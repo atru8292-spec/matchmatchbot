@@ -33,6 +33,8 @@ export function TodayScreen({ onOpenLead, onTab }: {
 }) {
   const t = useT();
   const waiting = useQuery({ queryKey: ["leads", "today-waiting"], queryFn: () => fetchLeads({ view: "waiting", limit: 50 }), refetchInterval: 20_000 });
+  // Instagram на одобрении — отдельным запросом: не теряется, даже если последнее сообщение не от лида или прошло 7 дней
+  const red = useQuery({ queryKey: ["leads", "today-red"], queryFn: () => fetchLeads({ view: "red", limit: 50 }), refetchInterval: 20_000 });
   const calls = useQuery({ queryKey: ["calls"], queryFn: fetchCalls, refetchInterval: 30_000 });
   const today = useQuery({ queryKey: ["tasks", "today", "all"], queryFn: () => fetchTasks("today"), refetchInterval: 60_000 });
   const overdue = useQuery({ queryKey: ["tasks", "overdue", "all"], queryFn: () => fetchTasks("overdue"), refetchInterval: 60_000 });
@@ -47,11 +49,13 @@ export function TodayScreen({ onOpenLead, onTab }: {
   // кто ждет ответа и кто должен ответить: человек (бот передал, Instagram, ведет человек) или бот сам
   const leads = waiting.data?.leads ?? [];
   const handoff = leads.filter((l) => l.escalateReason && !l.redPendiente);
-  const insta = leads.filter((l) => l.redPendiente);
+  const insta = [...(red.data?.leads ?? []), ...leads.filter((l) => l.redPendiente)]
+    .filter((l, i, all) => l.redPendiente && all.findIndex((x) => x.phone === l.phone) === i);
   const reply = leads.filter((l) => !l.escalateReason && !l.redPendiente && l.mode === "manual");
   const bot = leads.filter((l) => !l.escalateReason && !l.redPendiente && l.mode !== "manual");
 
-  const loaded = waiting.data && calls.data && today.data && overdue.data;
+  const qs = [waiting, red, calls, today, overdue];
+  const loaded = qs.every((q) => q.data && !q.isError);
   const todo = awaiting.length + handoff.length + insta.length + reply.length + tasks.length;
 
   return (

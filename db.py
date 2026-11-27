@@ -1987,7 +1987,13 @@ _LEADS_SORT_SQL: dict[str, str] = {
     # «ждут ответа»: дольше всех ждёт — сверху
     "waiting": "COALESCE(l.last_inbound_at, l.manual_until) ASC NULLS LAST",
     "stage": "l.funnel_stage ASC, COALESCE(m.created_at, l.last_message_at, l.created_at) DESC NULLS LAST",
+    # «ждут одобрения Instagram»: дольше всех ждет — сверху
+    "red": "l.extra_data->'red_pendiente'->>'at' ASC NULLS LAST",
 }
+
+# Прислал соцсеть вместо фото, бот ждет одобрения (то же условие, что red_pendientes_para_recordar)
+RED_SQL = ("l.extra_data ? 'red_pendiente' AND l.photo_received IS NOT TRUE "
+           "AND COALESCE(l.do_not_contact, false) = false")
 
 # Базовый SELECT листинга (колонки + JOINs), без WHERE/ORDER/LIMIT — общий для
 # страницы и экспорта (одинаковая выборка). LATERAL — последнее сообщение лида.
@@ -2025,7 +2031,7 @@ WAITING_SQL = (
 
 
 def _leads_where(stages, mode, interest, since, search, exclude_clients=False,
-                 waiting=False, owner=None) -> tuple[str, list]:
+                 waiting=False, owner=None, red=False) -> tuple[str, list]:
     """Собрать WHERE + args для фильтра лидов (общее для листинга и экспорта).
 
     exclude_clients: не показывать whitelisted-номера (у них свой экран «Клиенты»,
@@ -2038,6 +2044,8 @@ def _leads_where(stages, mode, interest, since, search, exclude_clients=False,
     args: list = []
     if waiting:
         where.append(WAITING_SQL)
+    if red:
+        where.append(RED_SQL)
     if owner:
         # «Мои»: кто ведёт (extra_data.owner), а если не назначен — кто ведёт созвон
         args.append(owner)
@@ -2094,6 +2102,7 @@ async def list_leads_page(
     waiting: bool = False,
     owner: str | None = None,
     include_clients: bool = False,
+    red: bool = False,
 ) -> dict:
     """Страница лидов для мини-CRM. Возвращает {"leads": [...], "total": int, "waiting": int}.
     waiting=True — только «ждут ответа» (WAITING_SQL), дольше ждущие сверху; "waiting" в ответе — их число
@@ -2114,8 +2123,9 @@ async def list_leads_page(
     """
     # include_clients — глобальный поиск и «+ Гость»: клиента агентства тоже надо найти (2026-11-27)
     where_sql, args = _leads_where(stages, mode, interest, since, search, exclude_clients=not include_clients,
-                                   waiting=waiting, owner=owner)
-    order_sql = _LEADS_SORT_SQL["waiting"] if waiting else _LEADS_SORT_SQL.get(sort, _LEADS_SORT_SQL["recent"])
+                                   waiting=waiting, owner=owner, red=red)
+    order_sql = (_LEADS_SORT_SQL["waiting"] if waiting else _LEADS_SORT_SQL["red"] if red
+                 else _LEADS_SORT_SQL.get(sort, _LEADS_SORT_SQL["recent"]))
     waiting_where, _ = _leads_where(None, None, None, None, None, exclude_clients=True, waiting=True)
 
     limit = max(1, min(int(limit), 500))  # жёсткий потолок страницы (таблица CRM — до 500)

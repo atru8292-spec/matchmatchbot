@@ -287,6 +287,7 @@ export function mockLeads(q: LeadsQuery): LeadsPage {
   let rows = [...LEADS];
   const waiting = LEADS.filter((l) => l.waitingSince).length;
   if (q.view === "waiting") rows = rows.filter((l) => l.waitingSince);
+  if (q.view === "red") rows = rows.filter((l) => l.redPendiente);
   if (q.stage?.length) rows = rows.filter((l) => q.stage!.includes(l.funnelStage));
   if (q.mode) rows = rows.filter((l) => l.mode === q.mode);
   if (q.search?.trim()) {

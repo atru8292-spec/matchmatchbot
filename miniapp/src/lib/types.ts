@@ -208,7 +208,7 @@ export interface LeadsQuery {
   sort?: "recent" | "stage";
   limit?: number;
   offset?: number;
-  view?: "all" | "waiting";
+  view?: "all" | "waiting" | "red";
   owner?: string;            // «Мои»: кто ведёт
   clients?: boolean;         // и клиентов агентства (глобальный поиск, «+ Гость»)
 }
