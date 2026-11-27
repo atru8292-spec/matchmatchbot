@@ -1,4 +1,4 @@
-"""Живой прогон агента (agency_mode='model') на одних и тех же придуманных диалогах для нескольких моделей.
+"""Живой прогон агента (по умолчанию agency_mode='agent', как на проде) на одних и тех же придуманных диалогах для нескольких моделей.
 Только по разрешению владелицы и в ее лимите. Всё, кроме модели и эмбеддингов, — в памяти (харнесс тестов):
 БД не открывается, WhatsApp и Telegram не трогаются, календарь — заглушка.
 
@@ -17,6 +17,7 @@ import asyncio
 import json
 import os
 import sys
+from datetime import date, timedelta
 
 sys.path.insert(0, ".")
 
@@ -39,7 +40,13 @@ MODELS = [m.strip() for m in os.environ.get("LIVE_MODELS", "gpt-4.1").split(",")
 PRICE = {"gpt-4.1": (2.0, 8.0), "gpt-4.1-mini": (0.4, 1.6), "gpt-4o": (2.5, 10.0), "gpt-4o-mini": (0.15, 0.6),
          "gpt-5": (1.25, 10.0), "gpt-5-mini": (0.25, 2.0)}
 STATE = {"calls": 0, "usd": 0.0, "stopped": None, "embed_usd": 0.0, "embed_calls": 0}
-AJUSTES = {**SETTINGS, **VENTANAS, "agency_mode": "model", "event_theme_phrase": "Esta vez es una noche de máscaras 🎭"}
+# Режим как на проде (agency_mode='agent', agente_tools); LIVE_MODE=model — старый agente.py для сравнения.
+# Дата ивента — через 2 недели от сегодня: в тестовых SETTINGS она прошлая (2026-11-18), и бот честно считал,
+# что ивента нет (interes.evento_vigente смотрит на настоящую дату) — прогон 2026-11-27 это показал.
+MODO = os.environ.get("LIVE_MODE", "agent")
+EVENTO = (date.fromisoformat(knowledge.today_cdmx()) + timedelta(days=14)).isoformat()
+AJUSTES = {**SETTINGS, **VENTANAS, "agency_mode": MODO, "event_date": EVENTO,
+           "event_theme_phrase": "Esta vez es una noche de máscaras 🎭"}
 REAL_LLAMAR = agente._llamar
 REAL_EMBED = rag._embed_batch
 
