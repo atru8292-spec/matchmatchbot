@@ -17,14 +17,14 @@ const TEAM = HANDLERS;   // кто ведёт: Аня и Рита (lib/team.ts)
 
 // Правая колонка карточки (на телефоне вкладка «О нем»): анкета коротко, потом что сделать: созвон, задачи,
 // сделки. «Кто ведет», телефон и «Написать» в шапке (UX-ревью 2026-11-27: колонка помещается без прокрутки).
-export function LeadSide({ lead, roomy }: { lead: LeadDetail; roomy?: boolean }) {
+export function LeadSide({ lead, roomy, showOwner }: { lead: LeadDetail; roomy?: boolean; showOwner?: boolean }) {
   return (
     <div className="space-y-5">
       <LeadAbout lead={lead} defaultOpen={roomy} />
       <CallBlock lead={lead} />
       <TasksBlock lead={lead} />
       <DealsBlock lead={lead} />
-      {roomy && <OwnerPicker lead={lead} />}
+      {showOwner && <OwnerPicker lead={lead} />}
     </div>
   );
 }
@@ -78,13 +78,14 @@ export function OwnerPicker({ lead }: { lead: LeadDetail }) {
   const qc = useQueryClient();
   const m = useMutation({
     mutationFn: (owner: string | null) => setOwner(lead.phone, owner),
-    onMutate: (owner) => {
+    onMutate: async (owner) => {
+      await qc.cancelQueries({ queryKey: ["lead", lead.phone] });
       const prev = qc.getQueryData<LeadDetail>(["lead", lead.phone]);
       if (prev) qc.setQueryData<LeadDetail>(["lead", lead.phone], { ...prev, owner });
       return { prev };
     },
     onError: (_e, _v, ctx) => { if (ctx?.prev) qc.setQueryData(["lead", lead.phone], ctx.prev); },
-    onSettled: () => qc.invalidateQueries({ queryKey: ["leads"] }),
+    onSettled: () => { qc.invalidateQueries({ queryKey: ["lead", lead.phone] }); qc.invalidateQueries({ queryKey: ["leads"] }); },
   });
   return (
     <span className="inline-flex items-center gap-1 text-[13px] text-muted">

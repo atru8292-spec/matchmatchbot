@@ -11,7 +11,7 @@ import { profileLine, relativeTime } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import type { Deal, DealProduct, DealsBoard, DealStatus } from "@/lib/types";
 import { useMediaQuery, DESKTOP } from "@/lib/useMediaQuery";
-import { CloseDealDialog, DealStageMenu, money, productLabel, reasonLabel, stageHint, stageLabel, STAGE_DOT, sumsByProduct } from "./dealUi";
+import { CloseDealDialog, DealStageMenu, dealCurrency, money, productLabel, reasonLabel, stageHint, stageLabel, STAGE_DOT, sumsByProduct } from "./dealUi";
 
 const KEY = (p: DealProduct) => ["deals", "board", p];
 
@@ -168,7 +168,7 @@ function StageHead({ s, list, flat }: { s: DealStatus; list: Deal[]; flat?: bool
       <p className={cn("mt-0.5 text-[12px] leading-snug text-muted", !flat && "line-clamp-2 min-h-[2.75em]")}>{stageHint(s)}</p>
       <p className={cn("mt-1 text-[12px] text-muted", !flat && "min-h-[1.375em]")}>
         {showSum && (s === "won"
-          ? t("deal.receivedOf", { got: line(received) || "$0", total: line(sums) })
+          ? t("deal.receivedOf", { got: line(received) || money(0, list[0] ? dealCurrency(list[0]) : "USD"), total: line(sums) })
           : <>{t("deal.onSum")} <span className="font-semibold text-ink tabnums">{line(sums)}</span></>)}
       </p>
     </header>
@@ -184,8 +184,8 @@ function DealCard({ d, onOpen, draggable, menu }: { d: Deal; onOpen: () => void;
         <span className="block truncate text-[14px] font-medium text-ink">{d.lead.name || t("common.noName")}</span>
         {profileLine(d.lead) && <span className="mt-0.5 block truncate text-[12px] text-muted">{profileLine(d.lead)}</span>}
         <span className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[12px]">
-          {d.amount != null && <span className="font-semibold text-ink tabnums">{money(d.amount, d.currency)}</span>}
-          {d.paidAmount != null && <span className="text-success tabnums">{t("deal.paid", { sum: money(d.paidAmount, d.currency) })}</span>}
+          {d.amount != null && <span className="font-semibold text-ink tabnums">{money(d.amount, dealCurrency(d))}</span>}
+          {d.paidAmount != null && <span className="text-success tabnums">{t("deal.paid", { sum: money(d.paidAmount, dealCurrency(d)) })}</span>}
           {d.status === "lost" && d.lostReason && <span className="text-muted">{reasonLabel(d.lostReason)}</span>}
         </span>
         {(d.owner || d.stageChangedAt) && (

@@ -171,7 +171,7 @@ function detailFor(lead: Lead): LeadDetail {
     doNotContact: STOPPED.has(lead.phone),
     clientReason: lead.isClient ? "Клиент агентства" : null,
     clientAddedBy: lead.isClient ? "@arinashrr" : null,
-    owner: lead.phone in OWNER ? OWNER[lead.phone] : lead.videocallAssignee ?? (lead.mode === "manual" ? "Аня" : null),
+    owner: lead.phone in OWNER ? OWNER[lead.phone] : lead.owner ?? lead.videocallAssignee ?? (lead.mode === "manual" ? "Аня" : null),
     pendingOutcome: lead.phone === "wa_5215512345678",
     openTasks: lead.phone === "wa_5215512345678" ? 1 : 0,
     timeline: [...(TIMELINES[lead.phone] ?? []), ...(lead.phone === "wa_5215512345678" ? MOCK_CALL_ITEMS : [])].length
@@ -186,18 +186,22 @@ function detailFor(lead: Lead): LeadDetail {
 export function mockLeadDetail(phone: string): LeadDetail | null {
   const lead = LEADS.find((l) => l.phone === phone);
   if (lead) return detailFor(lead);
+  if (DEAL_LEADS[phone]) return detailFor(DEAL_LEADS[phone]);
   const d = DEALS.find((x) => x.phone === phone);
   if (!d) return null;
   const stage: FunnelStage = d.status === "won" ? "client_agency" : d.status === "lost" ? "lost" : "videocall_set";
-  return detailFor({
+  DEAL_LEADS[phone] = {
     phone, name: d.lead.name, whatsappName: d.lead.name, funnelStage: stage, funnelStageLabel: stageMeta(stage).label,
     mode: "manual", interest: d.product, age: d.lead.age, profession: d.lead.profession, city: d.lead.city,
     isClient: d.status === "won", lastMessageAt: d.stageChangedAt, lastInboundAt: d.stageChangedAt,
     lastMessagePreview: "Gracias, quedo atento", lastMessageSender: "lead", lastMessageDirection: "inbound",
     waitingSince: null, escalateReason: null, redPendiente: null, videocallAt: null, videocallAssignee: null,
     maritalStatus: "soltero", owner: d.owner,
-  });
+  };
+  return detailFor(DEAL_LEADS[phone]);
 }
+// карточки «старых» лидов из сделок (в списках лидов их нет)
+const DEAL_LEADS: Record<string, Lead> = {};
 
 const INTEREST_CSV: Record<string, string> = {
   event: "Ивент", agency: "Агентство", both: "Ивент+агентство",
@@ -393,12 +397,12 @@ const OWNER: Record<string, string | null> = {};
 const PHOTO_OK = new Set<string>();
 export function mockSetOwner(phone: string, owner: string | null) { OWNER[phone] = owner; }
 export function mockPatchFields(phone: string, patch: Record<string, unknown>) {
-  const l = LEADS.find((x) => x.phone === phone);
+  const l = LEADS.find((x) => x.phone === phone) ?? DEAL_LEADS[phone];
   if (l) Object.assign(l, patch);
 }
 export function mockAction(path: string) {
   const m = /^\/lead\/([^/]+)\/(takeover|release|stop|resume|whitelist|red-social\/ok|red-social\/foto)$/.exec(path);
-  const l = m && LEADS.find((x) => x.phone === decodeURIComponent(m[1]));
+  const l = m && (LEADS.find((x) => x.phone === decodeURIComponent(m[1])) ?? DEAL_LEADS[decodeURIComponent(m[1])]);
   if (!m || !l) return;
   const a = m[2];
   if (a === "takeover") l.mode = "manual";

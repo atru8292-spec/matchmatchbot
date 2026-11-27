@@ -287,7 +287,7 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
             ))}
           </div>
           {tab === "chat" ? chat : (
-            <div className="flex-1 overflow-y-auto px-4 py-4"><LeadSide lead={detail} roomy /></div>
+            <div className="flex-1 overflow-y-auto px-4 py-4"><LeadSide lead={detail} roomy showOwner={switchRow} /></div>
           )}
         </>
       )}

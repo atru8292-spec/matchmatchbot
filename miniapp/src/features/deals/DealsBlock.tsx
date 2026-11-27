@@ -8,7 +8,7 @@ import { createDeal, deleteDeal, fetchLeadDeals, patchDeal, type DealPatch } fro
 import { relativeTime } from "@/lib/format";
 import { locale, useT } from "@/lib/i18n";
 import type { Deal, DealProduct, DealStatus, LeadDetail } from "@/lib/types";
-import { CloseDealDialog, DealStageMenu, money, productLabel, reasonLabel } from "./dealUi";
+import { CloseDealDialog, DealStageMenu, dealCurrency, money, productLabel, reasonLabel } from "./dealUi";
 
 // «Сделки» в карточке лида (план Риты): у человека может быть несколько — подбор и ивент отдельно.
 // Этап меняется бейджем; «Купил» спросит сумму и оплату, «Не купил» — причину.
@@ -74,12 +74,12 @@ export function DealsBlock({ lead }: { lead: LeadDetail }) {
                 <span className="ml-auto"><DealStageMenu deal={d} onPick={(s) => pick(d, s)} /></span>
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[13px] text-muted">
-                {d.amount != null && <span className="text-ink tabnums">{money(d.amount, d.currency)}</span>}
+                {d.amount != null && <span className="text-ink tabnums">{money(d.amount, dealCurrency(d))}</span>}
                 {d.paidAmount != null && (
                   <span className={cn("tabnums", d.amount != null && d.paidAmount < d.amount ? "text-ink" : "text-success")}>
                     {d.amount != null && d.paidAmount >= d.amount ? t("deal.paidFull")
-                      : d.amount != null ? t("deal.paidLeft", { sum: money(d.paidAmount, d.currency), left: money(d.amount - d.paidAmount, d.currency) })
-                      : t("deal.paid", { sum: money(d.paidAmount, d.currency) })}
+                      : d.amount != null ? t("deal.paidLeft", { sum: money(d.paidAmount, dealCurrency(d)), left: money(d.amount - d.paidAmount, dealCurrency(d)) })
+                      : t("deal.paid", { sum: money(d.paidAmount, dealCurrency(d)) })}
                   </span>
                 )}
                 {d.status === "won" && (d.paidAmount == null || (d.amount != null && d.paidAmount < d.amount)) && (

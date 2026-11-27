@@ -51,11 +51,14 @@ export function money(amount: number | null | undefined, currency: string | null
   return n + " " + c;
 }
 
+/** Валюта сделки; в старых строках бывает пусто — тогда по продукту. */
+export const dealCurrency = (d: Pick<Deal, "currency" | "product">) => d.currency || (d.product === "event" ? "MXN" : "USD");
+
 /** Суммы сделок по продуктам: [["agency", "$15,000"], ["event", "36,000 песо"]], пустые пропускаем. */
 export function sumsByProduct(deals: Deal[]): [DealProduct, string][] {
   return (["agency", "event"] as DealProduct[])
     .map((p) => [p, moneyLine(deals.filter((d) => d.product === p && d.amount)
-      .map((d) => ({ currency: d.currency || "", amount: d.amount! })))] as [DealProduct, string])
+      .map((d) => ({ currency: dealCurrency(d), amount: d.amount! })))] as [DealProduct, string])
     .filter(([, s]) => s);
 }
 

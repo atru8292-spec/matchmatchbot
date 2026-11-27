@@ -16,8 +16,9 @@ export function CallItemCard({ item, phone, hasTask }: { item: CallItem; phone: 
   const t = useT();
   const [open, setOpen] = useState(false);
   const [outcome, setOutcome] = useState(false);
-  // задача из разбора уже создана (есть в ленте): не предлагаем второй раз (было: после перезагрузки снова «Создать»)
-  const [followUpDone, setFollowUpDone] = useState(Boolean(hasTask));
+  const [followUpDone, setFollowUpDone] = useState(false);
+  // задача из разбора уже есть в ленте (создали тут, раньше или другой человек): второй раз не предлагаем
+  const done = followUpDone || Boolean(hasTask);
   const [preset, setPreset] = useState<CallOutcome | null>(null);
   const qc = useQueryClient();
   const taskM = useMutation({
@@ -78,7 +79,7 @@ export function CallItemCard({ item, phone, hasTask }: { item: CallItem; phone: 
               )}
             </div>
           )}
-          {item.summary.followUp && !followUpDone && (
+          {item.summary.followUp && !done && (
             <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
               <span className="min-w-0 flex-1 text-[14px] text-ink">
                 {t("call.suggestTask", { text: item.summary.followUp.text, n: item.summary.followUp.inDays })}
@@ -89,7 +90,7 @@ export function CallItemCard({ item, phone, hasTask }: { item: CallItem; phone: 
         </div>
       )}
       <OutcomeDialog phone={phone} callId={id} open={outcome} onOpenChange={setOutcome} preset={preset}
-                     followUp={followUpDone ? null : item.summary?.followUp ?? null} onTask={() => setFollowUpDone(true)} />
+                     followUp={done ? null : item.summary?.followUp ?? null} onTask={() => setFollowUpDone(true)} />
     </div>
   );
 }
