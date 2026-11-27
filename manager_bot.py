@@ -245,7 +245,7 @@ def format_leads_list(leads: list[dict], stage: str | None) -> str:
     for ld in leads:
         name = ld.get("whatsapp_name") or ld.get("name") or "без имени"
         mode = ld.get("mode") or "auto"
-        mode_mark = " ✋ вручную" if mode == "manual" else ""
+        mode_mark = " ✋ отвечает менеджер" if mode == "manual" else ""
         lines.append(f"• {name} — {funnel.stage_label(ld.get('funnel_stage'))}{mode_mark}")
         lines.append(f"    {_digits(ld.get('phone', ''))}")
     lines.append("\n👉 Подробнее: /lead и номер")
@@ -266,7 +266,7 @@ def format_lead_card(lead: dict, history: list[dict], whitelisted: bool) -> tupl
     if lead.get("do_not_contact"):
         lines.append("🔕 Бот больше не пишет")
     elif mode == "manual" or whitelisted:
-        lines.append("Переписка ведётся вручную")
+        lines.append("Отвечает менеджер, бот молчит ✋")
     else:
         lines.append("Отвечает бот 🤖")
     # Необязательные поля — показываем только заполненные.

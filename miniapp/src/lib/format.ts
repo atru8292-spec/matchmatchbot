@@ -65,9 +65,12 @@ export function formatDay(iso: string, now: Date = new Date()): string {
   return d.toLocaleDateString(locale(), { day: "numeric", month: "long" });
 }
 
-/** Превью в списке: наш ответ (бот или человек) помечаем «Мы:», сообщение лида без префикса. */
-export function senderPrefix(direction: string | null): string {
-  return direction === "outbound" ? tr("format.we") : "";
+/** Превью в списке: кто написал — «Бот:», имя из команды или «Менеджер:»; сообщение лида без префикса.
+ *  («Мы:» было непонятно, кто именно — бот или человек, 2026-11-27.) */
+export function senderPrefix(direction: string | null, sender?: string | null, author?: string | null): string {
+  if (direction !== "outbound") return "";
+  if (sender === "anna") return tr("format.bot");
+  return author ? `${author}: ` : tr("format.manager");
 }
 
 /** Сколько ждёт ответа: «12 мин», «3 ч», «2 дн». */

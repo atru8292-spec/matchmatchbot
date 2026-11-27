@@ -100,7 +100,7 @@ export function TodayScreen({ onOpenLead, onTab }: {
                           <StageBadge stage={l.funnelStage} label={l.funnelStageLabel} className="shrink-0" />
                         </span>
                         <span className="block truncate text-[13px] text-muted">
-                          <span className="text-ink/60">{senderPrefix(l.lastMessageDirection)}</span>{l.lastMessagePreview || t("leads.noMessages")}
+                          <span className="text-ink/60">{senderPrefix(l.lastMessageDirection, l.lastMessageSender)}</span>{l.lastMessagePreview || t("leads.noMessages")}
                         </span>
                       </span>
                       <span className="shrink-0 text-[12px] text-muted tabnums">{relativeTime(l.lastMessageAt)}</span>

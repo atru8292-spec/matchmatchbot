@@ -137,7 +137,7 @@ export function LeadsTable({ onOpen, selected, userName }: {
                     <td className="whitespace-nowrap text-ink">{l.videocallAt ? callWhen(l.videocallAt) : ""}</td>
                     <td className="max-w-[340px]">
                       <div className="truncate text-muted">
-                        <span className="text-ink/60">{senderPrefix(l.lastMessageDirection)}</span>{l.lastMessagePreview}
+                        <span className="text-ink/60">{senderPrefix(l.lastMessageDirection, l.lastMessageSender)}</span>{l.lastMessagePreview}
                       </div>
                       <div className="text-[12px] text-muted">{relativeTime(l.lastMessageAt)}</div>
                     </td>

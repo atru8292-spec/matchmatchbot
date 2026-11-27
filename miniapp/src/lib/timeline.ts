@@ -4,7 +4,7 @@ import { stageMeta } from "./stages";
 import type { FunnelStage, MessageSender, TimelineAction } from "./types";
 
 // Подпись исходящего: авто-ответ → «Бот»; ручной → кто из команды написал (Арина / Аня / Рита),
-// если неизвестно — «Вручную». Входящее (сам лид) — без подписи.
+// если неизвестно — «Менеджер». Входящее (сам лид) — без подписи.
 export function messageAuthor(sender: MessageSender, author?: string | null): string | null {
   if (sender === "anna") return tr("tl.bot");
   if (sender === "manager") return author || tr("tl.manual");

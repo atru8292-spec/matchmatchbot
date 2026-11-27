@@ -163,6 +163,8 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
   const reason = escalateLabel(detail.escalateReason);
   const isTg = isTelegramLead(phone);
   const chatLink = isTg ? detail.telegramUrl ?? null : `https://wa.me/${phone.replace(/\D/g, "")}`;
+  // «Отвечает бот / Отвечает менеджер» длинное: на телефоне и в узкой панели — отдельной строкой под именем
+  const switchRow = !embedded || Boolean(compact);
 
   const chat = (
     <Chat
@@ -191,7 +193,7 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
             {compact && <div className="mt-1"><StageBadge stage={detail.funnelStage} label={detail.funnelStageLabel} /></div>}
           </div>
           {!compact && <div className="hidden sm:block"><StageBadge stage={detail.funnelStage} label={detail.funnelStageLabel} /></div>}
-          {!detail.doNotContact && <ModeSwitch mode={detail.mode} disabled={busy} onChange={onMode} />}
+          {!detail.doNotContact && !switchRow && <ModeSwitch mode={detail.mode} disabled={busy} onChange={onMode} />}
           <Menu
             chatLink={chatLink} isTg={isTg} isClient={detail.isClient} stopped={detail.doNotContact}
             onClient={() => (detail.isClient ? wlRemoveM.mutate() : setConfirm("client"))}
@@ -204,6 +206,9 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
             </button>
           )}
         </div>
+        {!detail.doNotContact && switchRow && (
+          <div className="mt-2"><ModeSwitch full mode={detail.mode} disabled={busy} onChange={onMode} /></div>
+        )}
       </header>
 
       {detail.doNotContact ? (
@@ -278,15 +283,16 @@ function Notice({ tone, text, icon, action }: { tone: "danger"; text: string; ic
   );
 }
 
-// Кто ведёт разговор: бот или я. Один переключатель вместо трёх кнопок.
-function ModeSwitch({ mode, disabled, onChange }: { mode: LeadMode; disabled?: boolean; onChange: (m: LeadMode) => void }) {
+// Кто отвечает лиду: бот или менеджер (бот в этом чате молчит). Словами — «Бот / Вручную» было непонятно (2026-11-27).
+function ModeSwitch({ mode, disabled, onChange, full }: { mode: LeadMode; disabled?: boolean; onChange: (m: LeadMode) => void; full?: boolean }) {
   const t = useT();
   return (
-    <div role="radiogroup" aria-label={t("card.whoReplies")} className="flex shrink-0 rounded-control bg-elevated p-0.5">
-      {([["auto", "card.modeBot"], ["manual", "card.modeMe"]] as const).map(([m, labelKey]) => (
-        <button key={m} role="radio" aria-checked={mode === m} disabled={disabled} onClick={() => onChange(m)}
+    <div role="radiogroup" aria-label={t("card.whoReplies")} className={cn("flex shrink-0 rounded-control bg-elevated p-0.5", full && "w-full")}>
+      {([["auto", "card.modeBot", "card.modeBotHint"], ["manual", "card.modeMe", "card.modeMeHint"]] as const).map(([m, labelKey, hintKey]) => (
+        <button key={m} role="radio" aria-checked={mode === m} disabled={disabled} onClick={() => onChange(m)} title={t(hintKey)}
                 className={cn(
-                  "h-8 min-w-[40px] rounded-[0.5rem] px-2.5 text-[13px] font-semibold sm:px-3 transition-colors duration-150 ease-standard",
+                  "h-8 rounded-[0.5rem] px-2.5 text-[13px] font-semibold sm:px-3 transition-colors duration-150 ease-standard",
+                  full && "flex-1",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60",
                   mode === m ? (m === "auto" ? "bg-surface text-primary shadow-soft" : "bg-primary text-on-primary shadow-soft")
                              : "text-muted hover:text-ink",

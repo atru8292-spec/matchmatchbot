@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { fetchBrief, fetchCallItem, fetchLeadDetail, leadActions, setCallOutcome, uploadCallRecording } from "@/lib/api";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { callWhen, dueInDaysCdmx, formatClock, profileLine } from "@/lib/format";
+import { callWhen, dueInDaysCdmx, formatClock, profileLine, senderPrefix } from "@/lib/format";
 import { tr, useT, type Key } from "@/lib/i18n";
 import { stageName } from "@/lib/stages";
 import type { CallOutcome, CallSummary, LeadDetail } from "@/lib/types";
@@ -415,7 +415,7 @@ function PrepLastMessages({ d }: { d: LeadDetail }) {
           <li key={m.id} className="text-[14px] leading-snug">
             <span className="text-muted tabnums">{formatClock(m.createdAt)} </span>
             <span className={m.direction === "inbound" ? "text-ink" : "text-muted"}>
-              {m.direction === "inbound" ? "" : t("format.we")}{m.text}
+              {senderPrefix(m.direction, m.sender, m.author)}{m.text}
             </span>
           </li>
         ))}

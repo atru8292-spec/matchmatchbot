@@ -59,7 +59,7 @@ export function LeadRow({ lead, onOpen, selected }: Props) {
         <span className="mt-0.5 block truncate text-[14px] text-muted">
           {lead.lastMessagePreview ? (
             <>
-              <span className="text-ink/60">{senderPrefix(lead.lastMessageDirection)}</span>
+              <span className="text-ink/60">{senderPrefix(lead.lastMessageDirection, lead.lastMessageSender)}</span>
               {lead.lastMessagePreview}
             </>
           ) : t("leads.noMessages")}
