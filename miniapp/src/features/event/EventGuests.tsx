@@ -35,6 +35,8 @@ const DOT: Record<GuestStatus, string> = {
   paid: "bg-success", going: "bg-info", maybe: "bg-accent-ink", invited: "bg-neutral", attended: "bg-primary", declined: "bg-muted",
 };
 export const guestLabel = (s: GuestStatus) => tr(LABEL[s]);
+// «6000» → «6,000» (в настройках цену пишут как попало: 6000, 6,000, 6 000)
+const money = (v: string) => (/^\d+$/.test(v.trim()) ? Number(v.trim()).toLocaleString("en-US") : v);
 
 function eventDay(date: string): string {
   if (!date) return "";
@@ -207,8 +209,8 @@ function EventCard({ data, left }: { data: Data; left: number | null }) {
             {ev.address && <li className="flex items-center gap-2"><MapPin size={15} className="shrink-0 text-muted" /><span className="truncate">{ev.address}</span></li>}
             {ev.price && (
               <li className="flex items-center gap-2"><Ticket size={15} className="shrink-0 text-muted" />
-                <span className="font-medium">${ev.price} MXN</span>
-                {ev.priceOld && <span className="text-muted line-through">${ev.priceOld}</span>}
+                <span className="font-medium">${money(ev.price)} MXN</span>
+                {ev.priceOld && <span className="text-muted line-through">${money(ev.priceOld)}</span>}
               </li>
             )}
           </ul>
