@@ -729,14 +729,15 @@ def sin_venta(t: "Turno", burbujas: list) -> list:
 
 
 def sin_redoblar_datos(t: "Turno", burbujas: list) -> list:
-    """Данные спросили в прошлом ответе, он на это ничего не дал и звонок не просит (шутит, прощается, спрашивает
-    своё) — вопрос анкеты из ответа модели убираем; если шага не осталось — её лёгкий вопрос о нём (живой стенд
-    2026-11-26: «me retiro de molestarte» → «eres soltero?»). Просит звонок — спросить недостающее можно (её правило)."""
+    """Данные спросили в прошлом ответе (или уже дважды за разговор), он на это ничего не дал и звонок не просит (шутит,
+    прощается, спрашивает своё) — вопрос анкеты из ответа модели убираем кодом, без переписывания; если шага не
+    осталось — её лёгкий вопрос о нём (живой стенд 2026-11-26: «me retiro de molestarte» → «eres soltero?»; живой
+    прогон 2026-11-27: «eres soltero?» в третий раз). Просит звонок — спросить недостающее можно (её правило)."""
     falta = set(agente.faltan_datos(t._lead_q())) & set(_DATOS)
     dio_algo = any(k in (t.mem.get("datos_turno") or {}) or k in t.datos for k in _DATOS)
     previo = (_turnos_bot(t.mem) or [[]])[0]
     if not falta or dio_algo or agente.quiso_llamada(t.mem, t.texto) \
-            or not any(_pide_datos(b, falta) for b in previo):
+            or not (any(_pide_datos(b, falta) for b in previo) or ya_no_pedir_datos(t, falta)):
         return burbujas
     out = []
     for b in burbujas:
@@ -1230,6 +1231,20 @@ def insiste_datos(t: "Turno", falta: set[str]) -> bool:
     return sum(1 for turno in todos[:6] if any(_pide_datos(b, falta) for b in turno)) >= 3   # потолок: 3 из 6 ответов
 
 
+def datos_pedidos_veces(t: "Turno", falta: set[str]) -> int:
+    """Сколько ответов бота (с приветствием) уже просили недостающие данные."""
+    turnos = ([list(t.saludo)] if t.saludo else []) + _turnos_bot(t.mem)
+    return sum(1 for turno in turnos if any(_pide_datos(b, falta) for b in turno))
+
+
+def ya_no_pedir_datos(t: "Turno", falta: set[str]) -> bool:
+    """Данные просили уже дважды, он их не дал и звонок не просил (ни сейчас, ни раньше) — больше не спрашивать,
+    даже коротко. Звонок хочет — спросить недостающее можно: без данных запись не пройдет (ревью 2026-11-27)."""
+    if not falta or any(k in (t.mem.get("datos_turno") or {}) or k in t.datos for k in _DATOS):
+        return False
+    return datos_pedidos_veces(t, falta) >= 2 and not agente.quiso_llamada(t.mem, t.texto)
+
+
 def anketa_bloqueada(t: "Turno") -> str | None:
     """Анкету не спрашивать снова (решение владелицы 2026-11-01): уже ушла (в приветствии или в ответе) — снова только
     когда он сам просит звонок или прошло три ответа без неё; спросили уже дважды — больше не просить, ответить и
@@ -1598,6 +1613,47 @@ _PREF_RE = re.compile(r"\bte\s+gustar[ií]a\b|\bimportante\s+para\s+ti\b|\blo\s+
 _INVITA_LLAMADA_RE = re.compile(r"\b(?:llamada|videollamada)\b[^?]{0,40}\?|\b(?:agendamos|hacemos|tienes\s+tiempo|te\s+parece)"
                                 r"\b[^?]{0,40}\b(?:llamada|videollamada)\b", re.IGNORECASE)
 PREGUNTA_LIGERA = "y para ti que es lo mas importante en una pareja?"
+
+# Как оплатить / купить билет (ивент). Владелица 2026-11-27: «ссылка пусть отправляется, тут нет ограничений, пусть
+# покупают»; живой прогон 2026-11-27: на «¿y cómo pago?» модель после переписываний ответила только «cuantos años tienes?».
+_PAGO_EVENTO_RE = re.compile(
+    r"\bc[oó]mo\s+(?:te\s+|le\s+|se\s+)?(?:pago|pagar|paga|compro|comprar|compra|hago\s+(?:el\s+)?pago)\b|"
+    r"\bc[oó]mo\s+le\s+hago\s+para\s+(?:pagar|comprar)|\bd[oó]nde\s+(?:se\s+)?(?:pago|pagar|paga|compro|comprar|compra)\b|"
+    r"\b(?:quiero|puedo|c[oó]mo\s+puedo|d[oó]nde\s+puedo)\s+(?:comprar|pagar)\b|"
+    r"\b(?:comprar|pagar|apartar)\s+(?:mi\s+|el\s+|un\s+)?(?:boleto|lugar|entrada)\b|"
+    r"\b(?:link|liga|enlace)\s+(?:para\s+(?:pagar|comprar)|de(?:l)?\s+(?:pago|boleto))\b|\bforma\s+de\s+pago\b",
+    re.IGNORECASE)
+
+
+_PAGO_SERVICIO_RE = re.compile(r"\bservicio\b|\bagencia\b|\bb[uú]squeda\b|personalizad|\bmembres[ií]a\b|\bcontrato\b",
+                               re.IGNORECASE)
+
+
+def pide_pago_evento(texto: str, lead: dict, ruta: str, settings: dict) -> bool:
+    """Лид спрашивает, как оплатить / купить билет на ивент (ивент идет, ссылка задана). Про оплату подбора — нет:
+    лид агентства без слов об ивенте сюда не попадает, и «¿cómo pago el servicio?» — тоже нет."""
+    if not _PAGO_EVENTO_RE.search(texto or "") or not (settings.get("event_link") or "").strip():
+        return False
+    if _PAGO_SERVICIO_RE.search(texto or "") and not interes.pregunta_evento(texto or ""):
+        return False
+    if not interes.evento_vigente(settings):
+        return False
+    return ruta == "evento" or interes.pregunta_evento(texto or "") or (
+        ruta != "servicio" and (lead or {}).get("interest") in ("event", "both"))
+
+
+def con_link_boleto(mensajes: list, texto: str, lead: dict, ruta: str, settings: dict) -> list:
+    """Спросил, как оплатить билет, а ссылки в ответе нет — её тексты про билет (со ссылкой) кодом, в конец."""
+    if not pide_pago_evento(texto, lead, ruta, settings):
+        return mensajes
+    link = (settings.get("event_link") or "").strip()
+    if any(isinstance(m, str) and (link in m or "[event_link]" in m) for m in mensajes):
+        return mensajes
+    boleto = [x for x in (agente.render(b, settings) for b in agente.boleto_textos(settings)) if x]
+    boleto = [b for b in boleto if b not in mensajes]
+    if mensajes and isinstance(mensajes[-1], str) and mensajes[-1].rstrip().endswith("?"):
+        return mensajes[:-1] + boleto + mensajes[-1:]
+    return mensajes + boleto
 _DUDA_AGENCIA_RE = re.compile(r"\bcaro\b|\bno\s+s[eé]\s+si\s+(?:esto\s+)?funciona|\bfunciona\s+de\s+verdad|\bes\s+real\b|"
                               r"\bno\s+estoy\s+seguro|\bvale\s+la\s+pena", re.IGNORECASE)
 _PASOS_TEXTO = ("anketa", "anketa_evento", "fotos", "invitacion", "invitacion_corta", "invitacion_evento",
@@ -1654,6 +1710,9 @@ async def paso_que_falta(t: "Turno", burbujas: list[str]) -> str | None:
     falta = antirepeticion.slots_preguntados(paso[0]) & set(_DATOS)
     if falta and insiste_datos(t, falta):
         return None
+    if falta and ya_no_pedir_datos(t, falta):
+        # спросили дважды и он не дал — шагом лёгкий вопрос о нём (если не было недавно), не та же анкета
+        return PREGUNTA_LIGERA if antirepeticion.normalizar(PREGUNTA_LIGERA)[:30] not in nrec else None
     # данные спрашивали в прошлом ответе, а он на это ничего не дал (шутит, спрашивает своё, предлагает час) — кодом
     # не дожимаем, ответ на его сообщение и всё (владелица 2026-11-26: «робот-хвост» анкеты в каждом ответе)
     dio_algo = any(k in (t.mem.get("datos_turno") or {}) or k in t.datos for k in _DATOS)
@@ -2196,6 +2255,11 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     literales = {x for ts in _textos().values() for x in ts} | set(t.suyos)
     mensajes = sin_repetir(sin_pagina_sin_link(list(saludo or []) + sin_emoji_seguido(sin_invertidos(t, burb), mem,
                                                                                          literales)))
+    if mensajes and not t.link:
+        antes = len(mensajes)
+        mensajes = con_link_boleto(mensajes, texto, lead, ruta, settings)
+        if len(mensajes) > antes:
+            meta.setdefault("notas", []).append("boleto: link por código (preguntó cómo pagar)")
     rama = {"evento": "evento", "servicio": "agencia"}.get(ruta, "sin_definir")
     if mensajes and not es_saludo and not es_charla and not t.link and not _DESPIDE_RE.search(texto) \
             and _whatsapp(lead, mem, texto, rama).get("pidelo_ahora") \
