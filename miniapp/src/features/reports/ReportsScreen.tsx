@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { DownloadButton } from "@/components/DownloadButton";
 import { PageHeader } from "@/components/PageHeader";
+import { moneyLine, productLabel, reasonLabel } from "@/features/deals/dealUi";
 import { downloads } from "@/lib/api";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -49,6 +50,17 @@ export function ReportsScreen() {
   });
   const isCurrent = month >= currentMonth();
   const top = data?.funnel[0]?.value || 0;
+  // сделки (план Риты): доля выигранных = купили / (купили + не купили), дни — среднее по купившим
+  const d = data?.deals;
+  const wonAll = d ? d.agency.won + d.event.won : 0;
+  const lostAll = d ? d.agency.lost + d.event.lost : 0;
+  const daysAll = d && wonAll
+    ? (() => {
+        const parts = (["agency", "event"] as const).filter((k) => d[k].daysToClose != null && d[k].won);
+        const w = parts.reduce((a, k) => a + d[k].won, 0);
+        return w ? Math.round((parts.reduce((a, k) => a + d[k].daysToClose! * d[k].won, 0) / w) * 10) / 10 : null;
+      })()
+    : null;
 
   return (
     <div className="pb-6">
@@ -68,13 +80,13 @@ export function ReportsScreen() {
         <EmptyState title={t("common.loadFailed")} action={<Button variant="secondary" size="sm" onClick={() => refetch()}>{t("common.retry")}</Button>} />
       ) : (
         <>
-        {/* главные цифры месяца — строкой, без одинаковых карточек */}
+        {/* главные цифры месяца — строкой, без одинаковых карточек. Деньги — что реально пришло (план Риты) */}
         <dl className="mt-5 flex flex-wrap gap-x-10 gap-y-3">
           {[
-            [t("rep.salesTop"), usd(data.amount)],
-            [t("rep.bought"), String(data.funnel.find((f) => f.key === "bought")?.value ?? 0)],
-            [t("rep.conversion"), top ? `${Math.round(((data.funnel.find((f) => f.key === "bought")?.value ?? 0) / top) * 1000) / 10}%` : "—"],
-            [t("rep.cycle"), data.avgDaysToBuy !== null ? String(data.avgDaysToBuy) : "—"],
+            [t("rep.received"), d ? moneyLine([...d.agency.received, ...d.event.received]) || "$0" : usd(data.amount)],
+            [t("rep.wonDeals"), String(d ? d.agency.won + d.event.won : data.funnel.find((f) => f.key === "bought")?.value ?? 0)],
+            [t("rep.winRate"), d && wonAll + lostAll ? `${Math.round((wonAll * 1000) / (wonAll + lostAll)) / 10}%` : "—"],
+            [t("rep.cycle"), daysAll !== null ? String(daysAll) : data.avgDaysToBuy !== null ? String(data.avgDaysToBuy) : "—"],
           ].map(([k, v]) => (
             <div key={k}>
               <dt className="text-[13px] text-muted">{k}</dt>
@@ -131,8 +143,14 @@ export function ReportsScreen() {
           </section>
 
           <section>
-            <h2 className="pb-2 text-[13px] font-semibold text-muted">{t("rep.whyNot", { n: data.notBought })}</h2>
-            {data.reasons.length ? (
+            <h2 className="pb-2 text-[13px] font-semibold text-muted">{t("rep.whyNot", { n: d ? lostAll : data.notBought })}</h2>
+            {d && d.lostReasons.length ? (
+              <ul className="space-y-1 text-[14px]">
+                {d.lostReasons.map((r) => (
+                  <li key={r.reason} className="flex justify-between gap-3"><span className="text-ink">{reasonLabel(r.reason)}</span><span className="tabnums text-muted">{r.count}</span></li>
+                ))}
+              </ul>
+            ) : data.reasons.length ? (
               <ul className="space-y-1 text-[14px]">
                 {data.reasons.map((r) => (
                   <li key={r.reason} className="flex justify-between gap-3"><span className="text-ink">{r.reason}</span><span className="tabnums text-muted">{r.count}</span></li>
@@ -140,6 +158,36 @@ export function ReportsScreen() {
               </ul>
             ) : <p className="text-[14px] text-muted">{t("rep.noReasons")}</p>}
           </section>
+
+          {d && (
+            <section className="lg:col-span-2">
+              <h2 className="pb-2 text-[13px] font-semibold text-muted">{t("rep.deals")}</h2>
+              <div className="overflow-x-auto rounded-card border border-line bg-surface">
+                <table className="w-full min-w-[720px] text-[14px]">
+                  <thead>
+                    <tr className="text-left text-[12px] text-muted [&>th]:px-3 [&>th]:py-2 [&>th]:font-semibold">
+                      <th>{t("rep.pipeline")}</th><th>{t("rep.won")}</th><th>{t("rep.lost")}</th><th>{t("rep.winRate")}</th>
+                      <th>{t("rep.openNow")}</th><th>{t("rep.value")}</th><th>{t("rep.received")}</th>
+                      <th>{t("rep.callsToClose")}</th><th>{t("rep.daysToClose")}</th><th>{t("rep.newLeadsWon")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(["agency", "event"] as const).map((k) => {
+                      const r = d[k];
+                      return (
+                        <tr key={k} className="border-t border-line tabnums [&>td]:px-3 [&>td]:py-2">
+                          <td className="font-medium text-ink">{productLabel(k)}</td><td>{r.won}</td><td>{r.lost}</td>
+                          <td>{r.winRate != null ? `${r.winRate}%` : "—"}</td><td>{r.open}</td>
+                          <td>{moneyLine(r.value) || "—"}</td><td className="font-medium text-ink">{moneyLine(r.received) || "—"}</td>
+                          <td>{r.callsToClose ?? "—"}</td><td>{r.daysToClose ?? "—"}</td><td>{r.wonNewLeads}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
 
           <section className="lg:col-span-2">
             <h2 className="pb-2 text-[13px] font-semibold text-muted">{t("rep.byMonth")}</h2>

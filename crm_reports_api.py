@@ -37,6 +37,29 @@ def month_bounds(month: Optional[str], now: Optional[datetime] = None) -> tuple[
     return start, end, f"{start.year:04d}-{start.month:02d}"
 
 
+def build_deals(raw: dict | None) -> dict:
+    """Сделки за месяц по воронкам (план Риты): купили / не купили, доля выигранных = купили / (купили + не купили),
+    сумма договоров и реально получено (по валютам), созвонов и дней до покупки, купившие из новых лидов месяца."""
+    raw = raw or {}
+    out: dict = {}
+    for product in ("agency", "event"):
+        per = next((r for r in raw.get("per") or [] if r["product"] == product), {})
+        won, lost = int(per.get("won") or 0), int(per.get("lost") or 0)
+        sp = next((r for r in raw.get("speed") or [] if r["product"] == product), {})
+        money = lambda rows: [{"currency": r["currency"] or "", "amount": float(r["amount"] or 0)}
+                              for r in rows if r["product"] == product]
+        out[product] = {
+            "won": won, "lost": lost, "open": int(per.get("open_now") or 0),
+            "winRate": round(won * 100 / (won + lost), 1) if won + lost else None,
+            "wonNewLeads": int(per.get("won_new_leads") or 0),
+            "value": money(raw.get("value") or []), "received": money(raw.get("received") or []),
+            "daysToClose": round(float(sp["days_to_close"]), 1) if sp.get("days_to_close") is not None else None,
+            "callsToClose": round(float(sp["calls_to_close"]), 1) if sp.get("calls_to_close") is not None else None,
+        }
+    out["lostReasons"] = [{"reason": r["reason"], "count": int(r["n"])} for r in raw.get("reasons") or []]
+    return out
+
+
 def build_report(raw: dict, trend: list[dict], month: str) -> dict:
     """Чистая функция: сырые цифры → ответ отчёта."""
     reached = raw.get("reached") or {}
@@ -67,6 +90,7 @@ def build_report(raw: dict, trend: list[dict], month: str) -> dict:
         "byManager": [{"name": r["name"], "calls": int(r["calls"]), "bought": int(r["bought"])}
                       for r in raw.get("by_manager") or []],
         "trend": [{"month": r["month"], "leads": int(r["leads"]), "bought": int(r["bought"])} for r in trend],
+        "deals": build_deals(raw["deals"]) if raw.get("deals") is not None else None,
     }
 
 
@@ -78,6 +102,12 @@ async def reports(month: Optional[str] = Query(default=None), _: dict = Depends(
     since = datetime(start.year - (start.month <= 5), (start.month - 6) % 12 + 1, 1, tzinfo=CDMX)
     try:
         raw = await db.report_month(start, end)
+        try:
+            raw["deals"] = await db.report_deals(start, end)
+        except Exception:
+            # сделки — отдельный блок: их сбой не роняет весь отчёт (ревью 2026-11-27)
+            logger.exception("report_deals failed — отчёт без сделок")
+            raw["deals"] = None
         trend = await db.report_trend(since)
     except Exception as e:
         logger.exception("GET /reports failed")

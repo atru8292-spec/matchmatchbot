@@ -143,7 +143,13 @@ async def export_report(month: Optional[str] = Query(default=None), _: dict = De
     start, end, label = month_bounds(month)
     since = datetime(start.year - (start.month <= 5), (start.month - 6) % 12 + 1, 1, tzinfo=_CDMX)
     try:
-        rep = build_report(await db.report_month(start, end), await db.report_trend(since), label)
+        raw = await db.report_month(start, end)
+        try:
+            raw["deals"] = await db.report_deals(start, end)
+        except Exception:
+            logger.exception("export_report: сделки не посчитались")
+            raw["deals"] = None
+        rep = build_report(raw, await db.report_trend(since), label)
     except Exception as e:
         await _alert_500("export_report", e)
     total = rep["leads"]["total"] or 0
@@ -167,5 +173,12 @@ async def export_report(month: Optional[str] = Query(default=None), _: dict = De
         ("Почему не купили", ["Причина", "Сколько"], [[r["reason"], r["count"]] for r in rep["reasons"]]),
         ("По менеджерам", ["Кто", "Созвонов", "Купили"], [[m["name"], m["calls"], m["bought"]] for m in rep["byManager"]]),
         ("По месяцам", ["Месяц", "Лиды", "Купили"], [[t["month"], t["leads"], t["bought"]] for t in rep["trend"]]),
+        ("Сделки", ["Воронка", "Купили", "Не купили", "Доля выигранных, %", "В работе сейчас", "Сумма договоров",
+                    "Получено", "Созвонов до покупки", "Дней до покупки", "Купили из новых лидов месяца"],
+         [[{"agency": "Подбор", "event": "Ивент"}[k], d["won"], d["lost"], d["winRate"], d["open"],
+           ", ".join(f"{m['amount']:,.0f} {m['currency']}" for m in d["value"]),
+           ", ".join(f"{m['amount']:,.0f} {m['currency']}" for m in d["received"]),
+           d["callsToClose"], d["daysToClose"], d["wonNewLeads"]]
+          for k, d in ((k, rep["deals"][k]) for k in ("agency", "event"))] if rep.get("deals") else []),
     ]
     return xlsx_response(sheets, f"report-{label}.xlsx")

@@ -719,6 +719,9 @@ class TestOutcome:
         monkeypatch.setattr(db, "get_lead_call", m["get"])
         monkeypatch.setattr(db, "set_funnel_stage", m["stage"])
         monkeypatch.setattr(db, "log_manager_action", m["log"])
+        import deals
+        m["deal"] = AsyncMock()
+        monkeypatch.setattr(deals, "record_result_safe", m["deal"])
         return m
 
     @pytest.mark.parametrize("outcome,interest,stage", [

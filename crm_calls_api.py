@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 import calls
 import crm_auth
+import deals
 import db
 import escalation
 from mini_api import _actor, _alert_500, _iso, _norm_phone, _team_name
@@ -268,6 +269,12 @@ async def set_call_outcome(phone: str, body: OutcomeIn, user: dict = Depends(req
         stage = calls.outcome_stage(body.outcome, lead.get("interest"))
         if stage:
             await db.set_funnel_stage(stored, stage, meta={"source": "call_outcome", "call_id": row["id"]})
+        # сделка (план Риты): купил → won, не купил → lost с причиной, остальное — сделка в работе
+        result = {"bought": "won", "not_bought": "lost"}.get(body.outcome, "open")
+        await deals.record_result_safe(
+            stored, result=result, lead=lead, amount=amount if result == "won" else None, currency=currency,
+            reason=fields["outcome_reason"], owner=_follow_up_assignee(lead, None), by=_team_name(user),
+            source="call")
         await db.log_manager_action(stored, "call_outcome", _actor(user),
                                     meta={"outcome": body.outcome, "call_id": row["id"]})
     except HTTPException:

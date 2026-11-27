@@ -126,6 +126,9 @@ async def confirm_payment(phone: str, target_stage: str, source: str = "manual")
     # set_funnel_stage возвращает True только если стадия РЕАЛЬНО сменилась. Приглашение
     # шлём лишь на первом подтверждении — защита от двойного клика/повторного вебхука Stripe.
     changed = await db.set_funnel_stage(phone, target_stage, meta={"payment": source})
+    if target_stage in ("event_attended", "client_agency"):
+        # сделка — и при повторе: record_payment сам не задваивает (оплата после итога «купил» — та же сделка)
+        await _deal_paid(phone, target_stage, source)
     if changed and target_stage == "event_attended":
         await maybe_send_invitation(phone)
         await _add_to_guest_list(phone)
@@ -134,6 +137,32 @@ async def confirm_payment(phone: str, target_stage: str, source: str = "manual")
         await event_guests.paid_automatically(phone, source)
     logger.info("оплата подтверждена [%s] → %s (source=%s, changed=%s)",
                 phone, target_stage, source, changed)
+
+
+async def _deal_paid(phone: str, target_stage: str, source: str) -> None:
+    """Сделка по оплате (план Риты): билет — сделка «ивент» купил, оплачено = цена билета, дата ивента;
+    агентство — сделка «подбор» купил, дата оплаты (сумму вписывают в CRM). Сбой не ломает оплату."""
+    import deals
+    try:
+        if target_stage == "event_attended":
+            s = await db.get_settings(["event_date", "event_price_nonmember", "event_price_member"])
+            price = deals.parse_money(s.get("event_price_nonmember") or s.get("event_price_member"))
+            ev = None
+            try:
+                ev = datetime.strptime((s.get("event_date") or "").strip(), "%Y-%m-%d").date()
+            except ValueError:
+                pass
+            await deals.record_payment(phone, product="event", amount=price, currency="MXN", event_date=ev,
+                                       by=f"оплата ({source})", source="payment")
+        else:
+            await deals.record_payment(phone, product="agency", by=f"оплата ({source})", source="payment")
+    except Exception as e:
+        # оплата уже подтверждена — сбой сделки её не ломает: лог + техалерт, сделку можно поправить в CRM
+        logger.exception("сделка по оплате не записалась [%s]", phone)
+        try:
+            await escalation.notify_error("actions.deal_paid", repr(e), phone)
+        except Exception:
+            logger.exception("алерт о сделке не ушёл [%s]", phone)
 
 
 async def save_anketa_if_complete(phone: str) -> bool:

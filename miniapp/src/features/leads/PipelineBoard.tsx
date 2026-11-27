@@ -10,7 +10,7 @@ import { fetchPipeline, setStage } from "@/lib/api";
 import { ClientPrompt, parseAmount } from "@/features/calls/callUi";
 import { callWhen, initials, profileLine, relativeTime, waitedLabel, waitedTone } from "@/lib/format";
 import { getLang, useT, type Key } from "@/lib/i18n";
-import type { Lead, PipelineColumn } from "@/lib/types";
+import type { FunnelStage, Lead, PipelineColumn } from "@/lib/types";
 
 const WAIT = { calm: "text-muted", warn: "text-accent-ink", late: "text-danger" } as const;
 
@@ -39,8 +39,8 @@ export function PipelineBoard({ onOpen, selected }: { onOpen: (phone: string) =>
   const [clientAsk, setClientAsk] = useState<string | null>(null);
 
   const move = useMutation({
-    mutationFn: (v: { phone: string; col: PipelineColumn; reason?: string; amount?: number }) =>
-      setStage(v.phone, v.col.stage, { reason: v.reason, amount: v.amount }),
+    mutationFn: (v: { phone: string; col: PipelineColumn; reason?: string; amount?: number; stage?: FunnelStage }) =>
+      setStage(v.phone, v.stage ?? v.col.stage, { reason: v.reason, amount: v.amount }),
     onMutate: async (v) => {
       await qc.cancelQueries({ queryKey: ["pipeline"] });
       const prev = qc.getQueryData<PipelineColumn[]>(KEY);
@@ -55,7 +55,10 @@ export function PipelineBoard({ onOpen, selected }: { onOpen: (phone: string) =>
       return { prev };
     },
     onError: (_e, _v, ctx) => { if (ctx?.prev) qc.setQueryData(KEY, ctx.prev); },
-    onSettled: () => { qc.invalidateQueries({ queryKey: ["pipeline"] }); qc.invalidateQueries({ queryKey: ["leads"] }); },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["pipeline"] }); qc.invalidateQueries({ queryKey: ["leads"] });
+      qc.invalidateQueries({ queryKey: ["deals"] }); qc.invalidateQueries({ queryKey: ["report"] });
+    },
   });
 
   const drop = (col: PipelineColumn) => {
@@ -146,11 +149,13 @@ export function PipelineBoard({ onOpen, selected }: { onOpen: (phone: string) =>
 
 function ResultDialog({ ask, pending, onClose, onSave }: {
   ask: { lead: Lead; col: PipelineColumn }; pending: boolean; onClose: () => void;
-  onSave: (extra: { reason?: string; amount?: number }) => void;
+  onSave: (extra: { reason?: string; amount?: number; stage?: FunnelStage }) => void;
 }) {
   const t = useT();
   const bought = ask.col.key === "bought";
   const [v, setV] = useState("");
+  // что купил — подбор или билет (сделка в своей воронке, план Риты); по умолчанию — по интересу
+  const [what, setWhat] = useState<"agency" | "event">(ask.lead.interest === "event" ? "event" : "agency");
   const who = ask.lead.name || t("common.lead");
   return (
     <Dialog.Root open onOpenChange={(o) => !o && onClose()}>
@@ -160,6 +165,16 @@ function ResultDialog({ ask, pending, onClose, onSave }: {
           <Dialog.Title className="font-display text-lg font-semibold text-ink">
             {bought ? t("board.bought", { name: who }) : t("board.notBought", { name: who })}
           </Dialog.Title>
+          {bought && (
+            <div className="mt-4 flex gap-1.5">
+              {(["agency", "event"] as const).map((p) => (
+                <button key={p} type="button" aria-pressed={what === p} onClick={() => setWhat(p)}
+                        className={cn("h-8 rounded-full border px-3 text-[13px] font-medium", what === p ? "border-ink bg-ink text-paper" : "border-line text-ink hover:border-ink/40")}>
+                  {t(p === "agency" ? "deal.p.agency" : "deal.p.event")}
+                </button>
+              ))}
+            </div>
+          )}
           <label className="mt-4 block">
             <span className="mb-1 block text-sm text-muted">{bought ? t("common.amountOpt") : t("common.whyOpt")}</span>
             <input autoFocus value={v} onChange={(e) => setV(e.target.value)} inputMode={bought ? "decimal" : "text"}
@@ -169,7 +184,7 @@ function ResultDialog({ ask, pending, onClose, onSave }: {
           <div className="mt-5 flex justify-end gap-2">
             <Button variant="secondary" size="sm" onClick={onClose}>{t("common.cancel")}</Button>
             <Button size="sm" disabled={pending} onClick={() => onSave(bought
-              ? { amount: parseAmount(v) }
+              ? { amount: parseAmount(v), stage: what === "event" ? "event_attended" : "client_agency" }
               : { reason: v.trim() || undefined })}>
               {pending ? <Loader2 size={16} className="animate-spin" /> : t("common.save")}
             </Button>

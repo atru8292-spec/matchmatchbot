@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 import db
+import deals
 import escalation
 import funnel
 from mini_auth import require_admin
@@ -42,6 +43,11 @@ _NEG_RE = re.compile(r"\b(no|sin|не|нет)\b", re.IGNORECASE)
 def _norm_phone(phone: str) -> str:
     import mini_api
     return mini_api._norm_phone(phone)
+
+
+def _team_name_of(user: dict) -> str | None:
+    import mini_api
+    return mini_api._team_name(user)
 
 
 def _actor(user: dict) -> str:
@@ -85,7 +91,7 @@ class StageIn(BaseModel):
 
 @router.put("/lead/{phone}/stage")
 async def set_stage(phone: str, body: StageIn, user: dict = Depends(require_admin)) -> dict:
-    """Перенос лида в этап. «Купил»/«Не купил» — ещё и итог сделки (сумма/причина) в extra_data.deal."""
+    """Перенос лида в этап. «Купил»/«Не купил» — ещё и сделка (таблица deals: сумма/причина, deals.record_result)."""
     if body.stage not in funnel.FUNNEL_STAGES:
         raise HTTPException(status_code=422, detail="unknown stage")
     if body.amount is not None and (body.amount < 0 or body.amount > 10_000_000):
@@ -104,9 +110,11 @@ async def set_stage(phone: str, body: StageIn, user: dict = Depends(require_admi
             meta["amount"] = body.amount
         changed = await db.set_funnel_stage(p, body.stage, meta)
         if body.stage in ("client_agency", "event_attended", "lost"):
-            await db.set_deal(p, {"result": "bought" if body.stage != "lost" else "not_bought",
-                                  "amount": body.amount, "reason": (body.reason or None) and body.reason[:300],
-                                  "by": actor, "at": datetime.now(timezone.utc).isoformat()})
+            # сделка (план Риты, 2026-11-27): клиент агентства → подбор, билет → ивент, не купил — по интересу
+            product = {"client_agency": "agency", "event_attended": "event"}.get(body.stage)
+            await deals.record_result_safe(
+                p, result="lost" if body.stage == "lost" else "won", lead=lead, product=product,
+                amount=body.amount, reason=body.reason, by=_team_name_of(user), source="pipeline")
         await db.log_manager_action(p, "stage", actor, meta={"stage": body.stage, **{k: v for k, v in meta.items() if k in ("reason", "amount")}})
     except HTTPException:
         raise

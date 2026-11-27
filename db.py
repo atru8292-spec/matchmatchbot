@@ -2750,3 +2750,170 @@ async def list_past_calls(now: datetime, *, limit: int = 100, offset: int = 0,
         raise
     rows = [dict(r) for r in rows]
     return rows[:limit], len(rows) > limit
+
+
+# ===== Сделки (план Риты, 2026-11-27; migrations/010_crm_deals.sql) =====
+# Таблица deals: одна строка — одна продажа человеку в одной воронке (event — билет на ивент,
+# agency — подбор). У лида может быть несколько сделок. amount — сумма договора/билета,
+# paid_amount — сколько реально оплачено (отчёт считает деньги по нему).
+
+DEAL_COLUMNS = frozenset({"product", "amount", "currency", "status", "paid_amount", "paid_at", "lost_reason",
+                          "owner", "event_date", "closed_at", "stage_changed_at", "notes", "payment_method",
+                          "created_by"})
+DEAL_OPEN = ("open", "proposal", "contract", "deferred")
+
+_DEAL_SELECT = (
+    "SELECT d.id, d.lead_phone, d.product, d.amount, d.currency, d.status, d.paid_amount, d.paid_at, "
+    "d.lost_reason, d.owner, d.event_date, d.closed_at, d.stage_changed_at, d.notes, d.created_by, "
+    "d.created_at, d.updated_at, l.name AS lead_name, l.whatsapp_name AS lead_whatsapp_name, "
+    "l.age AS lead_age, l.profession AS lead_profession, l.city AS lead_city "
+    "FROM deals d LEFT JOIN leads l ON l.phone = d.lead_phone "
+)
+
+
+async def list_lead_deals(phone: str) -> list[dict]:
+    """Все сделки лида: открытые сверху, потом свежие."""
+    try:
+        rows = await _get_pool().fetch(
+            _DEAL_SELECT + "WHERE d.lead_phone = $1 "
+            "ORDER BY (d.status = ANY($2::text[])) DESC, d.created_at DESC", phone, list(DEAL_OPEN))
+    except Exception:
+        logger.exception("list_lead_deals failed: phone=%s", phone)
+        raise
+    return [dict(r) for r in rows]
+
+
+async def get_deal(deal_id: str) -> dict | None:
+    try:
+        row = await _get_pool().fetchrow(_DEAL_SELECT + "WHERE d.id = $1::uuid", deal_id)
+    except Exception:
+        logger.exception("get_deal failed: id=%s", deal_id)
+        raise
+    return dict(row) if row else None
+
+
+async def find_open_deal(phone: str, product: str | None = None) -> dict | None:
+    """Последняя незакрытая сделка лида (этого продукта, если задан)."""
+    args: list = [phone, list(DEAL_OPEN)]
+    where = "d.lead_phone = $1 AND d.status = ANY($2::text[])"
+    if product:
+        args.append(product)
+        where += " AND d.product = $3"
+    try:
+        row = await _get_pool().fetchrow(_DEAL_SELECT + f"WHERE {where} ORDER BY d.created_at DESC LIMIT 1", *args)
+    except Exception:
+        logger.exception("find_open_deal failed: phone=%s", phone)
+        raise
+    return dict(row) if row else None
+
+
+async def create_deal(phone: str, product: str, **fields) -> dict:
+    bad = set(fields) - DEAL_COLUMNS
+    if bad:
+        raise ValueError(f"unknown deal columns: {bad}")
+    cols = ["lead_phone", "product"] + list(fields)
+    vals = [phone, product] + list(fields.values())
+    ph = ", ".join(f"${i}" for i in range(1, len(vals) + 1))
+    try:
+        row = await _get_pool().fetchrow(
+            f"INSERT INTO deals ({', '.join(cols)}) VALUES ({ph}) RETURNING id", *vals)
+    except Exception:
+        logger.exception("create_deal failed: phone=%s product=%s", phone, product)
+        raise
+    return await get_deal(str(row["id"]))
+
+
+async def update_deal(deal_id: str, **fields) -> dict | None:
+    bad = set(fields) - DEAL_COLUMNS
+    if bad:
+        raise ValueError(f"unknown deal columns: {bad}")
+    if not fields:
+        return await get_deal(deal_id)
+    sets = ", ".join(f"{c} = ${i}" for i, c in enumerate(fields, start=2))
+    try:
+        row = await _get_pool().fetchrow(
+            f"UPDATE deals SET {sets}, updated_at = now() WHERE id = $1::uuid RETURNING id",
+            deal_id, *fields.values())
+    except Exception:
+        logger.exception("update_deal failed: id=%s fields=%s", deal_id, list(fields))
+        raise
+    return await get_deal(deal_id) if row else None
+
+
+async def delete_deal(deal_id: str) -> bool:
+    try:
+        row = await _get_pool().fetchrow("DELETE FROM deals WHERE id = $1::uuid RETURNING id", deal_id)
+    except Exception:
+        logger.exception("delete_deal failed: id=%s", deal_id)
+        raise
+    return row is not None
+
+
+async def list_deals(product: str, *, limit: int = 300) -> list[dict]:
+    """Доска сделок одной воронки: открытые — все, закрытые (купил/не купил) — за последние 90 дней."""
+    try:
+        pool = _get_pool()
+        # открытые — все (лимит только закрытым, иначе старые открытые молча пропадали с доски — ревью)
+        rows = list(await pool.fetch(
+            _DEAL_SELECT + "WHERE d.product = $1 AND d.status = ANY($2::text[]) "
+            "ORDER BY COALESCE(d.stage_changed_at, d.created_at) DESC LIMIT 5000", product, list(DEAL_OPEN)))
+        rows += await pool.fetch(
+            _DEAL_SELECT + "WHERE d.product = $1 AND NOT (d.status = ANY($2::text[])) "
+            "AND d.closed_at > now() - interval '90 days' "
+            "ORDER BY d.closed_at DESC LIMIT $3", product, list(DEAL_OPEN), limit)
+    except Exception:
+        logger.exception("list_deals failed: product=%s", product)
+        raise
+    return [dict(r) for r in rows]
+
+
+async def list_deals_export(product: str | None = None) -> list[dict]:
+    args: list = []
+    where = ""
+    if product:
+        args.append(product)
+        where = "WHERE d.product = $1 "
+    try:
+        rows = await _get_pool().fetch(_DEAL_SELECT + where + "ORDER BY d.created_at DESC LIMIT 20000", *args)
+    except Exception:
+        logger.exception("list_deals_export failed")
+        raise
+    return [dict(r) for r in rows]
+
+
+async def report_deals(start, end) -> dict:
+    """Сделки за месяц [start, end) по воронкам — для отчёта (метрики из плана Риты):
+    купили/не купили по дате закрытия, сумма договоров, реально получено (по дате оплаты),
+    созвонов до покупки, дней от первого сообщения до покупки, купившие из новых лидов месяца, причины."""
+    pool = _get_pool()
+    try:
+        per = [dict(r) for r in await pool.fetch(
+            "SELECT product, "
+            " count(*) FILTER (WHERE status = 'won' AND closed_at >= $1 AND closed_at < $2) AS won, "
+            " count(*) FILTER (WHERE status = 'lost' AND closed_at >= $1 AND closed_at < $2) AS lost, "
+            " count(*) FILTER (WHERE status = ANY($3::text[])) AS open_now, "
+            " count(*) FILTER (WHERE status = 'won' AND closed_at >= $1 AND closed_at < $2 "
+            "   AND EXISTS (SELECT 1 FROM leads l WHERE l.phone = deals.lead_phone "
+            "   AND l.created_at >= $1 AND l.created_at < $2)) AS won_new_leads "
+            "FROM deals GROUP BY product", start, end, list(DEAL_OPEN))]
+        value = [dict(r) for r in await pool.fetch(
+            "SELECT product, COALESCE(currency, '') AS currency, sum(amount) AS amount FROM deals "
+            "WHERE status = 'won' AND closed_at >= $1 AND closed_at < $2 AND amount IS NOT NULL "
+            "GROUP BY 1, 2", start, end)]
+        received = [dict(r) for r in await pool.fetch(
+            "SELECT product, COALESCE(currency, '') AS currency, sum(paid_amount) AS amount FROM deals "
+            "WHERE paid_at >= $1 AND paid_at < $2 AND paid_amount IS NOT NULL GROUP BY 1, 2", start, end)]
+        speed = [dict(r) for r in await pool.fetch(
+            "SELECT d.product, "
+            " avg(EXTRACT(epoch FROM d.closed_at - l.created_at) / 86400) AS days_to_close, "
+            " avg((SELECT count(*) FROM lead_calls c WHERE c.lead_phone = d.lead_phone AND c.call_at <= d.closed_at "
+            "      AND c.outcome IS DISTINCT FROM 'no_show' AND c.outcome IS DISTINCT FROM 'rescheduled')) AS calls_to_close "
+            "FROM deals d JOIN leads l ON l.phone = d.lead_phone "
+            "WHERE d.status = 'won' AND d.closed_at >= $1 AND d.closed_at < $2 GROUP BY d.product", start, end)]
+        reasons = [dict(r) for r in await pool.fetch(
+            "SELECT COALESCE(lost_reason, 'other') AS reason, count(*) AS n FROM deals "
+            "WHERE status = 'lost' AND closed_at >= $1 AND closed_at < $2 GROUP BY 1 ORDER BY 2 DESC", start, end)]
+    except Exception:
+        logger.exception("report_deals failed: %s..%s", start, end)
+        raise
+    return {"per": per, "value": value, "received": received, "speed": speed, "reasons": reasons}

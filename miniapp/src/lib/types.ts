@@ -327,7 +327,44 @@ export interface MonthReport {
   reasons: { reason: string; count: number }[];
   byManager: { name: string; calls: number; bought: number }[];
   trend: { month: string; leads: number; bought: number }[];
+  deals?: ReportDeals;
 }
+
+// ===== Сделки (план Риты, 2026-11-27) =====
+export type DealProduct = "agency" | "event";
+export type DealStatus = "open" | "proposal" | "contract" | "won" | "lost" | "deferred";
+export type LostReason = "price" | "timing" | "competitor" | "not_interested" | "no_response" | "not_qualified" | "other";
+export interface Deal {
+  id: string;
+  phone: string;
+  product: DealProduct;
+  status: DealStatus;
+  amount: number | null;
+  currency: string | null;
+  paidAmount: number | null;
+  paidAt: string | null;
+  lostReason: LostReason | null;
+  owner: string | null;
+  eventDate: string | null;
+  closedAt: string | null;
+  stageChangedAt: string | null;
+  notes: string | null;
+  createdAt: string | null;
+  createdBy: string | null;
+  lead: { name: string | null; age: number | null; profession: string | null; city: string | null };
+}
+export interface DealsBoard {
+  product: DealProduct;
+  stages: DealStatus[];
+  totals: Record<DealStatus, { count: number; amounts: Money[] }>;
+  deals: Deal[];
+}
+export interface Money { currency: string; amount: number }
+export interface ReportDealsLine {
+  won: number; lost: number; open: number; winRate: number | null; wonNewLeads: number;
+  value: Money[]; received: Money[]; daysToClose: number | null; callsToClose: number | null;
+}
+export interface ReportDeals { agency: ReportDealsLine; event: ReportDealsLine; lostReasons: { reason: LostReason; count: number }[] }
 
 // ===== Новый лид руками (2026-11-27) =====
 export type CameFrom = "instagram" | "referral" | "event" | "telegram" | "whatsapp" | "other";

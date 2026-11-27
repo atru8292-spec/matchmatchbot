@@ -7,6 +7,7 @@ import { STAGES, stageMeta } from "./stages";
 import type {
   EventSettings, FunnelStage, Lead, LeadDetail, LeadsPage, LeadsQuery, Stats, TimelineItem, WhitelistClient,
   EventGuests, PastCall,
+  Deal, DealsBoard, DealProduct,
 } from "./types";
 
 // VITE_USE_MOCKS=1 — оффлайн-разработка и скриншоты (npm run dev); в сборке для прода — false
@@ -316,4 +317,35 @@ export function mockPastCalls(): { calls: PastCall[]; hasMore: boolean } {
     ],
     hasMore: false,
   };
+}
+
+// ===== сделки (2026-11-27) =====
+function mkDeal(i: number, product: DealProduct, status: Deal["status"], name: string, amount: number | null,
+                paid: number | null = null, lost: Deal["lostReason"] = null): Deal {
+  const ago = (d: number) => new Date(Date.now() - d * 86400_000).toISOString();
+  return {
+    id: `d${product}${i}`, phone: `wa_52155222222${i}`, product, status, amount,
+    currency: product === "event" ? "MXN" : "USD", paidAmount: paid, paidAt: paid ? ago(i) : null,
+    lostReason: lost, owner: i % 2 ? "Рита" : "Аня", eventDate: product === "event" ? "2026-12-09" : null,
+    closedAt: status === "won" || status === "lost" ? ago(i) : null, stageChangedAt: ago(i), notes: null,
+    createdAt: ago(i + 5), createdBy: "Аня", lead: { name, age: 38 + i, profession: ["Abogado", "Empresario", "Médico"][i % 3], city: "CDMX" },
+  };
+}
+export function mockDealsBoard(product: DealProduct): DealsBoard {
+  const deals = product === "agency" ? [
+    mkDeal(1, "agency", "open", "Carlos Mendoza", null), mkDeal(2, "agency", "open", "Héctor Vidal", 10000),
+    mkDeal(3, "agency", "proposal", "Ricardo Salinas", 15000), mkDeal(4, "agency", "contract", "Jorge Navarro", 12000),
+    mkDeal(5, "agency", "won", "Sergio Pineda", 10000, 5000), mkDeal(6, "agency", "lost", "Tomás Aguilar", 10000, null, "price"),
+    mkDeal(7, "agency", "deferred", "Luis Prieto", null),
+  ] : [
+    mkDeal(1, "event", "open", "Miguel Ángel Torres", 6000), mkDeal(2, "event", "won", "Javier Ortega", 6000, 6000),
+    mkDeal(3, "event", "won", "Andrés Castillo", 6000, 6000), mkDeal(4, "event", "lost", "Pablo Herrera", 6000, null, "timing"),
+  ];
+  const stages: Deal["status"][] = product === "event" ? ["open", "won", "lost", "deferred"] : ["open", "proposal", "contract", "won", "lost", "deferred"];
+  const totals = Object.fromEntries(stages.map((s) => [s, { count: 0, amounts: [] }])) as unknown as DealsBoard["totals"];
+  deals.forEach((d) => { totals[d.status].count += 1; if (d.amount) totals[d.status].amounts.push({ currency: d.currency || "", amount: d.amount }); });
+  return { product, stages, totals, deals };
+}
+export function mockLeadDeals(_phone: string): Deal[] {
+  return [mkDeal(3, "agency", "proposal", "Carlos Mendoza", 15000), mkDeal(2, "event", "won", "Carlos Mendoza", 6000, 6000)];
 }

@@ -10,6 +10,7 @@ import { locale, useT, type Key } from "@/lib/i18n";
 import type { LeadDetail, TimelineItem } from "@/lib/types";
 import { OutcomeDialog, PrepDialog, UploadRecording } from "@/features/calls/callUi";
 import { LeadProfile } from "./LeadProfile";
+import { DealsBlock } from "@/features/deals/DealsBlock";
 
 // Имена — это значения поля owner на сервере (данные), не переводим.
 const TEAM = HANDLERS;   // кто ведёт: Аня и Рита (lib/team.ts)
@@ -20,6 +21,7 @@ export function LeadSide({ lead }: { lead: LeadDetail }) {
     <div className="space-y-5">
       <CallBlock lead={lead} />
       <OwnerBlock lead={lead} />
+      <DealsBlock lead={lead} />
       <TasksBlock lead={lead} />
       <LeadProfile lead={lead} />
     </div>

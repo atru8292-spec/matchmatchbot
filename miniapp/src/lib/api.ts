@@ -6,7 +6,7 @@
 import { tr } from "./i18n";
 import { initTelegram } from "./telegram";
 import {
-  mockClients, mockEventGuests, mockGetEvent, mockLeadDetail, mockLeads, mockLeadsCsv, mockPastCalls, mockSetEvent, mockStats, USE_MOCKS,
+  mockClients, mockDealsBoard, mockEventGuests, mockGetEvent, mockLeadDeals, mockLeadDetail, mockLeads, mockLeadsCsv, mockPastCalls, mockSetEvent, mockStats, USE_MOCKS,
 } from "./mock";
 import type {
   FunnelStage, PipelineColumn, MonthReport,
@@ -14,6 +14,7 @@ import type {
   EventMediaItem, EventSettings, LeadDetail, LeadsPage, LeadsQuery, Stats,
   TestChatRequest, TestChatResponse, TestNumber, TimelineItem, WhitelistClient,
   EventGuests, GuestStatus, NewLeadInput, NewLeadResult, PastCall,
+  Deal, DealProduct, DealStatus, DealsBoard, LostReason,
 } from "./types";
 
 const BASE = (import.meta as any).env?.VITE_API_BASE ?? "/api/mini";
@@ -62,7 +63,7 @@ async function apiFetch<T>(path: string, params?: Record<string, unknown>): Prom
 }
 
 // Мутация (POST/DELETE) с JSON-телом. Заголовок авторизации — как в apiFetch.
-async function apiSend<T>(path: string, method: "POST" | "PUT" | "DELETE", body?: unknown): Promise<T> {
+async function apiSend<T>(path: string, method: "POST" | "PUT" | "PATCH" | "DELETE", body?: unknown): Promise<T> {
   const url = new URL(BASE + path, window.location.origin);
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   Object.assign(headers, authHeaders());
@@ -353,6 +354,7 @@ export const downloads = {
   pastCalls: () => downloadExport("/calls/past/export", {}, "calls.xlsx"),
   clients: (kind?: "clients" | "contacts") => downloadExport("/whitelist/export", { kind }, "clients.xlsx"),
   report: (month: string) => downloadExport("/reports/export", { month }, `report-${month}.xlsx`),
+  deals: (product?: DealProduct) => downloadExport("/deals/export", { product }, "deals.xlsx"),
 };
 
 // Скачать CSV текущей отфильтрованной выборки (те же фильтры, что на экране «Лиды»).
@@ -543,6 +545,13 @@ export async function fetchReport(month: string): Promise<MonthReport> {
       avgDaysToBuy: 9.5, reasons: [{ reason: "дорого", count: 3 }, { reason: "не сейчас", count: 2 }, { reason: "пропал", count: 1 }],
       byManager: [{ name: "Аня", calls: 6, bought: 2 }, { name: "Рита", calls: 4, bought: 1 }],
       trend: [{ month: "2026-09", leads: 198, bought: 1 }, { month: "2026-10", leads: 246, bought: 2 }, { month: "2026-11", leads: 129, bought: 3 }],
+      deals: {
+        agency: { won: 2, lost: 3, open: 5, winRate: 40, wonNewLeads: 1, value: [{ currency: "USD", amount: 25000 }],
+                  received: [{ currency: "USD", amount: 15000 }], daysToClose: 18.5, callsToClose: 1.5 },
+        event: { won: 6, lost: 1, open: 2, winRate: 85.7, wonNewLeads: 4, value: [{ currency: "MXN", amount: 36000 }],
+                 received: [{ currency: "MXN", amount: 36000 }], daysToClose: 6, callsToClose: 0.3 },
+        lostReasons: [{ reason: "price", count: 2 }, { reason: "timing", count: 1 }, { reason: "no_response", count: 1 }],
+      },
     };
   }
   return apiFetch<MonthReport>("/reports", { month });
@@ -572,4 +581,35 @@ export async function setEventCapacity(capacity: number | null): Promise<void> {
 export async function fetchPastCalls(offset = 0): Promise<{ calls: PastCall[]; hasMore: boolean }> {
   if (USE_MOCKS) return mockPastCalls();
   return apiFetch<{ calls: PastCall[]; hasMore: boolean }>("/calls/past", { offset });
+}
+
+// ===== Сделки (план Риты, 2026-11-27) =====
+export interface DealPatch {
+  status?: DealStatus; amount?: number | null; currency?: string | null; paidAmount?: number | null;
+  paidAt?: string | null; lostReason?: LostReason | null; owner?: string | null; notes?: string | null; eventDate?: string | null;
+}
+
+export async function fetchLeadDeals(phone: string): Promise<Deal[]> {
+  if (USE_MOCKS) return mockLeadDeals(phone);
+  return (await apiFetch<{ deals: Deal[] }>(`/lead/${encodeURIComponent(phone)}/deals`)).deals;
+}
+
+export async function createDeal(phone: string, body: { product: DealProduct; amount?: number; status?: DealStatus; eventDate?: string; owner?: string | null }): Promise<Deal> {
+  if (USE_MOCKS) return { ...mockLeadDeals(phone)[0], id: String(Date.now()), product: body.product, status: body.status ?? "open", amount: body.amount ?? null };
+  return (await apiSend<{ deal: Deal }>(`/lead/${encodeURIComponent(phone)}/deals`, "POST", body)).deal;
+}
+
+export async function patchDeal(id: string, patch: DealPatch): Promise<Deal> {
+  if (USE_MOCKS) return { ...mockLeadDeals("x")[0], id, ...patch } as Deal;
+  return (await apiSend<{ deal: Deal }>(`/deals/${encodeURIComponent(id)}`, "PATCH", patch)).deal;
+}
+
+export async function deleteDeal(id: string): Promise<void> {
+  if (USE_MOCKS) return;
+  await apiSend(`/deals/${encodeURIComponent(id)}`, "DELETE");
+}
+
+export async function fetchDealsBoard(product: DealProduct): Promise<DealsBoard> {
+  if (USE_MOCKS) return mockDealsBoard(product);
+  return apiFetch<DealsBoard>("/deals", { product });
 }

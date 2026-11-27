@@ -163,7 +163,11 @@ async def test_pago_ivent_marca_pagado(monkeypatch):
     monkeypatch.setattr(db, "get_settings", AsyncMock(return_value={"event_date": "2026-12-09"}))
     sg = AsyncMock(return_value=True)
     monkeypatch.setattr(db, "set_event_guest", sg)
+    import deals
+    rec = AsyncMock()
+    monkeypatch.setattr(deals, "record_payment", rec)
     await actions.confirm_payment("wa_5215500000001", "event_attended", source="stripe")
+    assert rec.call_args.kwargs["product"] == "event" and str(rec.call_args.kwargs["event_date"]) == "2026-12-09"
     phone, date, guest = sg.call_args.args
     assert (phone, date, guest["status"]) == ("wa_5215500000001", "2026-12-09", "paid")
 
@@ -175,6 +179,8 @@ async def test_pago_ivent_fallo_lista_no_rompe(monkeypatch):
     monkeypatch.setattr(actions, "_add_to_guest_list", AsyncMock())
     monkeypatch.setattr(db, "get_settings", AsyncMock(return_value={"event_date": "2026-12-09"}))
     monkeypatch.setattr(db, "set_event_guest", AsyncMock(side_effect=RuntimeError("db")))
+    import deals
+    monkeypatch.setattr(deals, "record_payment", AsyncMock())
     alert = AsyncMock()
     import escalation
     monkeypatch.setattr(escalation, "notify_error", alert)

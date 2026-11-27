@@ -39,22 +39,27 @@ def test_pipeline_columnas(client, monkeypatch):
 
 
 def test_stage_compro_guarda_trato(client, monkeypatch):
+    """«Купили» в воронке → сделка «подбор» купил с суммой (таблица deals, план Риты 2026-11-27)."""
+    import deals
     st = AsyncMock(return_value=True)
-    deal = AsyncMock()
+    rec = AsyncMock()
     monkeypatch.setattr(db, "set_funnel_stage", st)
-    monkeypatch.setattr(db, "set_deal", deal)
+    monkeypatch.setattr(deals, "record_result_safe", rec)
     r = client.put(f"/api/mini/lead/{LEAD['phone']}/stage", json={"stage": "client_agency", "amount": 10000})
     assert r.status_code == 200 and r.json()["label"]
     assert st.call_args.args[:2] == (LEAD["phone"], "client_agency")
-    assert deal.call_args.args[1]["result"] == "bought" and deal.call_args.args[1]["amount"] == 10000
+    kw = rec.call_args.kwargs
+    assert kw["result"] == "won" and kw["product"] == "agency" and kw["amount"] == 10000
 
 
 def test_stage_no_compro_con_motivo(client, monkeypatch):
+    import deals
     monkeypatch.setattr(db, "set_funnel_stage", AsyncMock(return_value=True))
-    deal = AsyncMock()
-    monkeypatch.setattr(db, "set_deal", deal)
+    rec = AsyncMock()
+    monkeypatch.setattr(deals, "record_result_safe", rec)
     assert client.put(f"/api/mini/lead/{LEAD['phone']}/stage", json={"stage": "lost", "reason": "дорого"}).status_code == 200
-    assert deal.call_args.args[1] == {**deal.call_args.args[1], "result": "not_bought", "reason": "дорого"}
+    kw = rec.call_args.kwargs
+    assert kw["result"] == "lost" and kw["reason"] == "дорого" and kw["product"] is None   # воронку решит интерес лида
 
 
 def test_stage_intermedio_sin_trato_y_validacion(client, monkeypatch):
