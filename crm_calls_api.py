@@ -95,8 +95,10 @@ def _default_call_at(lead: dict, now: datetime) -> datetime:
 
 
 def team_names() -> set[str]:
-    """Имена команды CRM (Арина / Аня / Рита) — допустимые ответственные и исполнители."""
-    return {u.name for u in crm_auth.USERS.values()}
+    """Кто ведёт лидов и созвоны (Аня / Рита, как gcal.ASSIGNEES) — допустимые ответственные и
+    исполнители задач. Арины тут нет: созвоны она не ведёт (владелица 2026-11-27)."""
+    import gcal
+    return {name for name, _color in gcal.ASSIGNEES}
 
 
 def _check_team_name(name: str | None, field: str) -> str | None:

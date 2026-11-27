@@ -12,6 +12,7 @@ import { DownloadButton } from "@/components/DownloadButton";
 import { callWhen, relativeTime, senderPrefix, waitedLabel, waitedTone } from "@/lib/format";
 import { STAGES, stageMeta } from "@/lib/stages";
 import { useT } from "@/lib/i18n";
+import { isHandler } from "@/lib/team";
 import { useDebounced } from "@/lib/useDebounced";
 import type { FunnelStage, Lead } from "@/lib/types";
 
@@ -76,7 +77,7 @@ export function LeadsTable({ onOpen, selected, userName }: {
 
   const views: [View, string][] = [
     ["waiting", `${t("leads.waiting")}${data ? ` · ${data.waiting}` : ""}`],
-    ...(userName ? [["mine", t("leads.mine")] as [View, string]] : []),
+    ...(isHandler(userName) ? [["mine", t("leads.mine")] as [View, string]] : []),
     ["all", t("common.all")],
   ];
 

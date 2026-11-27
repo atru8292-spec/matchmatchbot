@@ -251,3 +251,21 @@ def test_csv_fecha_del_ultimo_mensaje():
     csv_text = mini_api._leads_to_csv([{"phone": "wa_1", "name": "A", "last_message_at": None,
                                         "last_message_created_at": datetime(2026, 11, 2, 12, 0, tzinfo=timezone.utc)}])
     assert "2026-11-02" in csv_text or "02.11.2026" in csv_text
+
+
+def test_crear_lead_arina_sin_responsable(monkeypatch):
+    """Арина заводит лида — ответственного не ставим: созвоны ведут Аня и Рита (2026-11-27)."""
+    import main
+    main.app.dependency_overrides[require_admin] = lambda: {"id": 1009982311, "first_name": "Арина", "username": "arina"}
+    try:
+        monkeypatch.setattr(db, "is_ready", lambda: True)
+        monkeypatch.setattr(db, "find_lead_by_any_phone", AsyncMock(return_value=None))
+        monkeypatch.setattr(db, "create_manual_lead", AsyncMock(return_value={"phone": "wa_5215512345678"}))
+        monkeypatch.setattr(db, "log_manager_action", AsyncMock())
+        owner = AsyncMock()
+        monkeypatch.setattr(db, "set_lead_owner", owner)
+        r = TestClient(main.app).post("/api/mini/lead", json={"phone": "5512345678"})
+        assert r.status_code == 200
+        owner.assert_not_awaited()
+    finally:
+        main.app.dependency_overrides.clear()

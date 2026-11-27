@@ -81,7 +81,9 @@ async def create_lead(body: NewLeadIn, user: dict = Depends(require_admin)) -> d
                                           added_by=who, tg_username=tg)
         if row is None:  # кто-то завёл этот номер секундой раньше
             return {"existed": True, "phone": key, "name": name}
-        if who:
+        # ведёт тот, кто завёл, если он ведёт созвоны (Аня/Рита); Арина заводит — без ответственного
+        import crm_calls_api
+        if who and who in crm_calls_api.team_names():
             await db.set_lead_owner(key, who)
         note = (body.note or "").strip()
         if note:

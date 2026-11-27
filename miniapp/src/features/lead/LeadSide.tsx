@@ -1,3 +1,4 @@
+import { HANDLERS } from "@/lib/team";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Check, ClipboardList, Plus } from "lucide-react";
@@ -11,7 +12,7 @@ import { OutcomeDialog, PrepDialog, UploadRecording } from "@/features/calls/cal
 import { LeadProfile } from "./LeadProfile";
 
 // Имена — это значения поля owner на сервере (данные), не переводим.
-const TEAM = ["Арина", "Аня", "Рита"];
+const TEAM = HANDLERS;   // кто ведёт: Аня и Рита (lib/team.ts)
 
 // Правая колонка карточки (на телефоне — вкладка «Анкета»): созвон, кто ведёт, задачи, анкета и фото.
 export function LeadSide({ lead }: { lead: LeadDetail }) {

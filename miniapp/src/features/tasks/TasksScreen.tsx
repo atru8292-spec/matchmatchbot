@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/cn";
 import { doneTask, fetchTasks } from "@/lib/api";
 import { locale, useT, type Key } from "@/lib/i18n";
+import { isHandler } from "@/lib/team";
 import type { TaskItem } from "@/lib/types";
 
 type View = "today" | "overdue" | "upcoming" | "done";
@@ -21,8 +22,10 @@ export function dueLabel(iso: string | null): string {
 export function TasksScreen({ onOpenLead, userName }: { onOpenLead: (phone: string) => void; userName: string | null }) {
   const t = useT();
   const [showDone, setShowDone] = useState(false);
-  const [mine, setMine] = useState(Boolean(userName));
-  const who = mine && userName ? userName : undefined;
+  // «Мои» — только у тех, кто ведёт созвоны (Аня, Рита); Арина видит все задачи
+  const handler = isHandler(userName);
+  const [mine, setMine] = useState(handler);
+  const who = mine && handler ? userName! : undefined;
   const fetchView = (v: View) => ({ queryKey: ["tasks", v, who ?? null], refetchInterval: 60_000, queryFn: () => fetchTasks(v, who) });
   const overdue = useQuery({ ...fetchView("overdue"), enabled: !showDone });
   const today = useQuery({ ...fetchView("today"), enabled: !showDone });
@@ -38,7 +41,7 @@ export function TasksScreen({ onOpenLead, userName }: { onOpenLead: (phone: stri
     <div className="px-4 py-4">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-auto text-xl text-ink">{t("nav.tasks")}</h1>
-        {userName && (
+        {handler && (
           <button onClick={() => setMine((m) => !m)} aria-pressed={mine}
                   className={cn("h-8 rounded-full border px-3 text-[13px] font-medium",
                                 mine ? "border-primary bg-primary text-on-primary" : "border-line text-muted hover:text-ink")}>

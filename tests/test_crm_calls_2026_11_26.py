@@ -811,7 +811,7 @@ class TestBriefEndpoint:
 
 
 class TestOwner:
-    @pytest.mark.parametrize("owner", ["Аня", "Арина", "Рита", None])
+    @pytest.mark.parametrize("owner", ["Аня", "Рита", None])
     def test_valid(self, client, monkeypatch, owner):
         monkeypatch.setattr(db, "get_lead_by_phone", AsyncMock(return_value=_lead()))
         setter = AsyncMock(return_value=True)
@@ -821,7 +821,8 @@ class TestOwner:
         assert r.status_code == 200 and r.json() == {"owner": owner}
         assert setter.await_args.args == (PHONE, owner)
 
-    @pytest.mark.parametrize("owner", ["Мила", "anya", "Вася"])
+    # Арина созвоны не ведёт — в «Кто ведёт» её нет (владелица 2026-11-27)
+    @pytest.mark.parametrize("owner", ["Мила", "anya", "Вася", "Арина"])
     def test_unknown_name_422(self, client, monkeypatch, owner):
         setter = AsyncMock(return_value=True)
         monkeypatch.setattr(db, "set_lead_owner", setter)
