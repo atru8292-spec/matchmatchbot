@@ -33,7 +33,7 @@ const TONE: Record<GuestStatus, string> = {
   declined: "bg-elevated text-muted",
 };
 const DOT: Record<GuestStatus, string> = {
-  paid: "bg-success", going: "bg-info", maybe: "bg-accent-ink", invited: "bg-neutral", attended: "bg-primary", declined: "bg-muted",
+  paid: "bg-success", going: "bg-info", maybe: "bg-accent", invited: "bg-neutral", attended: "bg-primary", declined: "bg-muted",
 };
 export const guestLabel = (s: GuestStatus) => tr(LABEL[s]);
 // «6000» → «6,000» (в настройках цену пишут как попало: 6000, 6,000, 6 000)

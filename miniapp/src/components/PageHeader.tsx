@@ -17,35 +17,35 @@ export function PageHeader<T extends string>({ title, count, sub, actions, tabs,
   bleed?: boolean;   // экран во всю ширину (лиды на компьютере) — свой отступ слева
 }) {
   return (
-    <header className={cn("bg-paper px-4 pb-3 pt-5", bleed ? "lg:px-6" : "lg:px-0", className)}>
+    <header className={cn("bg-paper px-4 pb-2 pt-4 lg:pt-3", bleed ? "lg:px-6" : "lg:px-0", className)}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h1 className="font-display text-[26px] font-bold leading-tight tracking-tight text-ink">{title}</h1>
-        {count != null && <span className="text-[15px] text-muted tabnums">{count}</span>}
-        {actions && <div className="ml-auto flex items-center gap-2">{actions}</div>}
+        <h1 className="order-1 font-display text-[24px] font-bold leading-tight tracking-tight text-ink">{title}</h1>
+        {count != null && <span className="order-1 text-[15px] text-muted tabnums">{count}</span>}
+        {actions && <div className="order-2 ml-auto flex items-center gap-2 lg:order-3">{actions}</div>}
+        {tabs && (
+          // телефон: вкладки отдельной строкой; компьютер: в строке заголовка
+          <nav className="order-3 -mb-px flex basis-full gap-1 overflow-x-auto border-b border-line lg:order-2 lg:ml-4 lg:basis-auto lg:border-b-0" role="tablist">
+            {tabs.map((x) => {
+              const on = x.id === tab;
+              return (
+                <button key={x.id} role="tab" aria-selected={on} onClick={() => onTab?.(x.id)}
+                        className={cn("relative flex h-9 shrink-0 items-center gap-1.5 px-2.5 text-[14px] font-medium transition-colors duration-150 ease-standard",
+                                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+                                      on ? "text-ink" : "text-muted hover:text-ink")}>
+                  {x.label}
+                  {x.count != null && (
+                    <span className={cn("text-[13px] font-semibold tabnums", x.alert && x.count > 0 ? "text-danger" : "text-muted")}>
+                      {x.count}
+                    </span>
+                  )}
+                  {on && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-primary" />}
+                </button>
+              );
+            })}
+          </nav>
+        )}
       </div>
       {sub && <div className="mt-1 text-[14px] text-muted">{sub}</div>}
-      {tabs && (
-        <nav className="mt-3 flex gap-2 overflow-x-auto pb-0.5" role="tablist">
-          {tabs.map((x) => {
-            const on = x.id === tab;
-            return (
-              // вкладки: активная тёмная, число рядом с названием
-              <button key={x.id} role="tab" aria-selected={on} onClick={() => onTab?.(x.id)}
-                      className={cn("flex h-9 shrink-0 items-center gap-2 rounded-control px-3.5 text-[14px] font-medium transition-colors duration-150 ease-standard",
-                                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
-                                    on ? "bg-rail text-on-rail" : "bg-surface text-muted ring-1 ring-inset ring-line hover:text-ink")}>
-                {x.label}
-                {x.count != null && (
-                  <span className={cn("text-[13px] font-semibold tabnums",
-                                      x.alert && x.count > 0 ? "text-danger" : on ? "text-on-rail/70" : "text-muted")}>
-                    {x.count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-      )}
     </header>
   );
 }

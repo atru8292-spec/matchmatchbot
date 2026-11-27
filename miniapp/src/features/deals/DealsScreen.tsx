@@ -89,7 +89,8 @@ export function DealsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
                   <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-3">
                     {list.map((d) => (
                       <li key={d.id} draggable onDragStart={() => setDrag(d)} onDragEnd={() => setDrag(null)}>
-                        <DealCard d={d} onOpen={() => onOpenLead(d.phone)} draggable />
+                        <DealCard d={d} onOpen={() => onOpenLead(d.phone)} draggable
+                                  menu={<DealStageMenu deal={d} onPick={(to) => pick(d, to)} />} />
                       </li>
                     ))}
                   </ul>
@@ -147,10 +148,16 @@ export function DealsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
 }
 
 
-// Шапка этапа: название, сколько сделок, что значит этап, сумма с подписью (владелица: «что стоит — не поняла»)
+// Шапка этапа: название, сколько сделок, что значит этап, сумма с подписью. Купил: сколько пришло из суммы
+// договоров; открытые этапы: «На сумму»; «Не купил» и «Отложил» без суммы (UX-ревью 2026-11-27).
 function StageHead({ s, list, flat }: { s: DealStatus; list: Deal[]; flat?: boolean }) {
   const t = useT();
   const sums = sumsByProduct(list);
+  const received = s === "won"
+    ? sumsByProduct(list.filter((d) => d.paidAmount).map((d) => ({ ...d, amount: d.paidAmount })))
+    : [];
+  const showSum = s !== "lost" && s !== "deferred" && sums.length > 0;
+  const line = (xs: [DealProduct, string][]) => xs.map(([, v]) => v).join(", ");
   return (
     <header className={flat ? "pb-3" : "px-3 pb-2.5 pt-3"}>
       <div className="flex items-center gap-2">
@@ -158,18 +165,12 @@ function StageHead({ s, list, flat }: { s: DealStatus; list: Deal[]; flat?: bool
         <h2 className="min-w-0 text-[14px] font-semibold leading-snug text-ink">{stageLabel(s)}</h2>
         <span className="ml-auto text-[13px] font-semibold text-muted tabnums">{list.length}</span>
       </div>
-      <p className="mt-0.5 text-[12px] leading-snug text-muted">{stageHint(s)}</p>
-      {/* доска одного продукта (вкладки Агентство/Ивент): одна строка; подпись продукта, только если смешаны */}
-      {sums.length === 1 ? (
-        <p className="mt-1 text-[12px] text-muted">{t("deal.stageSum")} <span className="font-semibold text-ink tabnums">{sums[0][1]}</span></p>
-      ) : sums.length > 1 ? (
-        <div className="mt-1 text-[12px] leading-snug text-muted">
-          <p>{t("deal.stageSum")}</p>
-          {sums.map(([p, s]) => (
-            <p key={p}>{productLabel(p)}: <span className="font-semibold text-ink tabnums">{s}</span></p>
-          ))}
-        </div>
-      ) : null}
+      <p className={cn("mt-0.5 text-[12px] leading-snug text-muted", !flat && "line-clamp-2 min-h-[2.75em]")}>{stageHint(s)}</p>
+      <p className={cn("mt-1 text-[12px] text-muted", !flat && "min-h-[1.375em]")}>
+        {showSum && (s === "won"
+          ? t("deal.receivedOf", { got: line(received) || "$0", total: line(sums) })
+          : <>{t("deal.onSum")} <span className="font-semibold text-ink tabnums">{line(sums)}</span></>)}
+      </p>
     </header>
   );
 }
@@ -189,7 +190,8 @@ function DealCard({ d, onOpen, draggable, menu }: { d: Deal; onOpen: () => void;
         </span>
         {(d.owner || d.stageChangedAt) && (
           <span className="mt-1 block truncate text-[12px] text-muted">
-            {[d.owner, d.stageChangedAt ? relativeTime(d.stageChangedAt) : null].filter(Boolean).join(", ")}
+            {[d.owner ? t("common.handledBy", { name: d.owner }) : null,
+              d.stageChangedAt ? t("deal.onStage", { time: relativeTime(d.stageChangedAt) }) : null].filter(Boolean).join(", ")}
           </span>
         )}
       </button>

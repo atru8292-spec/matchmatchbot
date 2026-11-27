@@ -29,7 +29,7 @@ export const STAGE_TONE: Record<DealStatus, string> = {
 };
 
 export const STAGE_DOT: Record<DealStatus, string> = {
-  open: "bg-info", proposal: "bg-accent-ink", contract: "bg-primary", won: "bg-success", lost: "bg-neutral", deferred: "bg-muted",
+  open: "bg-info", proposal: "bg-accent", contract: "bg-primary", won: "bg-success", lost: "bg-neutral", deferred: "bg-muted",
 };
 
 /** Суммы в разных валютах одной строкой: «$12,000, 24,000 песо» (доллары с песо не складываем).

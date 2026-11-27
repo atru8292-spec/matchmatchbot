@@ -113,7 +113,8 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
       <NewLeadDialog open={newLead} onOpenChange={setNewLead} onOpenLead={openLead} />
       {desktop && !leadsDesktop && openPhone && <LeadDrawer phone={openPhone} onClose={closeLead} />}
       {leadsDesktop ? (
-        <LeadsWorkspace openPhone={openPhone} onOpen={openLead} onClose={closeLead} userName={userName} />
+        <LeadsWorkspace openPhone={openPhone} onOpen={openLead} onClose={closeLead} userName={userName}
+                        onNewLead={() => setNewLead(true)} onAccount={() => setTab("account")} />
       ) : (
         <>
           {tab === "today" && <TodayScreen onOpenLead={openLead} onTab={setTab} userName={userName} />}

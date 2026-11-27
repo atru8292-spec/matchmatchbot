@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Send, Loader2, MoreHorizontal, MessageCircle, Star, StarOff, Ban, RotateCcw, Hand, X } from "lucide-react";
+import { ArrowLeft, Send, Loader2, MoreHorizontal, MessageCircle, Star, StarOff, Ban, RotateCcw, Hand, X, Copy, Check } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -8,11 +8,11 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { StageBadge } from "@/components/ui/StageBadge";
 import { cn } from "@/lib/cn";
 import { ApiError, fetchLeadDetail, leadActions, sendMessage } from "@/lib/api";
-import { escalateLabel, initials, isTelegramLead, profileLine, socialUrl } from "@/lib/format";
+import { escalateLabel, formatPhone, initials, isTelegramLead, profileLine, socialUrl } from "@/lib/format";
 import { useMediaQuery, WIDE } from "@/lib/useMediaQuery";
 import { useT } from "@/lib/i18n";
 import type { LeadDetail, LeadMode, LeadPhoto, TimelineItem } from "@/lib/types";
-import { LeadSide } from "./LeadSide";
+import { LeadSide, OwnerPicker } from "./LeadSide";
 import { OutcomeDialog } from "@/features/calls/callUi";
 import { Timeline } from "./Timeline";
 
@@ -50,7 +50,7 @@ export function LeadCard({ phone, onBack, embedded, compact }: Props) {
         </>
       ) : isError || !data ? (
         <>
-          <BareHeader onBack={embedded ? undefined : onBack} />
+          <BareHeader onBack={embedded ? undefined : onBack} onClose={embedded ? onBack : undefined} />
           <EmptyState title={t("common.loadFailed")} action={<Button variant="secondary" size="sm" onClick={() => refetch()}>{t("common.retry")}</Button>} />
         </>
       ) : (
@@ -61,11 +61,34 @@ export function LeadCard({ phone, onBack, embedded, compact }: Props) {
   );
 }
 
-function BareHeader({ onBack }: { onBack?: () => void }) {
+function BareHeader({ onBack, onClose }: { onBack?: () => void; onClose?: () => void }) {
+  const t = useT();
   return (
     <header className="flex h-[60px] items-center border-b border-line px-2">
       {onBack && <BackButton onBack={onBack} />}
+      {onClose && (
+        <button onClick={onClose} aria-label={t("common.close")}
+                className="ml-auto grid h-9 w-9 place-items-center rounded-control text-muted hover:bg-elevated hover:text-ink">
+          <X size={18} />
+        </button>
+      )}
     </header>
+  );
+}
+
+// Телефон лида с кнопкой «скопировать» (в шапке карточки)
+function PhoneCopy({ text }: { text: string }) {
+  const t = useT();
+  const [done, setDone] = useState(false);
+  const copy = () => {
+    navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }).catch(() => undefined);
+  };
+  return (
+    <button onClick={copy} title={t("card.copyPhone")}
+            className="inline-flex items-center gap-1 text-[13px] text-ink tabnums hover:text-primary">
+      {text}
+      {done ? <Check size={13} className="text-success" /> : <Copy size={13} className="text-muted" />}
+    </button>
   );
 }
 
@@ -163,6 +186,7 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
   const reason = escalateLabel(detail.escalateReason);
   const isTg = isTelegramLead(phone);
   const chatLink = isTg ? detail.telegramUrl ?? null : `https://wa.me/${phone.replace(/\D/g, "")}`;
+  const contactPhone = isTg ? detail.contactPhone : formatPhone(phone);
   // «Отвечает бот / Отвечает человек» длинное: на телефоне и в узкой панели — отдельной строкой под именем
   const switchRow = !embedded || Boolean(compact);
 
@@ -188,14 +212,14 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
             </span>
           )}
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-[17px] text-ink">{name}</h1>
+            <h1 className="truncate text-[17px] font-semibold text-ink">{name}</h1>
             {facts && <p className="truncate text-[13px] text-muted">{facts}</p>}
-            {compact && <div className="mt-1"><StageBadge stage={detail.funnelStage} label={detail.funnelStageLabel} /></div>}
+            {switchRow && <div className="mt-1"><StageBadge stage={detail.funnelStage} label={detail.funnelStageLabel} /></div>}
           </div>
-          {!compact && <div className="hidden sm:block"><StageBadge stage={detail.funnelStage} label={detail.funnelStageLabel} /></div>}
+          {!switchRow && <StageBadge stage={detail.funnelStage} label={detail.funnelStageLabel} />}
           {!detail.doNotContact && !switchRow && <ModeSwitch mode={detail.mode} disabled={busy} onChange={onMode} />}
           <Menu
-            chatLink={chatLink} isTg={isTg} isClient={detail.isClient} stopped={detail.doNotContact}
+            isClient={detail.isClient} stopped={detail.doNotContact}
             onClient={() => (detail.isClient ? wlRemoveM.mutate() : setConfirm("client"))}
             onStop={() => (detail.doNotContact ? resumeM.mutate() : setConfirm("stop"))}
           />
@@ -205,6 +229,18 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
               <X size={18} />
             </button>
           )}
+        </div>
+        {/* кто он и как связаться: телефон, написать, кто ведет (раньше телефон был внизу колонки, «Написать» в меню) */}
+        <div className={cn("mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5", embedded && !switchRow ? "pl-[52px]" : "px-1")}>
+          {contactPhone && <PhoneCopy text={contactPhone} />}
+          {chatLink && (
+            <a href={chatLink} target="_blank" rel="noreferrer"
+               className="inline-flex items-center gap-1 text-[13px] font-medium text-primary hover:underline">
+              <MessageCircle size={14} /> {t("card.writeIn", { app: isTg ? "Telegram" : "WhatsApp" })}
+            </a>
+          )}
+          {/* на телефоне «Ведет» во вкладке «О нем»: шапка короче, переписке больше места */}
+          {!switchRow && <OwnerPicker lead={detail} />}
         </div>
         {!detail.doNotContact && switchRow && (
           <div className="mt-2"><ModeSwitch full mode={detail.mode} disabled={busy} onChange={onMode} /></div>
@@ -216,12 +252,18 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
                 action={<Button size="sm" variant="secondary" icon={<RotateCcw size={15} />} disabled={busy}
                                 onClick={() => resumeM.mutate()}>{t("card.resume")}</Button>} />
       ) : reason ? (
-        <Notice tone="danger" icon={<Hand size={15} />} text={t("card.handed", { reason })} />
+        <Notice tone="danger" icon={<Hand size={15} />} text={t("card.handed", { reason })}
+                action={<div className="flex shrink-0 items-center gap-2">
+                  {chatLink && <a href={chatLink} target="_blank" rel="noreferrer"
+                                  className="inline-flex h-8 items-center rounded-control border border-line bg-surface px-3 text-[13px] font-medium text-ink hover:border-ink/25">
+                    {t("card.writeIn", { app: isTg ? "Telegram" : "WhatsApp" })}</a>}
+                  {detail.mode === "manual" && <Button size="sm" variant="secondary" disabled={busy} onClick={() => releaseM.mutate()}>{t("card.backToBot")}</Button>}
+                </div>} />
       ) : null}
       {detail.redPendiente && !detail.doNotContact && <RedSocialNotice phone={phone} red={detail.redPendiente} />}
       {detail.pendingOutcome && !wide && tab === "chat" && (
         <Notice tone="danger" text={t("card.pendingOutcome")}
-                action={<Button size="sm" onClick={() => setOutcomeOpen(true)}>{t("common.outcome")}</Button>} />
+                action={<Button size="sm" onClick={() => setOutcomeOpen(true)}>{t("call.markOutcomeFull")}</Button>} />
       )}
       <OutcomeDialog phone={phone} open={outcomeOpen} onOpenChange={setOutcomeOpen} />
 
@@ -245,7 +287,7 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
             ))}
           </div>
           {tab === "chat" ? chat : (
-            <div className="flex-1 overflow-y-auto px-4 py-4"><LeadSide lead={detail} /></div>
+            <div className="flex-1 overflow-y-auto px-4 py-4"><LeadSide lead={detail} roomy /></div>
           )}
         </>
       )}
@@ -308,7 +350,7 @@ function RedSocialNotice({ phone, red }: { phone: string; red: string }) {
 
 function Notice({ tone, text, icon, action }: { tone: "danger"; text: string; icon?: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className={cn("flex items-center gap-2 border-b border-line px-4 py-2 text-[14px] font-medium",
+    <div className={cn("flex flex-wrap items-center gap-2 border-b border-line px-4 py-2 text-[14px] font-medium",
                        tone === "danger" && "bg-danger-bg text-danger")}>
       {icon}
       <span className="min-w-0 flex-1">{text}</span>
@@ -331,15 +373,15 @@ function ModeSwitch({ mode, disabled, onChange, full }: { mode: LeadMode; disabl
                   mode === m ? (m === "auto" ? "bg-surface text-primary shadow-soft" : "bg-primary text-on-primary shadow-soft")
                              : "text-muted hover:text-ink",
                 )}>
-          {t(labelKey)}
+          <span className="inline-flex items-center justify-center gap-1">{mode === m && <Check size={13} />}{t(labelKey)}</span>
         </button>
       ))}
     </div>
   );
 }
 
-function Menu({ chatLink, isTg, isClient, stopped, onClient, onStop }: {
-  chatLink: string | null; isTg: boolean; isClient: boolean; stopped: boolean;
+function Menu({ isClient, stopped, onClient, onStop }: {
+  isClient: boolean; stopped: boolean;
   onClient: () => void; onStop: () => void;
 }) {
   const t = useT();
@@ -363,11 +405,6 @@ function Menu({ chatLink, isTg, isClient, stopped, onClient, onStop }: {
       </button>
       {open && (
         <div role="menu" className="absolute right-0 top-11 z-30 w-60 rounded-card border border-line bg-surface p-1 shadow-lift">
-          {chatLink && (
-            <a role="menuitem" href={chatLink} target="_blank" rel="noreferrer" className={item} onClick={() => setOpen(false)}>
-              <MessageCircle size={16} className="text-muted" /> {t("card.openIn", { app: isTg ? "Telegram" : "WhatsApp" })}
-            </a>
-          )}
           <button role="menuitem" className={item} onClick={() => { setOpen(false); onClient(); }}>
             {isClient ? <StarOff size={16} className="text-muted" /> : <Star size={16} className="text-muted" />}
             {isClient ? t("card.removeClient") : t("card.toClients")}

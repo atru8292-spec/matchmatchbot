@@ -26,7 +26,7 @@ export function isTelegramLead(phone: string | null): boolean {
 export function formatPhone(phone: string | null): string {
   if (!phone) return "";
   // лид из Telegram-бота: ключ 'tg_<id>' — не номер телефона
-  if (isTelegramLead(phone)) return `Telegram · ${phone.slice(3)}`;
+  if (isTelegramLead(phone)) return `Telegram, ${phone.slice(3)}`;
   const digits = phone.replace(/\D/g, "");
   if (!digits) return phone;
   // группируем хвост по 3-3-4, префикс страны отдельно

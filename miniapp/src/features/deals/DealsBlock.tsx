@@ -44,7 +44,7 @@ export function DealsBlock({ lead }: { lead: LeadDetail }) {
   return (
     <section>
       <div className="flex items-center justify-between pb-1.5">
-        <h2 className="text-[13px] font-semibold text-muted">{t("deal.title")}</h2>
+        <h2 className="text-[14px] font-semibold text-ink">{t("deal.title")}</h2>
         <button onClick={() => setAdding((a) => !a)} aria-expanded={adding}
                 className="inline-flex items-center gap-1 text-[13px] font-medium text-primary hover:underline">
           <Plus size={14} /> {t("deal.add")}
@@ -75,13 +75,16 @@ export function DealsBlock({ lead }: { lead: LeadDetail }) {
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[13px] text-muted">
                 {d.amount != null && <span className="text-ink tabnums">{money(d.amount, d.currency)}</span>}
-                {d.paidAmount != null ? (
-                  <span className={cn("tabnums", d.amount != null && d.paidAmount < d.amount ? "text-accent-ink" : "text-success")}>
-                    {d.amount != null && d.paidAmount >= d.amount ? t("deal.paidFull") : t("deal.paid", { sum: money(d.paidAmount, d.currency) })}
+                {d.paidAmount != null && (
+                  <span className={cn("tabnums", d.amount != null && d.paidAmount < d.amount ? "text-ink" : "text-success")}>
+                    {d.amount != null && d.paidAmount >= d.amount ? t("deal.paidFull")
+                      : d.amount != null ? t("deal.paidLeft", { sum: money(d.paidAmount, d.currency), left: money(d.amount - d.paidAmount, d.currency) })
+                      : t("deal.paid", { sum: money(d.paidAmount, d.currency) })}
                   </span>
-                ) : d.status === "won" ? (
+                )}
+                {d.status === "won" && (d.paidAmount == null || (d.amount != null && d.paidAmount < d.amount)) && (
                   <button onClick={() => setClosing({ deal: d, to: "won" })} className="font-medium text-primary hover:underline">{t("deal.addPayment")}</button>
-                ) : null}
+                )}
                 {d.status === "lost" && d.lostReason && <span>{reasonLabel(d.lostReason)}{d.notes ? `: ${d.notes}` : ""}</span>}
                 {d.owner && <span>{t("common.handledBy", { name: d.owner })}</span>}
                 {d.closedAt && <span>{relativeTime(d.closedAt)}</span>}

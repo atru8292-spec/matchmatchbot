@@ -3,8 +3,8 @@ import { ChevronRight } from "lucide-react";
 import { StageBadge } from "@/components/ui/StageBadge";
 import { fetchCalls, fetchEventGuests, fetchLeads, fetchTasks } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { clockTime, initials, profileLine, relativeTime, senderPrefix, waitedLabel, waitedTone } from "@/lib/format";
-import type { EventGuests } from "@/lib/types";
+import { clockTime, escalateLabel, initials, profileLine, relativeTime, senderPrefix, waitedLabel, waitedTone } from "@/lib/format";
+import type { EventGuests, Lead } from "@/lib/types";
 import { locale, useT } from "@/lib/i18n";
 import type { TabId } from "@/components/nav";
 import { TaskList } from "@/features/tasks/TasksScreen";
@@ -37,38 +37,12 @@ export function TodayScreen({ onOpenLead, onTab }: {
   const waitingSet = new Set((waiting.data?.leads ?? []).map((l) => l.phone));
   const recentLeads = (recent.data?.leads ?? []).filter((l) => !waitingSet.has(l.phone)).slice(0, 6);
 
-  // точка = смысл счётчика: красная — срочно ответить, золотая — отметить итог, синяя — созвоны, зелёная — задачи
-  const strip: { label: string; n: number | null; tab: TabId; dot: string }[] = [
-    { label: t("today.sWaiting"), n: waiting.data ? waitingN : null, tab: "leads", dot: "bg-danger" },
-    { label: t("today.sOutcome"), n: calls.data ? awaiting.length : null, tab: "calls", dot: "bg-accent" },
-    { label: t("today.sCalls"), n: calls.data ? callsToday.length : null, tab: "calls", dot: "bg-info" },
-    { label: t("today.sTasks"), n: today.data && overdue.data ? tasks.length : null, tab: "tasks", dot: "bg-success" },
-  ];
-
   return (
     <div className="px-4 py-4 lg:px-0">
       <p className="text-[13px] text-muted">
         {cap(new Date().toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long", timeZone: CDMX }))}
       </p>
       <h1 className="font-display text-[24px] font-bold tracking-tight text-ink">{t("nav.today")}</h1>
-
-      {/* сводка одной строкой: сколько чего ждёт; ноль — «0 · нет» (галочка была непонятна, 2026-11-27) */}
-      {/* сводка одной строкой: число рядом с подписью, точка — смысл; ноль — серым (не плитки с большой цифрой) */}
-      <div className="mt-4 grid grid-cols-2 overflow-hidden rounded-card border border-line bg-surface sm:grid-cols-4">
-        {strip.map((x, i) => (
-          <button key={x.label} onClick={() => onTab(x.tab)}
-                  className={cn("flex items-center gap-2.5 px-4 py-3 text-left hover:bg-elevated",
-                                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40",
-                                i % 2 === 1 && "border-l border-line", i >= 2 && "max-sm:border-t sm:border-l border-line")}>
-            {x.n == null ? <span className="h-6 w-6 animate-pulse rounded bg-elevated" />
-              : <span className={cn("min-w-[1.5ch] font-display text-[22px] font-bold leading-none tabnums", x.n === 0 ? "text-muted/60" : "text-ink")}>{x.n}</span>}
-            <span className="min-w-0 text-[13px] leading-tight text-muted">
-              <span className={cn("mr-1.5 inline-block h-2 w-2 rounded-full align-middle", x.n === 0 ? "bg-line" : x.dot)} />
-              {x.label}
-            </span>
-          </button>
-        ))}
-      </div>
 
       <div className="grid grid-cols-1 gap-x-8 lg:grid-cols-2">
         <div>
@@ -81,6 +55,7 @@ export function TodayScreen({ onOpenLead, onTab }: {
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[15px] font-medium text-ink">{l.name || l.whatsappName || t("common.noName")}</span>
                         <span className="block truncate text-[13px] text-muted">{l.lastMessagePreview}</span>
+                        <WaitReason lead={l} />
                       </span>
                       <span className={cn("shrink-0 text-[13px] font-semibold tabnums", WAIT[waitedTone(l.waitingSince)])}>{waitedLabel(l.waitingSince)}</span>
                     </button>
@@ -217,4 +192,13 @@ function Block({ title, danger, onMore, children }: { title: string; danger?: bo
       <div className="overflow-hidden rounded-card border border-line bg-surface">{children}</div>
     </section>
   );
+}
+
+// Почему лид ждет: человеку позвонить, одобрить Instagram, ответить самой; бот ответит сам — без подписи
+function WaitReason({ lead }: { lead: Lead }) {
+  const t = useT();
+  const reason = escalateLabel(lead.escalateReason);
+  const text = reason ?? (lead.redPendiente ? t("leads.redWait") : lead.mode === "manual" ? t("leads.manual") : null);
+  if (!text) return null;
+  return <span className={cn("block truncate text-[12px] font-medium", reason ? "text-danger" : "text-ink")}>{text}</span>;
 }

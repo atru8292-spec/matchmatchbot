@@ -203,7 +203,7 @@ export function OutcomeDialog({ phone, callId, open, onOpenChange, preset, follo
       )}
       {outcome === "bought" && (
         <label className="mt-4 block">
-          <span className="mb-1 block text-sm text-muted">{t("common.amountOpt")}</span>
+          <span className="mb-1 block text-sm text-muted">{t(product === "event" ? "common.amountOptMxn" : "common.amountOpt")}</span>
           <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal"
                  className="h-11 w-full rounded-control border border-line bg-paper px-3 text-[15px] outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/20" />
         </label>

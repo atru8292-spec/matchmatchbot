@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { TopActions } from "@/components/TopBar";
 import { PageHeader } from "@/components/PageHeader";
 import { useT } from "@/lib/i18n";
 import { LeadCard } from "@/features/lead/LeadCard";
@@ -14,8 +15,9 @@ const readMode = (): Mode => {
 
 // «Лиды» на компьютере: входящие (список и переписка рядом), таблица или воронка.
 // В таблице и воронке лид открывается панелью справа — со страницы уходить не нужно.
-export function LeadsWorkspace({ openPhone, onOpen, onClose, userName }: {
+export function LeadsWorkspace({ openPhone, onOpen, onClose, userName, onNewLead, onAccount }: {
   openPhone: string | null; onOpen: (phone: string) => void; onClose: () => void; userName: string | null;
+  onNewLead: () => void; onAccount: () => void;
 }) {
   const t = useT();
   const [mode, setModeState] = useState<Mode>(readMode);
@@ -25,7 +27,8 @@ export function LeadsWorkspace({ openPhone, onOpen, onClose, userName }: {
   const header = (
     <PageHeader<Mode> bleed title={t("nav.leads")}
                       tabs={[{ id: "inbox", label: t("ws.inbox") }, { id: "table", label: t("ws.table") }, { id: "board", label: t("ws.board") }]}
-                      tab={mode} onTab={setMode} />
+                      tab={mode} onTab={setMode}
+                      actions={<TopActions onNewLead={onNewLead} onAccount={onAccount} userName={userName} />} />
   );
 
   if (mode === "inbox") {

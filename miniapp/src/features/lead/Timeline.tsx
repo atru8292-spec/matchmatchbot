@@ -38,6 +38,7 @@ export function Timeline({ items, photos, phone }: { items: TimelineItem[]; phot
   const photoQueue = [...photos].sort((a, b) => (a.receivedAt || "").localeCompare(b.receivedAt || ""));
   let photoIdx = 0;
   let lastDay = "";
+  const taskTitles = new Set(items.filter((i) => i.kind === "task").map((i) => (i as Extract<TimelineItem, { kind: "task" }>).title.trim()));
   return (
     <div className="space-y-2">
       {items.map((item) => {
@@ -54,7 +55,7 @@ export function Timeline({ items, photos, phone }: { items: TimelineItem[]; phot
                 </span>
               </div>
             )}
-            {renderItem(item, phone, photo)}
+            {renderItem(item, phone, photo, taskTitles)}
           </div>
         );
       })}
@@ -62,7 +63,7 @@ export function Timeline({ items, photos, phone }: { items: TimelineItem[]; phot
   );
 }
 
-function renderItem(item: TimelineItem, phone: string, photo?: LeadPhoto) {
+function renderItem(item: TimelineItem, phone: string, photo?: LeadPhoto, taskTitles?: Set<string>) {
   switch (item.kind) {
     case "message":
       if (photo) return <PhotoMessageBubble photo={photo} createdAt={item.createdAt} />;
@@ -76,7 +77,8 @@ function renderItem(item: TimelineItem, phone: string, photo?: LeadPhoto) {
     case "note":
       return <NoteCard text={item.text} createdAt={item.createdAt} />;
     case "call":
-      return <CallItemCard item={item} phone={phone} />;
+      return <CallItemCard item={item} phone={phone}
+                           hasTask={!!item.summary?.followUp && !!taskTitles?.has(item.summary.followUp.text.trim())} />;
     case "task":
       return (
         <SystemRow icon={<ListTodo size={12} />} createdAt={item.createdAt}

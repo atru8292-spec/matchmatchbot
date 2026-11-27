@@ -17,17 +17,27 @@ interface Props {
   onAccount?: () => void;
   userName?: string | null;
   className?: string;
+  hideSearch?: boolean;
 }
 
 // Верхняя панель на всех страницах (как в HubSpot): поиск по всей CRM, «+ Лид», язык, кто вошёл.
 // Поиск — по имени и телефону; «/» или Ctrl+K — сразу в поиск. На телефоне то же, без имени (оно в «Ещё»).
-export function TopBar({ onOpenLead, onNewLead, onAccount, userName, className }: Props) {
+export function TopBar({ onOpenLead, onNewLead, onAccount, userName, className, hideSearch }: Props) {
+  return (
+    <header className={cn("flex h-14 shrink-0 items-center gap-3 bg-paper px-4 lg:px-6", className)}>
+      {hideSearch ? <div className="flex-1" /> : <GlobalSearch onOpenLead={onOpenLead} className="min-w-0 max-w-[480px] flex-1" />}
+      <div className="flex-1 max-lg:hidden" />
+      <TopActions onNewLead={onNewLead} onAccount={onAccount} userName={userName} />
+    </header>
+  );
+}
+
+// «+ Лид», язык, кто вошел: в верхней панели, а на «Лидах» (компьютер) в строке заголовка
+export function TopActions({ onNewLead, onAccount, userName }: { onNewLead: () => void; onAccount?: () => void; userName?: string | null }) {
   const t = useT();
   return (
-    <header className={cn("flex h-16 shrink-0 items-center gap-3 bg-paper px-4 lg:px-6", className)}>
-      <GlobalSearch onOpenLead={onOpenLead} className="min-w-0 max-w-[480px] flex-1" />
-      <div className="flex-1 max-lg:hidden" />
-      <Button size="sm" icon={<Plus size={16} />} onClick={onNewLead} className="max-sm:px-2.5" aria-label={t("nl.title")}>
+    <>
+      <Button size="sm" variant="secondary" icon={<Plus size={16} />} onClick={onNewLead} className="max-sm:px-2.5" aria-label={t("nl.title")}>
         <span className="max-sm:hidden">{t("top.newLead")}</span>
       </Button>
       <LangSwitch />
@@ -37,7 +47,7 @@ export function TopBar({ onOpenLead, onNewLead, onAccount, userName, className }
           <CircleUserRound size={18} className="text-muted" /> {userName}
         </button>
       )}
-    </header>
+    </>
   );
 }
 

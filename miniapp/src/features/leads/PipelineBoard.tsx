@@ -81,7 +81,7 @@ export function PipelineBoard({ onOpen, selected }: { onOpen: (phone: string) =>
                  onDragOver={(e) => { e.preventDefault(); setOver(col.key); }}
                  onDragLeave={() => setOver((o) => (o === col.key ? null : o))}
                  onDrop={() => drop(col)}
-                 className={cn("flex w-64 shrink-0 flex-col rounded-card bg-elevated/60 transition-colors duration-150 ease-standard",
+                 className={cn("flex min-w-[150px] flex-1 flex-col rounded-card bg-elevated/60 transition-colors duration-150 ease-standard",
                                over === col.key && "bg-primary/10 ring-2 ring-primary/30")}>
           <header className="flex items-baseline justify-between px-3 pb-2 pt-3">
             <h2 className={cn("text-[14px] font-semibold", col.key === "bought" ? "text-success" : col.key === "lost" ? "text-muted" : "text-ink")}>

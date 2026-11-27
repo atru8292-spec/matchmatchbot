@@ -26,15 +26,18 @@ export function AppShell({ active, onTabChange, userName, fullBleed, wide, onOpe
       <Sidebar className="hidden lg:flex" active={active} onChange={onTabChange} />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-paper lg:rounded-panel lg:shadow-soft">
         {IS_DEMO && (
-          <div className="border-b border-line bg-accent-bg px-4 py-2 text-[13px] font-medium text-accent-ink">
-            Пример CRM: выдуманные лиды, чтобы посмотреть, как все будет выглядеть. Нажимать можно все, ничего не
-            сохраняется и никому не уходит. <a href="/app/" className="underline underline-offset-2">Настоящая CRM</a>
+          <div className="border-b border-line bg-accent-bg/60 px-4 py-1 text-[12px] text-ink lg:px-6">
+            Пример CRM с выдуманными лидами: нажимать можно все, ничего не сохраняется и никому не уходит.{" "}
+            <a href="/app/" className="font-medium underline underline-offset-2">Настоящая CRM</a>
           </div>
         )}
-        <TopBar onOpenLead={onOpenLead} onNewLead={onNewLead} userName={userName} onAccount={() => onTabChange("account")} />
+        {/* на «Лидах» свой поиск в списке: второй сверху путал (UX-ревью 2026-11-27) */}
+        {/* «Лиды» на компьютере: «+ Лид» и язык в строке заголовка, отдельная верхняя строка не нужна */}
+        <TopBar onOpenLead={onOpenLead} onNewLead={onNewLead} userName={userName} onAccount={() => onTabChange("account")}
+                hideSearch={active === "leads"} className={active === "leads" && fullBleed ? "lg:hidden" : undefined} />
         <main className={cn("flex-1 overscroll-contain", fullBleed ? "overflow-hidden" : "overflow-y-auto")}>
           {fullBleed ? children : (
-            <div className={cn("mx-auto w-full max-w-lg lg:mx-0 lg:px-4 lg:py-2", wide ? "lg:max-w-[1100px]" : "lg:max-w-[720px]")}>{children}</div>
+            <div className={cn("mx-auto w-full max-w-lg lg:mx-0 lg:px-6 lg:py-1", wide ? "lg:max-w-[1100px]" : "lg:max-w-[720px]")}>{children}</div>
           )}
         </main>
         <TabBar className="lg:hidden" active={active} onChange={onTabChange} />

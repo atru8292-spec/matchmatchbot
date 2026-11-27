@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, Pencil, X } from "lucide-react";
 import { patchLeadFields, type LeadFieldsPatch } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { formatPhone, isTelegramLead } from "@/lib/format";
+import { isTelegramLead } from "@/lib/format";
 import { VERDICT } from "@/lib/photoVerdict";
 import { locale, useT, type Key } from "@/lib/i18n";
 import type { CallSummary, LeadDetail, LeadPhoto, TimelineItem } from "@/lib/types";
@@ -121,33 +121,69 @@ function Bullets({ title, items }: { title: string; items: string[] }) {
   );
 }
 
-// Анкета лида наверху правой колонки: кто он и чего не хватает. Поля правятся на месте.
-// Компактно (сетка в две колонки, выжимка из созвона свернута), чтобы под ней было видно созвон и задачи.
-export function LeadAbout({ lead }: { lead: LeadDetail }) {
+// Анкета в правой колонке (2026-11-27, по UX-ревью): возраст, профессию, город и семейное положение уже видно
+// в шапке, поэтому здесь коротко: интерес, фото и чего еще не знаем. «Вся анкета» раскрывает поля с правкой
+// и контакты. Так под анкетой сразу видно созвон, задачи и сделки, листать не нужно.
+export function LeadAbout({ lead, defaultOpen = false }: { lead: LeadDetail; defaultOpen?: boolean }) {
   const t = useT();
+  const [open, setOpen] = useState(defaultOpen);
   const [callOpen, setCallOpen] = useState(false);
   const interestOptions = Object.entries(INTEREST_KEY).map(([k, key]) => [k, t(key)] as [string, string]);
   const photo = photoStatus(lead);
   const call = lastCallSummary(lead.timeline);
   const about = call?.s.aboutHim ?? [];
   const looking = call?.s.lookingFor ?? [];
+  const interest = lead.interest ? (INTEREST_KEY[lead.interest] ? t(INTEREST_KEY[lead.interest]) : lead.interest) : null;
+  const missing = ([
+    [!lead.maritalStatus, "prof.marital"], [!lead.age, "prof.age"], [!lead.profession, "prof.profession"], [!lead.city, "prof.city"],
+  ] as [boolean, Key][]).filter(([m]) => m).map(([, k]) => t(k).toLowerCase());
   return (
     <section>
-      <h2 className="pb-1 text-[13px] font-semibold text-muted">{t("prof.title")}</h2>
-      <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5">
-        <EditField lead={lead} label={t("prof.interest")} field="interest" value={lead.interest ?? ""}
-                   display={lead.interest ? (INTEREST_KEY[lead.interest] ? t(INTEREST_KEY[lead.interest]) : lead.interest) : null}
-                   options={interestOptions} />
-        <EditField lead={lead} label={t("prof.marital")} field="maritalStatus" value={lead.maritalStatus ?? ""} />
-        <EditField lead={lead} label={t("prof.age")} field="age" value={lead.age ? String(lead.age) : ""} />
-        <EditField lead={lead} label={t("prof.profession")} field="profession" value={lead.profession ?? ""} />
-        <EditField lead={lead} label={t("prof.city")} field="city" value={lead.city ?? ""} />
-        <div className="min-w-0 py-1">
-          <dt className="text-[12px] text-muted">{t("common.photos")}</dt>
-          <dd className={cn("text-[14px] font-medium leading-snug", photo.tone)}>{t(photo.key)}</dd>
-        </div>
-      </dl>
-      {lead.photos.length > 0 && <Photos photos={lead.photos} />}
+      <div className="flex items-center justify-between pb-1.5">
+        <h2 className="text-[14px] font-semibold text-ink">{t("prof.title")}</h2>
+        <button onClick={() => setOpen((o) => !o)} aria-expanded={open}
+                className="inline-flex items-center gap-1 text-[13px] font-medium text-primary hover:underline">
+          {open ? t("prof.collapse") : t("prof.all")}
+          <ChevronDown size={14} className={cn("transition-transform duration-150 ease-standard", open && "rotate-180")} />
+        </button>
+      </div>
+      {open ? (
+        <>
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5">
+            <EditField lead={lead} label={t("prof.interest")} field="interest" value={lead.interest ?? ""} display={interest}
+                       options={interestOptions} />
+            <EditField lead={lead} label={t("prof.marital")} field="maritalStatus" value={lead.maritalStatus ?? ""} />
+            <EditField lead={lead} label={t("prof.age")} field="age" value={lead.age ? String(lead.age) : ""} />
+            <EditField lead={lead} label={t("prof.profession")} field="profession" value={lead.profession ?? ""} />
+            <EditField lead={lead} label={t("prof.city")} field="city" value={lead.city ?? ""} />
+            <div className="min-w-0 py-1">
+              <dt className="text-[12px] text-muted">{t("common.photos")}</dt>
+              <dd className={cn("text-[14px] font-medium leading-snug", photo.tone)}>{t(photo.key)}</dd>
+            </div>
+          </dl>
+          {lead.photos.length > 0 && <Photos photos={lead.photos} />}
+          <LeadContacts lead={lead} />
+        </>
+      ) : (
+        <>
+          <dl className="grid grid-cols-2 gap-x-3">
+            <div className="min-w-0">
+              <dt className="text-[12px] text-muted">{t("prof.interest")}</dt>
+              <dd className={cn("text-[14px] font-medium leading-snug", interest ? "text-ink" : "text-muted")}>{interest ?? t("prof.unknown")}</dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-[12px] text-muted">{t("common.photos")}</dt>
+              <dd className={cn("text-[14px] font-medium leading-snug", photo.tone)}>{t(photo.key)}</dd>
+            </div>
+          </dl>
+          {lead.photos.length > 0 && <Photos photos={lead.photos} />}
+          {missing.length > 0 && (
+            <button onClick={() => setOpen(true)} className="mt-1.5 block text-left text-[13px] text-muted hover:text-ink">
+              {t("prof.missing", { list: missing.join(", ") })}
+            </button>
+          )}
+        </>
+      )}
       {call && (
         <div className="mt-2">
           <button onClick={() => setCallOpen((o) => !o)} aria-expanded={callOpen}
@@ -169,29 +205,18 @@ export function LeadAbout({ lead }: { lead: LeadDetail }) {
   );
 }
 
-// Контакты и «в списке клиентов» — внизу правой колонки.
-export function LeadContacts({ lead }: { lead: LeadDetail }) {
+// Контакты внутри «Вся анкета»: откуда пишет, Telegram, почта, «в списке клиентов».
+// Телефон и кнопка «Написать» в шапке карточки.
+function LeadContacts({ lead }: { lead: LeadDetail }) {
   const t = useT();
-  const phone = isTelegramLead(lead.phone) ? lead.contactPhone : formatPhone(lead.phone);
   const channel = isTelegramLead(lead.phone) ? "Telegram" : "WhatsApp";
   return (
-    <div className="space-y-5">
-      <section>
-        <h2 className="pb-1 text-[13px] font-semibold text-muted">{t("prof.contacts")}</h2>
-        <dl>
-          <Row label={t("prof.channel")} value={lead.firstMessageAt ? t("prof.since", { channel, date: dayMonth(lead.firstMessageAt) }) : channel} />
-          <Row label={t("prof.phone")} value={phone} />
-          <Row label="Telegram" value={lead.telegramUsername ? `@${lead.telegramUsername}` : null} />
-          <Row label="Email" value={lead.email} />
-        </dl>
-      </section>
-      {lead.isClient && (
-        <section>
-          <h2 className="pb-1 text-[13px] font-semibold text-muted">{t("prof.client")}</h2>
-          <p className="text-[14px] text-ink">{lead.clientReason || t("prof.clientDefault")}</p>
-        </section>
-      )}
-    </div>
+    <dl className="mt-2 border-t border-line pt-1.5">
+      <Row label={t("prof.channel")} value={lead.firstMessageAt ? t("prof.since", { channel, date: dayMonth(lead.firstMessageAt) }) : channel} />
+      <Row label="Telegram" value={lead.telegramUsername ? `@${lead.telegramUsername}` : null} />
+      <Row label="Email" value={lead.email} />
+      {lead.isClient && <Row label={t("prof.client")} value={lead.clientReason || t("prof.clientDefault")} />}
+    </dl>
   );
 }
 

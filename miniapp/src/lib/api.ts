@@ -6,7 +6,8 @@
 import { tr } from "./i18n";
 import { initTelegram } from "./telegram";
 import {
-  mockClients, mockDealsBoard, mockEventGuests, mockGetEvent, mockLeadDeals, mockLeadDetail, mockLeads, mockLeadsCsv, mockPastCalls, mockSetEvent, mockStats, USE_MOCKS,
+  mockAction, mockClients, mockDealsBoard, mockEventGuests, mockGetEvent, mockLeadDeals, mockLeadDetail, mockLeads, mockLeadsCsv, mockPastCalls,
+  mockPatchFields, mockSetEvent, mockSetOwner, mockStats, USE_MOCKS,
 } from "./mock";
 import type {
   FunnelStage, PipelineColumn, MonthReport,
@@ -149,11 +150,11 @@ export const leadActions = {
 };
 
 function post(path: string, body?: unknown) {
-  if (USE_MOCKS) return Promise.resolve({ ok: true });
+  if (USE_MOCKS) { mockAction(path); return Promise.resolve({ ok: true }); }
   return apiSend(path, "POST", body);
 }
 function del(path: string) {
-  if (USE_MOCKS) return Promise.resolve({ ok: true });
+  if (USE_MOCKS) { mockAction(path); return Promise.resolve({ ok: true }); }
   return apiSend(path, "DELETE");
 }
 
@@ -491,7 +492,7 @@ export async function fetchBrief(phone: string): Promise<string> {
 }
 
 export async function setOwner(phone: string, owner: string | null): Promise<void> {
-  if (USE_MOCKS) return;
+  if (USE_MOCKS) { mockSetOwner(phone, owner); return; }
   await apiSend(`/lead/${encodeURIComponent(phone)}/owner`, "PUT", { owner });
 }
 
@@ -557,7 +558,7 @@ export interface LeadFieldsPatch {
   maritalStatus?: string | null; interest?: string | null;
 }
 export async function patchLeadFields(phone: string, patch: LeadFieldsPatch): Promise<void> {
-  if (USE_MOCKS) return;
+  if (USE_MOCKS) { mockPatchFields(phone, patch as Record<string, unknown>); return; }
   await apiSend(`/lead/${encodeURIComponent(phone)}/fields`, "PUT", patch);
 }
 

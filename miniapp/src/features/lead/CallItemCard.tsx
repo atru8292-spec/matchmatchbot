@@ -12,11 +12,12 @@ import { CallSummaryView, OUTCOME_TONE, OutcomeDialog, TranscriptButton, outcome
 type CallItem = Extract<TimelineItem, { kind: "call" }>;
 
 // Созвон в ленте карточки: итог, кратко о разговоре; по нажатию — весь разбор и расшифровка.
-export function CallItemCard({ item, phone }: { item: CallItem; phone: string }) {
+export function CallItemCard({ item, phone, hasTask }: { item: CallItem; phone: string; hasTask?: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [outcome, setOutcome] = useState(false);
-  const [followUpDone, setFollowUpDone] = useState(false);
+  // задача из разбора уже создана (есть в ленте): не предлагаем второй раз (было: после перезагрузки снова «Создать»)
+  const [followUpDone, setFollowUpDone] = useState(Boolean(hasTask));
   const [preset, setPreset] = useState<CallOutcome | null>(null);
   const qc = useQueryClient();
   const taskM = useMutation({
@@ -69,7 +70,7 @@ export function CallItemCard({ item, phone }: { item: CallItem; phone: string })
               {item.summary.suggestedOutcome ? (
                 <>
                   <span className="text-[14px] text-ink">{t("call.likely", { o: outcomeLabel(item.summary.suggestedOutcome).toLowerCase() })}</span>
-                  <Button size="sm" onClick={() => { setPreset(item.summary!.suggestedOutcome); setOutcome(true); }}>{t("call.mark")}</Button>
+                  <Button size="sm" onClick={() => { setPreset(item.summary!.suggestedOutcome); setOutcome(true); }}>{t("call.mark", { o: outcomeLabel(item.summary.suggestedOutcome).toLowerCase() })}</Button>
                   <Button size="sm" variant="ghost" onClick={() => { setPreset(null); setOutcome(true); }}>{t("call.otherOutcome")}</Button>
                 </>
               ) : (

@@ -14,7 +14,8 @@ interface Props {
   author?: string | null;
 }
 
-// Пузырь сообщения. Лид — слева (нейтральный), исходящие — справа (teal).
+// Пузырь сообщения. Лид слева (белый), бот справа светло-бирюзовым, человек из команды справа сплошным teal:
+// кто написал, видно по цвету, а не только по мелкой подписи (дизайн-ревью 2026-11-27).
 // Подпись исходящего: «Бот» (авто) или кто из команды писал — см. messageAuthor.
 // status (ручная отправка): sending — часы, failed — «не отправлено».
 export function MessageBubble({ sender, direction, text, createdAt, status, author: who }: Props) {
@@ -31,24 +32,26 @@ export function MessageBubble({ sender, direction, text, createdAt, status, auth
           outbound
             ? failed
               ? "rounded-br-md border border-danger/40 bg-danger-bg text-ink"
-              : "rounded-br-md bg-primary text-on-primary"
+              : isBot
+                ? "rounded-br-md border border-primary/20 bg-primary/10 text-ink"
+                : "rounded-br-md bg-primary text-on-primary"
             : "rounded-bl-md border border-line bg-surface text-ink",
         )}
       >
         {outbound && author && (
           <span className={cn(
-            "mb-0.5 flex items-center gap-1 text-[11px] font-semibold",
-            failed ? "text-danger" : "opacity-75",
+            "mb-0.5 flex items-center gap-1 text-[12px] font-semibold",
+            failed ? "text-danger" : isBot ? "text-primary" : "opacity-80",
           )}>
-            {isBot && <Bot size={11} />}
+            {isBot && <Bot size={12} />}
             {author}
           </span>
         )}
         <span className="whitespace-pre-wrap break-words">{text}</span>
         <span
           className={cn(
-            "mt-0.5 flex items-center justify-end gap-1 text-[10px] tabnums",
-            failed ? "text-danger" : outbound ? "text-on-primary/70" : "text-muted",
+            "mt-0.5 flex items-center justify-end gap-1 text-[11px] tabnums",
+            failed ? "text-danger" : outbound && !isBot ? "text-on-primary/70" : "text-muted",
           )}
         >
           {status === "sending" && <Clock size={10} />}

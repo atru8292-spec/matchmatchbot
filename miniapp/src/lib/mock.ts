@@ -38,7 +38,7 @@ const LEADS_RAW = [
   },
   {
     phone: "wa_5215599887766", name: "Fernando Lozano", whatsappName: "Fer",
-    funnelStage: "photo_pending", funnelStageLabel: "Ждём фото", mode: "auto",
+    funnelStage: "photo_pending", funnelStageLabel: "Ждём фото", mode: "manual",
     interest: "both", age: 44, profession: "Ingeniero", city: "CDMX",
     isClient: false, lastMessageAt: ago(180), lastInboundAt: ago(180),
     lastMessagePreview: "Ahorita te mando una foto guapa 📸",
@@ -168,10 +168,10 @@ function detailFor(lead: Lead): LeadDetail {
     email: null,
     telegramUsername: null,
     telegramUrl: null,
-    doNotContact: false,
+    doNotContact: STOPPED.has(lead.phone),
     clientReason: lead.isClient ? "Клиент агентства" : null,
     clientAddedBy: lead.isClient ? "@arinashrr" : null,
-    owner: lead.videocallAssignee ?? (lead.mode === "manual" ? "Аня" : null),
+    owner: lead.phone in OWNER ? OWNER[lead.phone] : lead.videocallAssignee ?? (lead.mode === "manual" ? "Аня" : null),
     pendingOutcome: lead.phone === "wa_5215512345678",
     openTasks: lead.phone === "wa_5215512345678" ? 1 : 0,
     timeline: [...(TIMELINES[lead.phone] ?? []), ...(lead.phone === "wa_5215512345678" ? MOCK_CALL_ITEMS : [])].length
@@ -179,13 +179,24 @@ function detailFor(lead: Lead): LeadDetail {
       { kind: "message", id: "m1", direction: "inbound", sender: "lead", text: lead.lastMessagePreview ?? "—", createdAt: lead.lastMessageAt ?? ago(10) },
     ],
     photos: MOCK_PHOTOS[lead.phone] ?? [],
-    photoReceived: !!MOCK_PHOTOS[lead.phone],
+    photoReceived: !!MOCK_PHOTOS[lead.phone] || PHOTO_OK.has(lead.phone),
   };
 }
 
 export function mockLeadDetail(phone: string): LeadDetail | null {
   const lead = LEADS.find((l) => l.phone === phone);
-  return lead ? detailFor(lead) : null;
+  if (lead) return detailFor(lead);
+  const d = DEALS.find((x) => x.phone === phone);
+  if (!d) return null;
+  const stage: FunnelStage = d.status === "won" ? "client_agency" : d.status === "lost" ? "lost" : "videocall_set";
+  return detailFor({
+    phone, name: d.lead.name, whatsappName: d.lead.name, funnelStage: stage, funnelStageLabel: stageMeta(stage).label,
+    mode: "manual", interest: d.product, age: d.lead.age, profession: d.lead.profession, city: d.lead.city,
+    isClient: d.status === "won", lastMessageAt: d.stageChangedAt, lastInboundAt: d.stageChangedAt,
+    lastMessagePreview: "Gracias, quedo atento", lastMessageSender: "lead", lastMessageDirection: "inbound",
+    waitingSince: null, escalateReason: null, redPendiente: null, videocallAt: null, videocallAssignee: null,
+    maritalStatus: "soltero", owner: d.owner,
+  });
 }
 
 const INTEREST_CSV: Record<string, string> = {
@@ -341,32 +352,61 @@ export function mockPastCalls(): { calls: PastCall[]; hasMore: boolean } {
 }
 
 // ===== сделки (2026-11-27) =====
-function mkDeal(i: number, product: DealProduct, status: Deal["status"], name: string, amount: number | null,
+// Сделка ссылается на лида из списка (те же имя, возраст, профессия) или на выдуманного «старого» лида,
+// у которого карточка собирается из сделки: в демо карточка открывается из любой сделки.
+const EXTRA = (i: number) => `wa_52155222222${i}`;
+function mkDeal(i: number, product: DealProduct, status: Deal["status"], who: string, amount: number | null,
                 paid: number | null = null, lost: Deal["lostReason"] = null): Deal {
   const ago = (d: number) => new Date(Date.now() - d * 86400_000).toISOString();
+  const known = LEADS.find((l) => l.phone === who);
   return {
-    id: `d${product}${i}`, phone: `wa_52155222222${i}`, product, status, amount,
+    id: `d${product}${i}`, phone: known ? known.phone : EXTRA(i), product, status, amount,
     currency: product === "event" ? "MXN" : "USD", paidAmount: paid, paidAt: paid ? ago(i) : null,
-    lostReason: lost, owner: i % 2 ? "Рита" : "Аня", eventDate: product === "event" ? "2026-12-09" : null,
+    lostReason: lost, owner: known?.owner ?? (i % 2 ? "Рита" : "Аня"), eventDate: product === "event" ? "2026-12-09" : null,
     closedAt: status === "won" || status === "lost" ? ago(i) : null, stageChangedAt: ago(i), notes: null,
-    createdAt: ago(i + 5), createdBy: "Аня", lead: { name, age: 38 + i, profession: ["Abogado", "Empresario", "Médico"][i % 3], city: "CDMX" },
+    createdAt: ago(i + 5), createdBy: "Аня",
+    lead: known ? { name: known.name, age: known.age, profession: known.profession, city: known.city }
+                : { name: who, age: 38 + i, profession: ["Abogado", "Empresario", "Médico"][i % 3], city: "CDMX" },
   };
 }
+const DEALS: Deal[] = [
+  mkDeal(1, "agency", "open", "wa_5215500112233", null), mkDeal(2, "agency", "open", "Héctor Vidal", 10000),
+  mkDeal(3, "agency", "proposal", "wa_5215512345678", 15000), mkDeal(4, "agency", "contract", "Jorge Navarro", 12000),
+  mkDeal(5, "agency", "won", "Sergio Pineda", 10000, 5000), mkDeal(6, "agency", "lost", "wa_5218811223344", 10000, null, "price"),
+  mkDeal(7, "agency", "deferred", "Luis Prieto", null),
+  mkDeal(1, "event", "open", "wa_5218187654321", 6000), mkDeal(2, "event", "won", "wa_5215512345678", 6000, 6000),
+  mkDeal(3, "event", "won", "Andrés Castillo", 6000, 6000), mkDeal(4, "event", "lost", "Pablo Herrera", 6000, null, "timing"),
+];
 export function mockDealsBoard(product: DealProduct): DealsBoard {
-  const deals = product === "agency" ? [
-    mkDeal(1, "agency", "open", "Carlos Mendoza", null), mkDeal(2, "agency", "open", "Héctor Vidal", 10000),
-    mkDeal(3, "agency", "proposal", "Ricardo Salinas", 15000), mkDeal(4, "agency", "contract", "Jorge Navarro", 12000),
-    mkDeal(5, "agency", "won", "Sergio Pineda", 10000, 5000), mkDeal(6, "agency", "lost", "Tomás Aguilar", 10000, null, "price"),
-    mkDeal(7, "agency", "deferred", "Luis Prieto", null),
-  ] : [
-    mkDeal(1, "event", "open", "Miguel Ángel Torres", 6000), mkDeal(2, "event", "won", "Javier Ortega", 6000, 6000),
-    mkDeal(3, "event", "won", "Andrés Castillo", 6000, 6000), mkDeal(4, "event", "lost", "Pablo Herrera", 6000, null, "timing"),
-  ];
+  const deals = DEALS.filter((d) => d.product === product);
   const stages: Deal["status"][] = product === "event" ? ["open", "won", "lost", "deferred"] : ["open", "proposal", "contract", "won", "lost", "deferred"];
   const totals = Object.fromEntries(stages.map((s) => [s, { count: 0, amounts: [] }])) as unknown as DealsBoard["totals"];
   deals.forEach((d) => { totals[d.status].count += 1; if (d.amount) totals[d.status].amounts.push({ currency: d.currency || "", amount: d.amount }); });
   return { product, stages, totals, deals };
 }
-export function mockLeadDeals(_phone: string): Deal[] {
-  return [mkDeal(3, "agency", "proposal", "Carlos Mendoza", 15000), mkDeal(2, "event", "won", "Carlos Mendoza", 6000, 6000)];
+export function mockLeadDeals(phone: string): Deal[] {
+  return DEALS.filter((d) => d.phone === phone);
 }
+
+// ===== нажатия в демо запоминаются до перезагрузки страницы (иначе «Отвечает человек» откатывалось) =====
+const OWNER: Record<string, string | null> = {};
+const PHOTO_OK = new Set<string>();
+export function mockSetOwner(phone: string, owner: string | null) { OWNER[phone] = owner; }
+export function mockPatchFields(phone: string, patch: Record<string, unknown>) {
+  const l = LEADS.find((x) => x.phone === phone);
+  if (l) Object.assign(l, patch);
+}
+export function mockAction(path: string) {
+  const m = /^\/lead\/([^/]+)\/(takeover|release|stop|resume|whitelist|red-social\/ok|red-social\/foto)$/.exec(path);
+  const l = m && LEADS.find((x) => x.phone === decodeURIComponent(m[1]));
+  if (!m || !l) return;
+  const a = m[2];
+  if (a === "takeover") l.mode = "manual";
+  if (a === "release") { l.mode = "auto"; l.escalateReason = null; }
+  if (a === "stop") STOPPED.add(l.phone);
+  if (a === "resume") { STOPPED.delete(l.phone); l.mode = "auto"; }
+  if (a === "whitelist") l.isClient = !l.isClient;
+  if (a === "red-social/ok") { l.redPendiente = null; PHOTO_OK.add(l.phone); }
+  if (a === "red-social/foto") l.redPendiente = null;
+}
+const STOPPED = new Set<string>();

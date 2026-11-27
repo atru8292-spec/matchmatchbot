@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/cn";
 import { fetchReport } from "@/lib/api";
 import { OUTCOMES, outcomeLabel } from "@/features/calls/callUi";
-import { getLang, locale, useT, type Key } from "@/lib/i18n";
+import { locale, useT, type Key } from "@/lib/i18n";
 
 const CDMX = "America/Mexico_City";
 
@@ -35,8 +35,8 @@ const FUNNEL_KEY: Record<string, Key> = {
   leads: "repf.leads", qualified: "repf.qualified", pitched: "repf.pitched",
   call: "repf.call", held: "repf.held", bought: "repf.bought",
 };
+// подписи воронки свои (не с сервера): «Купили» здесь — купившие из новых лидов этого месяца, а не все продажи
 function funnelLabel(f: { key: string; label: string }, t: (k: Key) => string): string {
-  if (getLang() === "ru") return f.label;
   const key = FUNNEL_KEY[f.key];
   return key ? t(key) : f.label;
 }
@@ -92,11 +92,11 @@ export function ReportsScreen() {
           ].map(([k, v]) => (
             <div key={k}>
               <dt className="text-[13px] text-muted">{k}</dt>
-              <dd className="font-display text-[28px] font-semibold leading-tight text-ink tabnums">{v}</dd>
+              <dd className="text-[20px] font-semibold leading-tight text-ink tabnums">{v}</dd>
             </div>
           ))}
         </dl>
-        <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] [&>section]:min-w-0">
           <section className="lg:row-span-2">
             <h2 className="pb-2 text-[13px] font-semibold text-muted">
               {t("rep.month", { n: data.leads.whatsapp })}{data.leads.telegram ? t("rep.monthTg", { n: data.leads.telegram }) : ""}
@@ -180,7 +180,7 @@ export function ReportsScreen() {
                         <tr key={k} className="border-t border-line tabnums [&>td]:px-3 [&>td]:py-2">
                           <td className="font-medium text-ink">{productLabel(k)}</td><td>{r.won}</td><td>{r.lost}</td>
                           <td>{r.winRate != null ? `${r.winRate}%` : "—"}</td><td>{r.open}</td>
-                          <td>{moneyLine(r.value) || "—"}</td><td className="font-medium text-ink">{moneyLine(r.received) || "—"}</td>
+                          <td className="whitespace-nowrap">{moneyLine(r.value) || "—"}</td><td className="whitespace-nowrap font-medium text-ink">{moneyLine(r.received) || "—"}</td>
                           <td>{r.callsToClose ?? "—"}</td><td>{r.daysToClose ?? "—"}</td><td>{r.wonNewLeads}</td>
                         </tr>
                       );
