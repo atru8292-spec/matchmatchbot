@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { addTask } from "@/lib/api";
-import { Loader2, Phone } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, Phone } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { formatClock, dueInDaysCdmx } from "@/lib/format";
@@ -56,10 +56,12 @@ export function CallItemCard({ item, phone }: { item: CallItem; phone: string })
       {item.summary && (
         <div className="mt-2 space-y-2.5">
           {open ? <CallSummaryView s={item.summary} /> : <p className="text-[14px] leading-relaxed text-ink">{item.summary.brief}</p>}
-          <div className="flex items-center gap-3 text-[13px] font-medium">
-            <button onClick={() => setOpen((o) => !o)} className="text-primary hover:underline">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* полный разбор: о нём, кого ищет, вопросы, цена, договорённости — кнопкой, чтобы было видно, что раскрывается */}
+            <Button size="sm" variant="secondary" aria-expanded={open}
+                    icon={open ? <ChevronUp size={15} /> : <ChevronDown size={15} />} onClick={() => setOpen((o) => !o)}>
               {open ? t("call.summaryHide") : t("call.summaryLink")}
-            </button>
+            </Button>
             <TranscriptButton callId={id} link />
           </div>
           {!item.outcome && (

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && VITE_USE_MOCKS=1 VITE_DEMO=1 vite build --base /demo/ --outDir dist-demo",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview --port 4173",
     "shot": "node screenshot.mjs"

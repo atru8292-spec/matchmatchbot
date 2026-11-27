@@ -248,10 +248,17 @@ export async function setSchedulerEnabled(enabled: boolean): Promise<{ scheduler
 
 // ===== Расписание звонков (Аня/Мила/Рита) =====
 export async function fetchAssignees(): Promise<AssigneesResponse> {
+  if (USE_MOCKS) {
+    return { assignees: [
+      { slug: "anya", name: "Аня", color: "#2f7d6d", tz: "America/Mexico_City", start: "10:00", end: "19:00" },
+      { slug: "rita", name: "Рита", color: "#b06a3b", tz: "America/Mexico_City", start: "11:00", end: "20:00" },
+    ] };
+  }
   return apiFetch<AssigneesResponse>("/assignees");
 }
 
 export async function saveAssignees(r: AssigneesResponse): Promise<AssigneesResponse> {
+  if (USE_MOCKS) return r;
   return apiSend<AssigneesResponse>("/assignees", "PUT", r);
 }
 
@@ -409,6 +416,8 @@ export async function fetchCalls(): Promise<CallsResponse> {
         { phone: "wa_5215512345678", name: "Carlos Mendoza", age: 42, profession: "Abogado", city: "CDMX", funnelStage: "videocall_set", funnelStageLabel: "Созвон назначен", at: t(0, 10), assignee: "Аня", hasPhoto: true, callId: 1, recordingStatus: "done" },
       ],
       upcoming: [
+        // сегодня позже: в демо видно «Созвоны сегодня»
+        { phone: "wa_5215599887766", name: "Fernando Lozano", age: 44, profession: "Ingeniero", city: "CDMX", funnelStage: "videocall_set", funnelStageLabel: "Созвон назначен", at: (() => { const x = new Date(); x.setHours(Math.min(x.getHours() + 2, 23), 30, 0, 0); return x.toISOString(); })(), assignee: "Рита", hasPhoto: true },
         { phone: "wa_5218187654321", name: "Miguel Ángel Torres", age: 38, profession: "Arquitecto", city: "Monterrey", funnelStage: "videocall_set", funnelStageLabel: "Созвон назначен", at: t(1, 10), assignee: "Рита", hasPhoto: false },
         { phone: "wa_5213322110099", name: "Ricardo Salinas", age: 51, profession: "Empresario", city: "Guadalajara", funnelStage: "videocall_set", funnelStageLabel: "Созвон назначен", at: t(3, 12), assignee: "Аня", hasPhoto: true },
       ],
@@ -488,7 +497,23 @@ export async function setOwner(phone: string, owner: string | null): Promise<voi
 
 // ===== Задачи =====
 export async function fetchTasks(view: "today" | "overdue" | "upcoming" | "done", assignee?: string): Promise<TaskItem[]> {
-  if (USE_MOCKS) return [];
+  if (USE_MOCKS) {
+    // примеры для демо CRM: просроченная, на сегодня, на потом, сделанная
+    const at = (d: number, h = 18) => { const x = new Date(); x.setDate(x.getDate() + d); x.setHours(h, 0, 0, 0); return x.toISOString(); };
+    const all: Record<string, TaskItem[]> = {
+      overdue: [{ id: 1, phone: "wa_5215512345678", leadName: "Carlos Mendoza", title: "Написать Карлосу про решение",
+                  dueAt: at(-1), assignee: "Аня", doneAt: null, createdAt: at(-3) }],
+      today: [{ id: 2, phone: "wa_5215599887766", leadName: "Fernando Lozano", title: "Позвонить, он просил звонок",
+                dueAt: at(0), assignee: "Рита", doneAt: null, createdAt: at(-1) },
+              { id: 3, phone: "wa_5213322110099", leadName: "Ricardo Salinas", title: "Посмотреть его Instagram и решить",
+                dueAt: at(0, 20), assignee: "Аня", doneAt: null, createdAt: at(0, 9) }],
+      upcoming: [{ id: 4, phone: "wa_5218187654321", leadName: "Miguel Ángel Torres", title: "Прислать договор после созвона",
+                   dueAt: at(3), assignee: "Рита", doneAt: null, createdAt: at(0, 9) }],
+      done: [{ id: 5, phone: "wa_5215512345678", leadName: "Carlos Mendoza", title: "Отправить 3 примера анкет",
+               dueAt: at(-2), assignee: "Аня", doneAt: at(-2, 15), createdAt: at(-4) }],
+    };
+    return (all[view] ?? []).filter((x) => !assignee || x.assignee === assignee);
+  }
   return (await apiFetch<{ tasks: TaskItem[] }>("/tasks", { view, assignee })).tasks;
 }
 export async function addTask(phone: string, body: { title: string; dueAt?: string; assignee?: string | null }): Promise<TaskItem> {

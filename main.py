@@ -1342,6 +1342,11 @@ if os.path.isdir(_MINIAPP_DIST):
     logger.info("мини-апп смонтирован: /app → %s", _MINIAPP_DIST)
 else:
     logger.warning("miniapp/dist не найден (%s) — /app не смонтирован", _MINIAPP_DIST)
+# «Демо CRM» (2026-11-27): та же CRM на выдуманных данных, без входа; к серверу не обращается (miniapp/src/main.tsx).
+_MINIAPP_DEMO = os.path.join(os.path.dirname(__file__), "miniapp", "dist-demo")
+if os.path.isdir(_MINIAPP_DEMO):
+    app.mount("/demo", StaticFiles(directory=_MINIAPP_DEMO, html=True), name="miniapp-demo")
+    logger.info("демо CRM смонтирована: /demo → %s", _MINIAPP_DEMO)
 
 
 @app.get("/health")

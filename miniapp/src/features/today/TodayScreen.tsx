@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { StageBadge } from "@/components/ui/StageBadge";
 import { fetchCalls, fetchEventGuests, fetchLeads, fetchTasks } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -51,7 +51,7 @@ export function TodayScreen({ onOpenLead, onTab }: {
       </p>
       <h1 className="font-display text-[22px] font-semibold text-ink">{t("nav.today")}</h1>
 
-      {/* сводка одной строкой: сколько чего ждёт, ноль — галочка */}
+      {/* сводка одной строкой: сколько чего ждёт; ноль — «0 · нет» (галочка была непонятна, 2026-11-27) */}
       <div className="mt-4 grid grid-cols-2 overflow-hidden rounded-card border border-line bg-surface sm:grid-cols-4">
         {strip.map((x, i) => (
           <button key={x.label} onClick={() => onTab(x.tab)}
@@ -59,13 +59,13 @@ export function TodayScreen({ onOpenLead, onTab }: {
                                 i % 2 === 1 && "border-l border-line", i >= 2 && "max-sm:border-t sm:border-l border-line")}>
             <span className="text-[13px] text-muted">{x.label}</span>
             {x.n == null ? <span className="h-5 w-6 animate-pulse rounded bg-elevated" />
-              : x.n === 0 ? <CheckCircle2 size={18} className="text-success" aria-label="0" />
+              : x.n === 0 ? <span className="flex items-baseline gap-1.5"><span className="text-[12px] text-muted">{t("today.none")}</span><span className="font-display text-[20px] font-semibold text-muted tabnums">0</span></span>
               : <span className={cn("font-display text-[20px] font-semibold tabnums", x.danger ? "text-danger" : "text-ink")}>{x.n}</span>}
           </button>
         ))}
       </div>
 
-      <div className="grid gap-x-8 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-8 lg:grid-cols-2">
         <div>
           {(waiting.data?.leads.length ?? 0) > 0 && (
             <Block title={t("today.waiting", { n: waitingN })} danger onMore={() => onTab("leads")}>

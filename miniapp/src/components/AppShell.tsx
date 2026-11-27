@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
+import { IS_DEMO } from "@/lib/mock";
 import { Sidebar } from "./Sidebar";
 import { TabBar } from "./TabBar";
 import { TopBar } from "./TopBar";
@@ -23,6 +24,12 @@ export function AppShell({ active, onTabChange, userName, fullBleed, wide, onOpe
     <div className="flex h-full bg-paper">
       <Sidebar className="hidden lg:flex" active={active} onChange={onTabChange} />
       <div className="flex min-w-0 flex-1 flex-col">
+        {IS_DEMO && (
+          <div className="border-b border-line bg-accent-bg px-4 py-2 text-[13px] font-medium text-accent-ink">
+            Пример CRM: выдуманные лиды, чтобы посмотреть, как все будет выглядеть. Нажимать можно все, ничего не
+            сохраняется и никому не уходит. <a href="/app/" className="underline underline-offset-2">Настоящая CRM</a>
+          </div>
+        )}
         <TopBar onOpenLead={onOpenLead} onNewLead={onNewLead} userName={userName} onAccount={() => onTabChange("account")} />
         <main className={cn("flex-1 overscroll-contain", fullBleed ? "overflow-hidden" : "overflow-y-auto")}>
           {fullBleed ? children : (

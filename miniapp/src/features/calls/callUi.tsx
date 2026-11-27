@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileAudio, Loader2, Sparkles, Upload, X } from "lucide-react";
+import { FileAudio, Loader2, Sparkles, Upload, X, FileText } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { fetchBrief, fetchCallItem, fetchLeadDetail, leadActions, setCallOutcome, uploadCallRecording } from "@/lib/api";
@@ -466,7 +466,7 @@ export function TranscriptButton({ callId, link }: { callId: number; link?: bool
   return (
     <>
       {link ? (
-        <button onClick={() => setOpen(true)} className="text-primary hover:underline">{t("call.transcriptLink")}</button>
+        <Button variant="secondary" size="sm" icon={<FileText size={15} />} onClick={() => setOpen(true)}>{t("call.transcriptLink")}</Button>
       ) : (
         <Button variant="ghost" size="sm" icon={<FileAudio size={15} />} onClick={() => setOpen(true)}>{t("transcript.button")}</Button>
       )}

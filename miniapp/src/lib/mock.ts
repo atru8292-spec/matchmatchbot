@@ -12,6 +12,9 @@ import type {
 
 // VITE_USE_MOCKS=1 — оффлайн-разработка и скриншоты (npm run dev); в сборке для прода — false
 export const USE_MOCKS = (import.meta as any).env?.VITE_USE_MOCKS === "1";
+// «Демо CRM» по адресу /demo (владелица 2026-11-27: «сделать всё для примера, чтобы понятно было, когда люди будут»):
+// те же выдуманные данные, плашка сверху, запросы к /api перекрыты (main.tsx) — настоящую базу демо не видит и не трогает.
+export const IS_DEMO = USE_MOCKS && (import.meta as any).env?.VITE_DEMO === "1";
 
 const now = Date.now();
 const ago = (min: number) => new Date(now - min * 60_000).toISOString();

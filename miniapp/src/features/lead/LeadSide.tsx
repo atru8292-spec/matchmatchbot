@@ -140,17 +140,18 @@ function TasksBlock({ lead }: { lead: LeadDetail }) {
           const id = Number(task.id.replace(/\D/g, ""));
           const late = task.dueAt && new Date(task.dueAt).getTime() < Date.now();
           return (
-            <li key={task.id} className="flex items-start gap-2.5">
-              <button onClick={() => doneM.mutate(id)} aria-label={t("common.done")}
-                      className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full border border-line text-transparent hover:border-success hover:text-success">
-                <Check size={12} />
-              </button>
+            <li key={task.id} className="flex items-center gap-2.5">
               <span className="min-w-0 flex-1 text-[14px] leading-snug text-ink">
                 {task.title}
                 {task.dueAt && <span className={cn("ml-1.5 text-[12px]", late ? "text-danger" : "text-muted")}>
                   {new Date(task.dueAt).toLocaleDateString(locale(), { day: "numeric", month: "short" })}
                 </span>}
               </span>
+              {/* «Сделано» словами, а не пустой кружок (2026-11-27) */}
+              <button onClick={() => doneM.mutate(id)}
+                      className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-line px-2.5 text-[12px] font-medium text-ink hover:border-success hover:text-success">
+                <Check size={13} /> {t("tasks.markDone")}
+              </button>
             </li>
           );
         })}

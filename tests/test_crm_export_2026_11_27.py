@@ -149,6 +149,6 @@ def test_export_report(client, monkeypatch):
         "speed": [{"product": "agency", "days_to_close": 12.0, "calls_to_close": 2.0}], "reasons": []}))
     book = _check_xlsx(client.get("/api/mini/reports/export", params={"month": "2026-11"}))
     assert list(book) == ["Сводка", "Воронка", "Итоги созвонов", "Почему не купили", "По менеджерам", "По месяцам", "Сделки"]
-    assert book["Сделки"][1][:5] == ["Подбор", 1.0, 1.0, 50.0, 3.0] and book["Сделки"][1][6] == "5,000 USD"
+    assert book["Сделки"][1][:5] == ["Агентство", 1.0, 1.0, 50.0, 3.0] and book["Сделки"][1][6] == "5,000 USD"
     assert book["Сводка"][2] == ["Продажи, $", 20000.0]
     assert ["Купили", 2.0, 20.0] in book["Воронка"]

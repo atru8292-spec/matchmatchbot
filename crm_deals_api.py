@@ -28,7 +28,7 @@ from mini_auth import require_admin
 logger = logging.getLogger("matchmatch.crm_deals_api")
 router = APIRouter(prefix="/api/mini", tags=["crm-deals"])
 
-PRODUCT_RU = {"agency": "Подбор", "event": "Ивент"}
+PRODUCT_RU = {"agency": "Агентство", "event": "Ивент"}   # не «подбор» (владелица 2026-11-27)
 STAGE_RU = {"open": "В работе", "proposal": "Предложение", "contract": "Договор", "won": "Купил",
             "lost": "Не купил", "deferred": "Позже"}
 REASON_RU = {"price": "дорого", "timing": "не сейчас", "competitor": "другое агентство",

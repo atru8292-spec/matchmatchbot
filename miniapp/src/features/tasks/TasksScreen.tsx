@@ -79,14 +79,9 @@ export function TaskList({ tasks, onOpenLead, late }: { tasks: TaskItem[]; onOpe
   return (
     <ul className="divide-y divide-line rounded-card border border-line bg-surface">
       {tasks.map((task) => (
-        <li key={task.id} className="flex items-start gap-3 px-4 py-3">
-          {task.doneAt ? (
-            <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-success text-surface"><Check size={12} /></span>
-          ) : (
-            <button onClick={() => done.mutate(task.id)} aria-label={t("common.done")}
-                    className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full border border-line text-transparent hover:border-success hover:text-success">
-              <Check size={12} />
-            </button>
+        <li key={task.id} className="flex items-center gap-3 px-4 py-3">
+          {task.doneAt && (
+            <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-success text-surface"><Check size={12} /></span>
           )}
           <button onClick={() => onOpenLead(task.phone)} className="min-w-0 flex-1 text-left">
             <span className={cn("block text-[15px] text-ink", task.doneAt && "text-muted line-through")}>{task.title}</span>
@@ -95,6 +90,13 @@ export function TaskList({ tasks, onOpenLead, late }: { tasks: TaskItem[]; onOpe
               {late && <span className="text-danger">{t("tasks.overdueSuffix")}</span>}
             </span>
           </button>
+          {/* «Сделано» словами: пустой кружок без подписи был непонятен (на телефоне галочка не видна, 2026-11-27) */}
+          {!task.doneAt && (
+            <button onClick={() => done.mutate(task.id)} disabled={done.isPending && done.variables === task.id}
+                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-line px-3 text-[13px] font-medium text-ink hover:border-success hover:text-success disabled:opacity-50">
+              <Check size={14} /> {t("tasks.markDone")}
+            </button>
+          )}
         </li>
       ))}
     </ul>

@@ -175,7 +175,7 @@ async def export_report(month: Optional[str] = Query(default=None), _: dict = De
         ("По месяцам", ["Месяц", "Лиды", "Купили"], [[t["month"], t["leads"], t["bought"]] for t in rep["trend"]]),
         ("Сделки", ["Воронка", "Купили", "Не купили", "Доля выигранных, %", "В работе сейчас", "Сумма договоров",
                     "Получено", "Созвонов до покупки", "Дней до покупки", "Купили из новых лидов месяца"],
-         [[{"agency": "Подбор", "event": "Ивент"}[k], d["won"], d["lost"], d["winRate"], d["open"],
+         [[{"agency": "Агентство", "event": "Ивент"}[k], d["won"], d["lost"], d["winRate"], d["open"],
            ", ".join(f"{m['amount']:,.0f} {m['currency']}" for m in d["value"]),
            ", ".join(f"{m['amount']:,.0f} {m['currency']}" for m in d["received"]),
            d["callsToClose"], d["daysToClose"], d["wonNewLeads"]]
