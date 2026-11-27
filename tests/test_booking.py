@@ -295,8 +295,8 @@ class TestContractAndSheets:
         alert.assert_awaited_once()
         assert alert.call_args.args[2] == "no_tab"
 
-    async def test_guest_list_no_setting_alerts(self, monkeypatch):
-        """Вкладка не задана в CRM → алерт no_setting, писатель не зовётся."""
+    async def test_guest_list_no_setting_silent(self, monkeypatch):
+        """Вкладка не задана → в таблицу не пишем и не алертим: гость только в CRM (2026-11-27)."""
         monkeypatch.setattr(actions.settings, "google_guest_sheet_id", "guestbook123")
         monkeypatch.setattr(db, "get_lead_by_phone", AsyncMock(return_value={"name": "Diego"}))
         monkeypatch.setattr(db, "get_settings", AsyncMock(return_value={"event_guest_tab": ""}))
@@ -304,7 +304,7 @@ class TestContractAndSheets:
         alert = AsyncMock(); monkeypatch.setattr(actions.escalation, "notify_guest_list_issue", alert)
         await actions._add_to_guest_list("wa_5215500000004")
         wr.assert_not_awaited()
-        assert alert.call_args.args[2] == "no_setting"
+        alert.assert_not_awaited()
 
     async def test_guest_list_skipped_when_book_not_configured(self, monkeypatch):
         """google_guest_sheet_id пуст → фича выключена, ничего не зовём."""

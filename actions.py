@@ -219,7 +219,9 @@ async def _add_to_guest_list(phone: str) -> None:
         digits = "".join(c for c in (phone or "") if c.isdigit())
         phone_disp = ("+" + digits) if digits else ""
         if not tab:
-            await escalation.notify_guest_list_issue(lead, "", "no_setting")
+            # вкладка не задана — таблицу Ани пока не ведём (владелица 2026-11-27: «пока без таблицы Ани»):
+            # гость уже в списке гостей CRM (event_guests), алерт «впиши вручную» не нужен
+            logger.info("гостевой список: вкладка не задана, %s только в CRM", phone)
             return
         status = await gcal.append_guest_to_event_tab(
             tab, name, lead.get("email") or "", phone_disp,
