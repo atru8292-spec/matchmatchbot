@@ -293,21 +293,43 @@ class TestTranscribe:
         text = await calls.transcribe_chunk(chunk)
         assert text == "hola Anna"
         assert len(sent) == 2
-        assert sent[0]["data"] == {"model": settings.openai_whisper_model, "prompt": calls.TRANSCRIBE_PROMPT}
-        assert "language" not in sent[0]["data"]                                  # испанский и английский — сами
+        # ни языка, ни подсказки: подсказка на живой записи давала выдуманную фразу и зацикливание (2026-11-27)
+        assert sent[0]["data"] == {"model": settings.openai_whisper_model}
         assert sent[0]["files"]["file"][0] == "chunk000.mp3"
 
-    async def test_prompt_echo_on_silent_chunk_dropped(self, tmp_path, monkeypatch):
+    async def test_looped_chunk_retried_with_other_model(self, tmp_path, monkeypatch):
         chunk = tmp_path / "c.mp3"
         chunk.write_bytes(b"mp3")
-        monkeypatch.setattr(calls.httpx, "AsyncClient", _fake_client([(200, {"text": calls.TRANSCRIBE_PROMPT})], []))
-        assert await calls.transcribe_chunk(chunk) == ""
+        loop = " ".join(["Kate Beckinsale también, se me hace muy bonita.", "Es todo una serie de Underworld.",
+                         "Seguro has visto Underworld."] * 4)
+        good = "Kate Beckinsale también, se me hace muy bonita. Es todo una serie de Underworld. ¿Alguien más? No."
+        sent = []
+        monkeypatch.setattr(calls.httpx, "AsyncClient", _fake_client([(200, {"text": loop}), (200, {"text": good})], sent))
+        assert await calls.transcribe_chunk(chunk) == good
+        assert [x["data"]["model"] for x in sent] == [settings.openai_whisper_model, calls.FALLBACK_TRANSCRIBE_MODEL]
 
-    def test_strip_prompt_echo(self):
-        assert calls.strip_prompt_echo("MatchMatch, Anna, Rita.") == ""
-        assert calls.strip_prompt_echo(calls.TRANSCRIBE_PROMPT + " Hola, ¿cómo estás?") == "Hola, ¿cómo estás?"
-        assert calls.strip_prompt_echo("Hola Anna, soy Carlos") == "Hola Anna, soy Carlos"
-        assert calls.strip_prompt_echo("Hi Rita, I work in Houston") == "Hi Rita, I work in Houston"
+    async def test_retry_failure_keeps_first_deduped(self, tmp_path, monkeypatch):
+        chunk = tmp_path / "c.mp3"
+        chunk.write_bytes(b"mp3")
+        loop = " ".join(["Es todo una serie de Underworld.", "Seguro has visto Underworld."] * 4)
+        monkeypatch.setattr(calls.httpx, "AsyncClient", _fake_client([(200, {"text": loop}), (400, {"error": "x"})], []))
+        assert await calls.transcribe_chunk(chunk) == "Es todo una serie de Underworld. Seguro has visto Underworld."
+
+    async def test_normal_chunk_single_request(self, tmp_path, monkeypatch):
+        chunk = tmp_path / "c.mp3"
+        chunk.write_bytes(b"mp3")
+        text = ("Estudié en la Universidad Iberoamericana. Trabajé doce años en Nueva York. Me gusta el blues. "
+                "Tengo dos hijos. Sí. Sí. Me clears my head, ¿sabes? Viajo mucho a Londres y a París.")
+        sent = []
+        monkeypatch.setattr(calls.httpx, "AsyncClient", _fake_client([(200, {"text": text})], sent))
+        out = await calls.transcribe_chunk(chunk)
+        assert len(sent) == 1 and "Sí. Me clears my head" in out and "me clears my head" in out.lower()
+
+    def test_repeat_share_and_dedupe(self):
+        assert calls.repeat_share("Hola. ¿Cómo estás?") == 0.0                       # мало фраз — не судим
+        assert calls.dedupe_repeats("¿Diferencia de edad de los hijos? ¿Diferencia de edad de los hijos?") == \
+            "¿Diferencia de edad de los hijos?"
+        assert calls.dedupe_repeats("Sí, sí, sí. No. Sí, sí, sí.") == "Sí, sí, sí. No. Sí, sí, sí."   # живая речь
 
     async def test_quota_error_alerts_and_raises(self, tmp_path, monkeypatch):
         chunk = tmp_path / "c.mp3"

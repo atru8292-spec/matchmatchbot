@@ -58,11 +58,11 @@ SILENCE_NOISE_DB = (-35, -28)             # тише этого — пауза; 
 SILENCE_MIN_SEC = 0.35                    # пауза хотя бы такой длины
 CUT_WINDOW_SEC = 30
 OVERLAP_SEC = 3.0
-# Подсказка расшифровке — только имена и названия, без фраз и без текста соседнего куска: испанская фраза в подсказке
-# может склонить модель писать английскую речь по-испански (ревью 2026-11-27). Язык НЕ задаём: испанские куски
-# остаются испанскими, английские английскими.
-TRANSCRIBE_PROMPT = "MatchMatch, Anna, Anya, Rita, Arina, CDMX, Ciudad de México, servicio personalizado, evento."
-TRANSCRIBE_CONCURRENCY = 3                # сколько кусков расшифровываем одновременно (подсказка у всех одна)
+# Подсказку (prompt) НЕ даём и язык НЕ задаём: на живой записи 93 минуты (2026-11-27) подсказка на тихих и шумных
+# местах давала выдуманную фразу из неё, зацикливание и потерянный кусок. Испанские куски остаются испанскими,
+# английские — английскими. Зациклившийся кусок (одни и те же фразы по кругу) расшифровываем ещё раз другой моделью.
+TRANSCRIBE_CONCURRENCY = 3                # сколько кусков расшифровываем одновременно
+FALLBACK_TRANSCRIBE_MODEL = "whisper-1"   # повтор для зациклившегося куска — у неё другие слабые места
 PROCESS_CONCURRENCY = 2                   # сколько записей обрабатываем одновременно (память, CPU)
 _FFMPEG_TIMEOUT = 900                     # сек: перекодировать 3 часа аудио
 _FFMPEG_CUT_TIMEOUT = 120                 # сек: вырезать один кусок (без перекодирования)
@@ -266,31 +266,74 @@ def prepare_audio(raw: bytes | bytearray, filename: str, workdir: Path) -> tuple
 
 # ───────────────────────── расшифровка ─────────────────────────
 
-def _words(text: str) -> list[str]:
-    return [w for w in (_norm_word(x) for x in (text or "").split()) if w]
+_SENT_SPLIT_RE = re.compile(r"(?<=[.!?…])\s+|\n+")
+_NORM_SENT_RE = re.compile(r"[^\w]+")
+LOOP_MIN_SENTENCES = 6                    # меньше фраз — не судим о зацикливании
+LOOP_DUP_SHARE = 0.3                      # доля повторов среди заметных фраз, с которой кусок считаем зациклившимся
 
 
-def strip_prompt_echo(part: str) -> str:
-    """На тихом куске (пауза, музыка, шум) модель иногда возвращает текст подсказки вместо пустоты (ревью 2026-11-27).
-    Весь текст — слова подсказки — это эхо, отбрасываем; подсказка в начале настоящего текста — срезаем её."""
-    pw, words = _words(TRANSCRIBE_PROMPT), _words(part)
-    if not words:
-        return ""
-    if set(words) <= set(pw):
-        return ""
-    if len(words) > len(pw) and words[:len(pw)] == pw:
-        return " ".join(part.split()[len(TRANSCRIBE_PROMPT.split()):]).strip()
-    return part
+def _sentences(text: str) -> list[str]:
+    return [x.strip() for x in _SENT_SPLIT_RE.split(text or "") if x.strip()]
+
+
+def _norm_sentence(x: str) -> str:
+    return _NORM_SENT_RE.sub(" ", x.lower()).strip()
+
+
+def _notable(norm: str) -> bool:
+    """Фраза, повтор которой — не живая речь, а сбой: от 3 слов и 15 букв («sí, sí, sí», «no, no» не считаем)."""
+    return len(norm.split()) >= 3 and len(norm) >= 15
+
+
+def repeat_share(text: str) -> float:
+    """Доля повторов среди заметных фраз куска (0 — повторов нет). Мало фраз — 0."""
+    notable = [n for n in (_norm_sentence(x) for x in _sentences(text)) if _notable(n)]
+    if len(notable) < LOOP_MIN_SENTENCES:
+        return 0.0
+    return 1 - len(set(notable)) / len(notable)
+
+
+def dedupe_repeats(text: str) -> str:
+    """Убрать повторы внутри куска: фраза подряд дважды — одна; заметная фраза, уже звучавшая в этом куске, — второй
+    раз не пишем (зацикливание модели: те же реплики по кругу). Фразы склеиваем пробелом — кусок одним абзацем."""
+    out: list[str] = []
+    seen: set[str] = set()
+    prev = None
+    for x in _sentences(text):
+        n = _norm_sentence(x)
+        if not n or n == prev or (_notable(n) and n in seen):
+            continue
+        out.append(x)
+        seen.add(n)
+        prev = n
+    return " ".join(out)
 
 
 async def transcribe_chunk(path: Path) -> str:
-    """Один кусок → текст. Повторы на 429/5xx/сеть (как voice.py и ai._openai_post); «нет денег» — сразу алерт и
-    ошибка. После исчерпания повторов — исключение. Эхо подсказки на тихом куске — пустая строка."""
+    """Один кусок → текст без повторов. Зациклилась основная модель (repeat_share ≥ LOOP_DUP_SHARE) — ещё раз
+    FALLBACK_TRANSCRIBE_MODEL, берём вариант с меньшей долей повторов; сбой повтора — остаётся первый вариант."""
+    text = await _transcribe_request(path, settings.openai_whisper_model)
+    share = repeat_share(text)
+    if share >= LOOP_DUP_SHARE and FALLBACK_TRANSCRIBE_MODEL != settings.openai_whisper_model:
+        logger.warning("расшифровка %s: зациклилась (повторов %.0f%%) — повтор моделью %s",
+                       path.name, share * 100, FALLBACK_TRANSCRIBE_MODEL)
+        try:
+            again = await _transcribe_request(path, FALLBACK_TRANSCRIBE_MODEL)
+            if again and repeat_share(again) < share:
+                text = again
+        except Exception:
+            logger.exception("расшифровка %s: повтор другой моделью не удался — беру первый вариант", path.name)
+    return dedupe_repeats(text)
+
+
+async def _transcribe_request(path: Path, model: str) -> str:
+    """Один запрос расшифровки. Повторы на 429/5xx/сеть (как voice.py и ai._openai_post); «нет денег» — сразу алерт
+    и ошибка. После исчерпания повторов — исключение."""
     headers = {"Authorization": f"Bearer {settings.openai_api_key}"}
     audio = await asyncio.to_thread(path.read_bytes)
     files = {"file": (path.name, audio, "audio/mpeg")}
-    # без language: созвоны в основном испанские, бывают английские — язык каждого куска модель определяет сама
-    data = {"model": settings.openai_whisper_model, "prompt": TRANSCRIBE_PROMPT}
+    # без language и без prompt: созвоны в основном испанские, бывают английские — язык куска модель определяет сама
+    data = {"model": model}
     retries = ai.OPENAI_MAX_RETRIES
     for attempt in range(retries + 1):
         try:
@@ -315,11 +358,7 @@ async def transcribe_chunk(path: Path) -> str:
             await _sleep(delay)
             continue
         r.raise_for_status()
-        text = (r.json().get("text") or "").strip()
-        clean = strip_prompt_echo(text)
-        if clean != text:
-            logger.info("расшифровка %s: эхо подсказки отброшено (%r)", path.name, text[:120])
-        return clean
+        return (r.json().get("text") or "").strip()
     raise RuntimeError("расшифровка: повторы исчерпаны")   # недостижимо
 
 
