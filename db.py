@@ -1926,11 +1926,12 @@ _LEADS_SELECT = (
     "l.is_single, l.marital_status, l.manual_until, l.videocall_at, l.do_not_contact, "
     "l.extra_data->>'videocall_assignee' AS videocall_assignee, l.extra_data->'handoff' AS handoff, "
     "l.extra_data->>'owner' AS owner, l.extra_data->>'contact_phone' AS contact_phone, "
-    "(w.phone IS NOT NULL) AS is_client, "
+    # EXISTS, а не LEFT JOIN: номер бывает в whitelist в двух формах (wa_52… и wa_521…) —
+    # JOIN задваивал лида в выгрузке и поиске (1412 строк на 1320 лидов, 2026-11-27)
+    f"EXISTS (SELECT 1 FROM bot_whitelist w WHERE {_WL_JOIN}) AS is_client, "
     "m.text AS last_message_text, m.sender AS last_message_sender, "
     "m.direction AS last_message_direction, m.created_at AS last_message_created_at "
     "FROM leads l "
-    f"LEFT JOIN bot_whitelist w ON {_WL_JOIN} "
     "LEFT JOIN LATERAL ("
     "  SELECT text, sender, direction, created_at FROM messages "
     "  WHERE lead_phone = l.phone ORDER BY created_at DESC LIMIT 1"
