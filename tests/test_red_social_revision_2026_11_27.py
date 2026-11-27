@@ -171,10 +171,13 @@ def test_red_pendiente_reads_lead_and_list_row():
     assert actions.red_pendiente({}) is None
 
 
-def test_followups_and_event_broadcasts_skip_waiting_leads():
+def test_followups_skip_waiting_but_event_link_goes():
+    """Догоны ждущему не шлём; рассылки ивента со ссылкой на билет — шлём (владелица 2026-11-27: «ссылка пусть
+    отправляется, тут нет ограничений, пусть покупают»)."""
     import inspect
     assert "red_pendiente" in inspect.getsource(db.due_followups)
-    assert "red_pendiente" in inspect.getsource(db.event_recipients)      # ни напоминаний, ни ссылки на билет
+    assert "red_pendiente" not in inspect.getsource(db.event_recipients)
+    assert "red_pendiente" not in inspect.getsource(db.event_lead_candidates)
 
 
 def test_release_and_resume_clear_waiting_and_one_guard_for_both_buttons():
@@ -430,11 +433,10 @@ async def test_reminder_not_at_night(monkeypatch):
     q.assert_not_awaited()
 
 
-def test_reminder_query_once_not_clients_and_manual_invites_skip_waiting():
+def test_reminder_query_once_not_clients():
     import inspect
     src = inspect.getsource(db.red_pendientes_para_recordar)
     assert "recordado" in src and "bot_whitelist" in src and "photo_received IS NOT TRUE" in src
-    assert "red_pendiente" in inspect.getsource(db.event_lead_candidates)
 
 
 @pytest.mark.asyncio

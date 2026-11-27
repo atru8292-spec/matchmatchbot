@@ -648,8 +648,6 @@ async def event_recipients(exclude_stages: list[str], kind: str, event_date: str
             f"FROM leads l LEFT JOIN bot_whitelist w ON {_WL_JOIN} "
             "WHERE l.selected_service = 'event' "
             "  AND l.mode = 'auto' "
-            # ждёт одобрения своей соцсети вместо фото — ни напоминаний, ни ссылки на билет (2026-11-27)
-            "  AND (l.extra_data->'red_pendiente' IS NULL OR l.photo_received IS TRUE) "
             "  AND COALESCE(l.do_not_contact, false) = false "
             "  AND l.funnel_stage <> ALL($1::text[]) "
             "  AND w.phone IS NULL "
@@ -791,8 +789,6 @@ async def event_lead_candidates(limit: int = 200) -> list[dict]:
             f"LEFT JOIN bot_whitelist w ON {_WL_JOIN} "
             "WHERE l.selected_service = 'event' AND COALESCE(l.do_not_contact, false) = false "
             "  AND w.phone IS NULL "
-            # ждёт одобрения своей соцсети вместо фото — ссылку на билет не шлём и руками (2026-11-27)
-            "  AND (l.extra_data->'red_pendiente' IS NULL OR l.photo_received IS TRUE) "
             "ORDER BY l.funnel_stage, l.name LIMIT $1",
             limit,
         )
