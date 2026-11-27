@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { DownloadButton } from "@/components/DownloadButton";
+import { downloads } from "@/lib/api";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -56,6 +58,7 @@ export function ReportsScreen() {
         <span className="min-w-[132px] text-center text-[15px] font-medium text-ink">{monthName(month)}</span>
         <button onClick={() => setMonth((m) => shift(m, 1))} disabled={isCurrent} aria-label={t("rep.next")}
                 className="grid h-9 w-9 place-items-center rounded-control text-muted hover:bg-elevated hover:text-ink disabled:opacity-30"><ChevronRight size={18} /></button>
+        <DownloadButton onDownload={() => downloads.report(month)} compact />
       </div>
 
       {isPending ? (

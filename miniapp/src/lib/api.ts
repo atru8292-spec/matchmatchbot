@@ -330,6 +330,31 @@ function triggerDownload(blob: Blob, filename: string) {
   URL.revokeObjectURL(url);
 }
 
+// «Скачать в Excel» (2026-11-27): файл собирает сервер; имя — из Content-Disposition.
+export async function downloadExport(path: string, params: Record<string, unknown>, fallback: string): Promise<void> {
+  if (USE_MOCKS) { triggerDownload(new Blob(["mock"], { type: "text/plain" }), fallback); return; }
+  const url = new URL(BASE + path, window.location.origin);
+  for (const [k, v] of Object.entries(params)) {
+    if (v == null || v === "") continue;
+    if (Array.isArray(v)) v.forEach((i) => url.searchParams.append(k, String(i)));
+    else url.searchParams.set(k, String(v));
+  }
+  const res = await fetch(url.toString(), { headers: authHeaders(), credentials: "same-origin" });
+  if (!res.ok) throw new ApiError(res.status, res.statusText);
+  const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") || "")?.[1] || fallback;
+  triggerDownload(await res.blob(), name);
+}
+
+export const downloads = {
+  leads: (q: LeadsQuery) => downloadExport("/leads/export", {
+    stage: q.stage, mode: q.mode, search: q.search, sort: q.sort, view: q.view, owner: q.owner, format: "xlsx",
+  }, "matchmatch-leads.xlsx"),
+  guests: () => downloadExport("/event/guests/export", {}, "guests.xlsx"),
+  pastCalls: () => downloadExport("/calls/past/export", {}, "calls.xlsx"),
+  clients: (kind?: "clients" | "contacts") => downloadExport("/whitelist/export", { kind }, "clients.xlsx"),
+  report: (month: string) => downloadExport("/reports/export", { month }, `report-${month}.xlsx`),
+};
+
 // Скачать CSV текущей отфильтрованной выборки (те же фильтры, что на экране «Лиды»).
 // Файл собирает бэкенд (весь набор, не только страница). В USE_MOCKS — из моков.
 export async function downloadLeadsExport(q: LeadsQuery): Promise<void> {

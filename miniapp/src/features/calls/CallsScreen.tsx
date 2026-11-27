@@ -7,7 +7,8 @@ import { DESKTOP, useMediaQuery } from "@/lib/useMediaQuery";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { fetchCalls, fetchPastCalls } from "@/lib/api";
+import { downloads, fetchCalls, fetchPastCalls } from "@/lib/api";
+import { DownloadButton } from "@/components/DownloadButton";
 import { clockTime, profileLine } from "@/lib/format";
 import { locale, tr, useT } from "@/lib/i18n";
 import { stageName } from "@/lib/stages";
@@ -156,8 +157,9 @@ function PastCalls({ onOpenLead, onOutcome }: { onOpenLead: (phone: string) => v
 
   return (
     <>
+      <div className="mt-4 flex justify-end"><DownloadButton onDownload={downloads.pastCalls} /></div>
       {desktop ? (
-        <table className="mt-4 w-full border-separate border-spacing-0 overflow-hidden rounded-card border border-line bg-surface text-[14px]">
+        <table className="mt-3 w-full border-separate border-spacing-0 overflow-hidden rounded-card border border-line bg-surface text-[14px]">
           <thead>
             <tr className="[&>th]:border-b [&>th]:border-line [&>th]:bg-elevated/50 [&>th]:px-3 [&>th]:py-2 [&>th]:text-left [&>th]:text-[12px] [&>th]:font-semibold [&>th]:text-muted">
               <th className="!pl-4">{t("calls.colWhen")}</th><th>{t("table.name")}</th><th>{t("calls.colWho")}</th>
@@ -185,7 +187,7 @@ function PastCalls({ onOpenLead, onOutcome }: { onOpenLead: (phone: string) => v
           </tbody>
         </table>
       ) : (
-        <ul className="mt-4 divide-y divide-line rounded-card border border-line bg-surface">
+        <ul className="mt-3 divide-y divide-line rounded-card border border-line bg-surface">
           {calls.map((c) => (
             <li key={`${c.callId ?? "v"}-${c.phone}-${c.at}`}>
               <button onClick={() => onOpenLead(c.phone)} className="flex w-full items-center gap-3 px-4 py-3 text-left">

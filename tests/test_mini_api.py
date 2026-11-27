@@ -798,7 +798,7 @@ class TestExport:
         assert "Да" in text             # is_client
         assert "+5215512345678" in text
         assert "Sí, mañana con gusto señor" in text  # испанские ñ/í сохранены
-        assert "2026-07-01 10:05" in text            # дата отформатирована
+        assert "2026-07-01 04:05" in text            # дата отформатирована, по Мехико (UTC−6), 2026-11-27
 
     def test_filters_passed(self, client, monkeypatch):
         captured = {}

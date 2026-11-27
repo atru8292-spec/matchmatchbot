@@ -9,7 +9,8 @@ import { Input } from "@/components/ui/Input";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { LeadRowSkeleton } from "@/components/ui/Skeleton";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { fetchClients, clientActions, type ClientsKind, type ClientsPage } from "@/lib/api";
+import { downloads, fetchClients, clientActions, type ClientsKind, type ClientsPage } from "@/lib/api";
+import { DownloadButton } from "@/components/DownloadButton";
 import { formatPhone, relativeTime, initials } from "@/lib/format";
 import { useDebounced } from "@/lib/useDebounced";
 import { cn } from "@/lib/cn";
@@ -76,7 +77,10 @@ export function ClientsScreen({ onOpenLead }: { onOpenLead?: (phone: string) => 
     <div className="flex flex-col pb-6">
       <PageHeader<ClientsKind>
         title={t("nav.clients")}
-        actions={<Button size="sm" icon={<Plus size={16} />} onClick={() => setAdding(true)}>{t("clients.addShort")}</Button>}
+        actions={<>
+          <DownloadButton onDownload={() => downloads.clients(kind)} compact={!desktop} disabled={!total} />
+          <Button size="sm" icon={<Plus size={16} />} onClick={() => setAdding(true)}>{t("clients.addShort")}</Button>
+        </>}
         tabs={[
           { id: "clients", label: t("clients.tabClients"), count: data?.counts?.clients },
           { id: "contacts", label: t("clients.tabContacts"), count: data?.counts?.contacts },

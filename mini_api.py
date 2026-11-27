@@ -271,10 +271,40 @@ async def list_leads(
 # Интерес — человекочитаемо для менеджера (файл открывает Аня в Excel/Sheets).
 _INTEREST_RU = {"event": "Ивент", "agency": "Агентство", "both": "Ивент+агентство"}
 
+_CDMX_TZ = ZoneInfo("America/Mexico_City")
+
 _CSV_HEADERS = [
     "Имя", "Телефон", "Стадия", "Интерес", "Возраст", "Профессия", "Город",
     "Клиент", "Последнее сообщение", "Дата последнего сообщения",
 ]
+
+
+def _lead_export_rows(rows: list) -> list[list]:
+    """Строки выгрузки лидов (общие для CSV и Excel). Лид из Telegram — номер, который он дал."""
+    out = []
+    for r in rows:
+        key = r.get("phone") or ""
+        if key.startswith("tg_"):
+            phone = r.get("contact_phone") or ""
+        else:
+            digits = "".join(ch for ch in key if ch.isdigit())
+            phone = ("+" + digits) if digits else ""
+        dt = r.get("last_message_at") or r.get("last_message_created_at")   # last_message_at пустой у всех
+        out.append([
+            r.get("name") or r.get("whatsapp_name") or "",
+            phone,
+            funnel.stage_label(r.get("funnel_stage")),
+            _INTEREST_RU.get(r.get("interest"), r.get("interest") or ""),
+            r.get("age") if r.get("age") is not None else "",
+            r.get("profession") or "",
+            r.get("city") or "",
+            "Да" if r.get("is_client") else "",
+            r.get("last_message_text") or "",
+            # по Мехико (команда там); дата без пояса — UTC, как пишет база
+            (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone(_CDMX_TZ).strftime("%Y-%m-%d %H:%M")
+            if isinstance(dt, datetime) else "",
+        ])
+    return out
 
 
 def _leads_to_csv(rows: list) -> str:
@@ -283,21 +313,8 @@ def _leads_to_csv(rows: list) -> str:
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
     w.writerow(_CSV_HEADERS)
-    for r in rows:
-        digits = "".join(ch for ch in (r.get("phone") or "") if ch.isdigit())
-        dt = r.get("last_message_at") or r.get("last_message_created_at")   # last_message_at пустой у всех
-        w.writerow([
-            r.get("name") or r.get("whatsapp_name") or "",
-            ("+" + digits) if digits else "",
-            funnel.stage_label(r.get("funnel_stage")),
-            _INTEREST_RU.get(r.get("interest"), r.get("interest") or ""),
-            r.get("age") if r.get("age") is not None else "",
-            r.get("profession") or "",
-            r.get("city") or "",
-            "Да" if r.get("is_client") else "",
-            r.get("last_message_text") or "",
-            dt.strftime("%Y-%m-%d %H:%M") if isinstance(dt, datetime) else "",
-        ])
+    for row in _lead_export_rows(rows):
+        w.writerow(row)
     return buf.getvalue()
 
 
@@ -311,6 +328,8 @@ async def export_leads(
     search: Optional[str] = Query(default=None),
     sort: str = Query(default="recent"),
     view: str = Query(default="all"),
+    format: str = Query(default="csv", pattern="^(csv|xlsx)$"),
+    owner: Optional[str] = Query(default=None),
 ) -> Response:
     """Экспорт ТЕКУЩЕЙ отфильтрованной выборки лидов (те же фильтры, что /leads) в CSV.
     Без пагинации — весь набор. UTF-8 с BOM, чтобы Excel корректно показал кириллицу."""
@@ -333,11 +352,18 @@ async def export_leads(
     try:
         rows = await db.list_leads_for_export(
             stages=stage, mode=mode, interest=interest, since=since, search=search, sort=sort,
-            waiting=view == "waiting",
+            waiting=view == "waiting", owner=owner or None,
         )
     except Exception as e:
         await _alert_500("export_leads", e)
 
+    if format == "xlsx":
+        # Excel (2026-11-27): без вопросов про кодировку и разделитель
+        import xlsx_writer
+        stamp = datetime.now(_CDMX_TZ).strftime("%Y-%m-%d")
+        return Response(content=xlsx_writer.build_xlsx([("Лиды", _CSV_HEADERS, _lead_export_rows(rows))]),
+                        media_type=xlsx_writer.XLSX_MEDIA,
+                        headers={"Content-Disposition": f'attachment; filename="matchmatch-leads-{stamp}.xlsx"'})
     # BOM (﻿) → Excel распознаёт UTF-8 и не ломает кириллицу/ñ/á.
     body = "﻿" + _leads_to_csv(rows)
     return Response(

@@ -1925,7 +1925,7 @@ _LEADS_SELECT = (
     "l.age, l.profession, l.city, l.last_message_at, l.last_inbound_at, "
     "l.is_single, l.marital_status, l.manual_until, l.videocall_at, l.do_not_contact, "
     "l.extra_data->>'videocall_assignee' AS videocall_assignee, l.extra_data->'handoff' AS handoff, "
-    "l.extra_data->>'owner' AS owner, "
+    "l.extra_data->>'owner' AS owner, l.extra_data->>'contact_phone' AS contact_phone, "
     "(w.phone IS NOT NULL) AS is_client, "
     "m.text AS last_message_text, m.sender AS last_message_sender, "
     "m.direction AS last_message_direction, m.created_at AS last_message_created_at "
@@ -2090,11 +2090,12 @@ async def list_leads_for_export(
     sort: str = "recent",
     limit: int = 10000,
     waiting: bool = False,
+    owner: str | None = None,
 ) -> list[dict]:
     """Все лиды под фильтром (без пагинации) для CSV-экспорта. Те же фильтры/колонки,
     что и list_leads_page. Жёсткий потолок limit — защита от гигантской выгрузки.
     waiting=True — только «ждут ответа» (как вкладка в CRM)."""
-    where_sql, args = _leads_where(stages, mode, interest, since, search, waiting=waiting)
+    where_sql, args = _leads_where(stages, mode, interest, since, search, waiting=waiting, owner=owner)
     order_sql = _LEADS_SORT_SQL.get(sort, _LEADS_SORT_SQL["recent"])
     limit = max(1, min(int(limit), 20000))
     sql = _LEADS_SELECT + f"{where_sql} ORDER BY {order_sql} LIMIT ${len(args)+1}"

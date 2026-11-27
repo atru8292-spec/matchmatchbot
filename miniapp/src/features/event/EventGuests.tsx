@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/cn";
-import { fetchEventGuests, fetchLeads, setEventCapacity, setGuestStatus } from "@/lib/api";
+import { downloads, fetchEventGuests, fetchLeads, setEventCapacity, setGuestStatus } from "@/lib/api";
+import { DownloadButton } from "@/components/DownloadButton";
 import { formatPhone, initials, profileLine, relativeTime } from "@/lib/format";
 import { locale, tr, useT, type Key } from "@/lib/i18n";
 import { useDebounced } from "@/lib/useDebounced";
@@ -106,7 +107,10 @@ export function EventGuests({ onOpenLead, onSettings }: { onOpenLead: (phone: st
             <Pill key={s} on={filter === s} onClick={() => setFilter(s)} label={guestLabel(s)} n={data.counts[s]} dot={DOT[s]} />
           ))}
         </div>
-        <Button size="sm" className="ml-auto" icon={<UserPlus size={16} />} onClick={() => setAdding(true)}>{t("guest.add")}</Button>
+        <span className="ml-auto flex gap-2">
+          {total > 0 && <DownloadButton onDownload={downloads.guests} compact={!desktop} />}
+          <Button size="sm" icon={<UserPlus size={16} />} onClick={() => setAdding(true)}>{t("guest.add")}</Button>
+        </span>
       </div>
 
       {total === 0 ? (

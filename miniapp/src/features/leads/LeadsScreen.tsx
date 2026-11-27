@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { LeadRowSkeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/cn";
-import { fetchLeads, downloadLeadsExport } from "@/lib/api";
+import { fetchLeads, downloads } from "@/lib/api";
 import { STAGES, stageMeta } from "@/lib/stages";
 import { useT } from "@/lib/i18n";
 import { useDebounced } from "@/lib/useDebounced";
@@ -57,7 +57,7 @@ export function LeadsScreen({ onOpenLead, selected, hideTitle }: Props) {
   const onExport = async () => {
     if (exporting) return;
     setExporting(true);
-    try { await downloadLeadsExport(query); } catch { /* можно нажать ещё раз */ } finally { setExporting(false); }
+    try { await downloads.leads(query); } catch { /* можно нажать ещё раз */ } finally { setExporting(false); }
   };
 
   const leads = data?.leads ?? [];
