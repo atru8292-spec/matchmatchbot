@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { DownloadButton } from "@/components/DownloadButton";
 import { PageHeader } from "@/components/PageHeader";
-import { moneyLine, productLabel, reasonLabel } from "@/features/deals/dealUi";
+import { money, moneyLine, productLabel, reasonLabel } from "@/features/deals/dealUi";
 import { downloads } from "@/lib/api";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -83,7 +83,9 @@ export function ReportsScreen() {
         {/* главные цифры месяца — строкой, без одинаковых карточек. Деньги — что реально пришло (план Риты) */}
         <dl className="mt-5 flex flex-wrap gap-x-10 gap-y-3">
           {[
-            [t("rep.received"), d ? moneyLine([...d.agency.received, ...d.event.received]) || "$0" : usd(data.amount)],
+            ...(d ? [[t("rep.receivedAgency"), moneyLine(d.agency.received) || "$0"],
+                     [t("rep.receivedEvent"), moneyLine(d.event.received) || money(0, "MXN")]]
+                  : [[t("rep.received"), usd(data.amount)]]),
             [t("rep.wonDeals"), String(d ? d.agency.won + d.event.won : data.funnel.find((f) => f.key === "bought")?.value ?? 0)],
             [t("rep.winRate"), d && wonAll + lostAll ? `${Math.round((wonAll * 1000) / (wonAll + lostAll)) / 10}%` : "—"],
             [t("rep.cycle"), daysAll !== null ? String(daysAll) : data.avgDaysToBuy !== null ? String(data.avgDaysToBuy) : "—"],

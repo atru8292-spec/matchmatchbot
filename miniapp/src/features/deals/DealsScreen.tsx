@@ -11,7 +11,7 @@ import { profileLine, relativeTime } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import type { Deal, DealProduct, DealsBoard, DealStatus } from "@/lib/types";
 import { useMediaQuery, DESKTOP } from "@/lib/useMediaQuery";
-import { CloseDealDialog, DealStageMenu, money, moneyLine, productLabel, reasonLabel, stageHint, stageLabel, STAGE_DOT } from "./dealUi";
+import { CloseDealDialog, DealStageMenu, money, productLabel, reasonLabel, stageHint, stageLabel, STAGE_DOT, sumsByProduct } from "./dealUi";
 
 const KEY = (p: DealProduct) => ["deals", "board", p];
 
@@ -150,7 +150,7 @@ export function DealsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
 // Шапка этапа: название, сколько сделок, что значит этап, сумма с подписью (владелица: «что стоит — не поняла»)
 function StageHead({ s, list, flat }: { s: DealStatus; list: Deal[]; flat?: boolean }) {
   const t = useT();
-  const sums = moneyLine(list.filter((d) => d.amount).map((d) => ({ currency: d.currency || "", amount: d.amount! })));
+  const sums = sumsByProduct(list);
   return (
     <header className={flat ? "pb-3" : "px-3 pb-2.5 pt-3"}>
       <div className="flex items-center gap-2">
@@ -159,7 +159,17 @@ function StageHead({ s, list, flat }: { s: DealStatus; list: Deal[]; flat?: bool
         <span className="ml-auto text-[13px] font-semibold text-muted tabnums">{list.length}</span>
       </div>
       <p className="mt-0.5 text-[12px] leading-snug text-muted">{stageHint(s)}</p>
-      {sums && <p className="mt-1 text-[12px] text-muted">{t("deal.stageSum")} <span className="font-semibold text-ink tabnums">{sums}</span></p>}
+      {/* доска одного продукта (вкладки Агентство/Ивент): одна строка; подпись продукта, только если смешаны */}
+      {sums.length === 1 ? (
+        <p className="mt-1 text-[12px] text-muted">{t("deal.stageSum")} <span className="font-semibold text-ink tabnums">{sums[0][1]}</span></p>
+      ) : sums.length > 1 ? (
+        <div className="mt-1 text-[12px] leading-snug text-muted">
+          <p>{t("deal.stageSum")}</p>
+          {sums.map(([p, s]) => (
+            <p key={p}>{productLabel(p)}: <span className="font-semibold text-ink tabnums">{s}</span></p>
+          ))}
+        </div>
+      ) : null}
     </header>
   );
 }
@@ -174,7 +184,7 @@ function DealCard({ d, onOpen, draggable, menu }: { d: Deal; onOpen: () => void;
         {profileLine(d.lead) && <span className="mt-0.5 block truncate text-[12px] text-muted">{profileLine(d.lead)}</span>}
         <span className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[12px]">
           {d.amount != null && <span className="font-semibold text-ink tabnums">{money(d.amount, d.currency)}</span>}
-          {d.paidAmount != null && <span className="text-success tabnums">{t("deal.paid", { sum: money(d.paidAmount, null) })}</span>}
+          {d.paidAmount != null && <span className="text-success tabnums">{t("deal.paid", { sum: money(d.paidAmount, d.currency) })}</span>}
           {d.status === "lost" && d.lostReason && <span className="text-muted">{reasonLabel(d.lostReason)}</span>}
         </span>
         {(d.owner || d.stageChangedAt) && (

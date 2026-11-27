@@ -213,8 +213,8 @@ function EventCard({ data, left }: { data: Data; left: number | null }) {
             {ev.address && <li className="flex items-center gap-2"><MapPin size={15} className="shrink-0 text-muted" /><span className="truncate">{ev.address}</span></li>}
             {ev.price && (
               <li className="flex items-center gap-2"><Ticket size={15} className="shrink-0 text-muted" />
-                <span className="font-medium">${money(ev.price)} MXN</span>
-                {ev.priceOld && <span className="text-muted line-through">${money(ev.priceOld)}</span>}
+                <span className="font-medium">{t("money.mxn", { n: money(ev.price) })}</span>
+                {ev.priceOld && <span className="text-muted line-through">{t("money.mxn", { n: money(ev.priceOld) })}</span>}
               </li>
             )}
           </ul>

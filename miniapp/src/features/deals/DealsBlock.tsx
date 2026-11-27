@@ -6,7 +6,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { isHandler } from "@/lib/team";
 import { createDeal, deleteDeal, fetchLeadDeals, patchDeal, type DealPatch } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
-import { useT } from "@/lib/i18n";
+import { locale, useT } from "@/lib/i18n";
 import type { Deal, DealProduct, DealStatus, LeadDetail } from "@/lib/types";
 import { CloseDealDialog, DealStageMenu, money, productLabel, reasonLabel } from "./dealUi";
 
@@ -68,20 +68,22 @@ export function DealsBlock({ lead }: { lead: LeadDetail }) {
             <li key={d.id} className="group px-3 py-2.5">
               <div className="flex items-center gap-2">
                 <span className="text-[14px] font-medium text-ink">{productLabel(d.product)}</span>
-                {d.eventDate && <span className="text-[12px] text-muted">{d.eventDate.slice(8, 10)}.{d.eventDate.slice(5, 7)}</span>}
+                {d.eventDate && <span className="text-[12px] text-muted">
+                  {new Date(d.eventDate.slice(0, 10) + "T12:00:00").toLocaleDateString(locale(), { day: "numeric", month: "long" })}
+                </span>}
                 <span className="ml-auto"><DealStageMenu deal={d} onPick={(s) => pick(d, s)} /></span>
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[13px] text-muted">
                 {d.amount != null && <span className="text-ink tabnums">{money(d.amount, d.currency)}</span>}
                 {d.paidAmount != null ? (
                   <span className={cn("tabnums", d.amount != null && d.paidAmount < d.amount ? "text-accent-ink" : "text-success")}>
-                    {t("deal.paid", { sum: money(d.paidAmount, d.currency) })}
+                    {d.amount != null && d.paidAmount >= d.amount ? t("deal.paidFull") : t("deal.paid", { sum: money(d.paidAmount, d.currency) })}
                   </span>
                 ) : d.status === "won" ? (
                   <button onClick={() => setClosing({ deal: d, to: "won" })} className="font-medium text-primary hover:underline">{t("deal.addPayment")}</button>
                 ) : null}
                 {d.status === "lost" && d.lostReason && <span>{reasonLabel(d.lostReason)}{d.notes ? `: ${d.notes}` : ""}</span>}
-                {d.owner && <span>{d.owner}</span>}
+                {d.owner && <span>{t("common.handledBy", { name: d.owner })}</span>}
                 {d.closedAt && <span>{relativeTime(d.closedAt)}</span>}
                 <button onClick={() => setToDelete(d)} aria-label={t("deal.delete")}
                         className="ml-auto text-muted opacity-0 hover:text-danger group-hover:opacity-100 focus-visible:opacity-100">

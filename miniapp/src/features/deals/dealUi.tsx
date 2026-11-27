@@ -32,17 +32,31 @@ export const STAGE_DOT: Record<DealStatus, string> = {
   open: "bg-info", proposal: "bg-accent-ink", contract: "bg-primary", won: "bg-success", lost: "bg-neutral", deferred: "bg-muted",
 };
 
-/** Суммы в разных валютах одной строкой: «$12,000 USD · $24,000 MXN» (не складываем доллары с песо). */
+/** Суммы в разных валютах одной строкой: «$12,000, 24,000 песо» (доллары с песо не складываем).
+ *  Где смешаны агентство и ивент, лучше показывать по отдельности (sumsByProduct). */
 export function moneyLine(list: { currency: string; amount: number }[]): string {
   const by = new Map<string, number>();
   for (const m of list) by.set(m.currency || "", (by.get(m.currency || "") ?? 0) + m.amount);
   return [...by.entries()].filter(([, a]) => a).map(([c, a]) => money(a, c)).join(", ");
 }
 
-/** 10000, "USD" → «$10,000 USD» (валюта всегда видна: подбор в долларах, ивент в песо). */
+/** 10000, "USD" → «$10,000»; 6000, "MXN" → «6,000 песо». Агентство в долларах, ивент в песо;
+ *  «$6,000 MXN» читалось как доллары (владелица, 2026-11-27). */
 export function money(amount: number | null | undefined, currency: string | null | undefined): string {
   if (amount == null) return "";
-  return `$${Math.round(amount).toLocaleString("en-US")}${currency ? ` ${currency}` : ""}`;
+  const n = Math.round(amount).toLocaleString("en-US");
+  const c = (currency || "").toUpperCase();
+  if (c === "MXN") return tr("money.mxn", { n });
+  if (c === "USD" || !c) return "$" + n;
+  return n + " " + c;
+}
+
+/** Суммы сделок по продуктам: [["agency", "$15,000"], ["event", "36,000 песо"]], пустые пропускаем. */
+export function sumsByProduct(deals: Deal[]): [DealProduct, string][] {
+  return (["agency", "event"] as DealProduct[])
+    .map((p) => [p, moneyLine(deals.filter((d) => d.product === p && d.amount)
+      .map((d) => ({ currency: d.currency || "", amount: d.amount! })))] as [DealProduct, string])
+    .filter(([, s]) => s);
 }
 
 // Этап сделки бейджем, по клику — список этапов этой воронки (меню position:fixed — таблица/колонка не обрезает)

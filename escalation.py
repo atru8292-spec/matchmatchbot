@@ -86,7 +86,13 @@ async def _send_telegram(token: str, chat_id: str, text: str,
             return True
     except httpx.HTTPStatusError as e:
         # НЕ логируем исключение целиком: его текст содержит URL с токеном бота.
-        logger.error("Telegram API вернул %s (алерт не отправлен)", e.response.status_code)
+        # Описание ошибки из ответа Telegram (токена в нем нет) — чтобы было видно причину
+        # (2026-11-27: один 400 на «разбор созвона готов» без причины в логе).
+        try:
+            why = str(e.response.json().get("description") or "")[:200]
+        except Exception:
+            why = ""
+        logger.error("Telegram API вернул %s (алерт не отправлен): %s", e.response.status_code, why)
     except Exception:
         # Сетевые ошибки (таймаут/обрыв) URL с токеном не раскрывают.
         logger.exception("не смог отправить Telegram-алерт")

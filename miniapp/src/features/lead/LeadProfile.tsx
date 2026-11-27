@@ -1,7 +1,7 @@
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, Pencil, X } from "lucide-react";
+import { Check, ChevronDown, Pencil, X } from "lucide-react";
 import { patchLeadFields, type LeadFieldsPatch } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatPhone, isTelegramLead } from "@/lib/format";
@@ -24,8 +24,10 @@ function Row({ label, value, tone = "text-ink" }: { label: string; value: string
 
 type FieldKey = "age" | "profession" | "city" | "maritalStatus" | "interest";
 
-// Поле анкеты с правкой на месте: нажать — поменять — Enter (Esc — отмена). Пустое — тоже можно заполнить.
-function EditRow({ lead, label, field, value, display, options }: {
+// Поле анкеты с правкой на месте: нажать, поменять, Enter (Esc отменяет). Пустое тоже можно заполнить.
+// Клетка сетки в две колонки: подпись сверху, значение снизу (2026-11-27: анкета строками была длинной,
+// и созвон, сделки и задачи уезжали вниз за край).
+function EditField({ lead, label, field, value, display, options }: {
   lead: LeadDetail; label: string; field: FieldKey; value: string; display?: string | null;
   options?: [string, string][];
 }) {
@@ -50,33 +52,33 @@ function EditRow({ lead, label, field, value, display, options }: {
   };
   if (edit) {
     return (
-      <div className="flex items-center gap-2 py-1">
-        <dt className="w-28 shrink-0 text-[14px] text-muted">{label}</dt>
-        <dd className="flex min-w-0 flex-1 items-center gap-1">
+      <div className="col-span-2 py-1">
+        <dt className="text-[12px] text-muted">{label}</dt>
+        <dd className="mt-0.5 flex min-w-0 items-center gap-1">
           {options ? (
             <select autoFocus value={v} onChange={(e) => setV(e.target.value)}
-                    className="h-8 min-w-0 flex-1 rounded-[8px] border border-primary/60 bg-paper px-2 text-[14px] outline-none">
+                    className="h-8 min-w-0 flex-1 rounded-control border border-primary/60 bg-paper px-2 text-[14px] outline-none">
               <option value="">{t("prof.notSet")}</option>
               {options.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
           ) : (
             <input autoFocus value={v} onChange={(e) => setV(e.target.value)} inputMode={field === "age" ? "numeric" : "text"}
                    onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") { setEdit(false); setV(value); } }}
-                   className="h-8 min-w-0 flex-1 rounded-[8px] border border-primary/60 bg-paper px-2 text-[14px] outline-none" />
+                   className="h-8 min-w-0 flex-1 rounded-control border border-primary/60 bg-paper px-2 text-[14px] outline-none" />
           )}
-          <button onClick={save} disabled={m.isPending} aria-label={t("common.save")} className="grid h-8 w-8 place-items-center rounded-[8px] text-primary hover:bg-elevated"><Check size={16} /></button>
-          <button onClick={() => { setEdit(false); setV(value); }} aria-label={t("common.cancel")} className="grid h-8 w-8 place-items-center rounded-[8px] text-muted hover:bg-elevated"><X size={16} /></button>
+          <button onClick={save} disabled={m.isPending} aria-label={t("common.save")} className="grid h-8 w-8 place-items-center rounded-control text-primary hover:bg-elevated"><Check size={16} /></button>
+          <button onClick={() => { setEdit(false); setV(value); }} aria-label={t("common.cancel")} className="grid h-8 w-8 place-items-center rounded-control text-muted hover:bg-elevated"><X size={16} /></button>
         </dd>
       </div>
     );
   }
   return (
     <button onClick={() => { setV(value); setEdit(true); }}
-            className="group flex w-full items-baseline justify-between gap-4 rounded-[8px] py-1.5 text-left hover:bg-elevated/60">
-      <dt className="shrink-0 text-[14px] text-muted">{label}</dt>
-      <dd className="flex min-w-0 items-center gap-1.5 text-right text-[14px] font-medium text-ink">
-        {/* карандаш слева от значения: справа он сдвигал значения относительно строк без правки */}
-        <Pencil size={12} className="shrink-0 text-muted opacity-0 group-hover:opacity-100" />
+            className="group -mx-1.5 min-w-0 rounded-control px-1.5 py-1 text-left hover:bg-elevated/60">
+      <dt className="flex items-center gap-1 text-[12px] text-muted">
+        {label}<Pencil size={11} className="shrink-0 opacity-0 group-hover:opacity-100" />
+      </dt>
+      <dd className="break-words text-[14px] font-medium leading-snug text-ink">
         {display || value || <span className="font-normal text-muted">{t("prof.add")}</span>}
       </dd>
     </button>
@@ -119,42 +121,48 @@ function Bullets({ title, items }: { title: string; items: string[] }) {
   );
 }
 
-// Анкета лида наверху правой колонки: кто он и чего не хватает. Поля правятся на месте (2026-11-27:
-// раньше анкета была в самом низу, под сделками и задачами, и было непонятно, что за лид).
+// Анкета лида наверху правой колонки: кто он и чего не хватает. Поля правятся на месте.
+// Компактно (сетка в две колонки, выжимка из созвона свернута), чтобы под ней было видно созвон и задачи.
 export function LeadAbout({ lead }: { lead: LeadDetail }) {
   const t = useT();
+  const [callOpen, setCallOpen] = useState(false);
   const interestOptions = Object.entries(INTEREST_KEY).map(([k, key]) => [k, t(key)] as [string, string]);
   const photo = photoStatus(lead);
-  const channel = isTelegramLead(lead.phone) ? "Telegram" : "WhatsApp";
   const call = lastCallSummary(lead.timeline);
   const about = call?.s.aboutHim ?? [];
   const looking = call?.s.lookingFor ?? [];
   return (
     <section>
       <h2 className="pb-1 text-[13px] font-semibold text-muted">{t("prof.title")}</h2>
-      <dl>
-        <EditRow lead={lead} label={t("prof.interest")} field="interest" value={lead.interest ?? ""}
-                 display={lead.interest ? (INTEREST_KEY[lead.interest] ? t(INTEREST_KEY[lead.interest]) : lead.interest) : null}
-                 options={interestOptions} />
-        <EditRow lead={lead} label={t("prof.marital")} field="maritalStatus" value={lead.maritalStatus ?? ""} />
-        <EditRow lead={lead} label={t("prof.age")} field="age" value={lead.age ? String(lead.age) : ""} />
-        <EditRow lead={lead} label={t("prof.profession")} field="profession" value={lead.profession ?? ""} />
-        <EditRow lead={lead} label={t("prof.city")} field="city" value={lead.city ?? ""} />
-        <Row label={t("common.photos")} value={t(photo.key)} tone={photo.tone} />
-        <Row label={t("prof.channel")} value={lead.firstMessageAt ? t("prof.since", { channel, date: dayMonth(lead.firstMessageAt) }) : channel} />
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5">
+        <EditField lead={lead} label={t("prof.interest")} field="interest" value={lead.interest ?? ""}
+                   display={lead.interest ? (INTEREST_KEY[lead.interest] ? t(INTEREST_KEY[lead.interest]) : lead.interest) : null}
+                   options={interestOptions} />
+        <EditField lead={lead} label={t("prof.marital")} field="maritalStatus" value={lead.maritalStatus ?? ""} />
+        <EditField lead={lead} label={t("prof.age")} field="age" value={lead.age ? String(lead.age) : ""} />
+        <EditField lead={lead} label={t("prof.profession")} field="profession" value={lead.profession ?? ""} />
+        <EditField lead={lead} label={t("prof.city")} field="city" value={lead.city ?? ""} />
+        <div className="min-w-0 py-1">
+          <dt className="text-[12px] text-muted">{t("common.photos")}</dt>
+          <dd className={cn("text-[14px] font-medium leading-snug", photo.tone)}>{t(photo.key)}</dd>
+        </div>
       </dl>
       {lead.photos.length > 0 && <Photos photos={lead.photos} />}
       {call && (
-        <div className="mt-3 border-t border-line pt-3">
-          <p className="text-[13px] font-semibold text-muted">{t("prof.fromCall", { date: dayMonth(call.at) })}</p>
-          {about.length || looking.length ? (
+        <div className="mt-2">
+          <button onClick={() => setCallOpen((o) => !o)} aria-expanded={callOpen}
+                  className="inline-flex items-center gap-1 text-[13px] font-medium text-primary hover:underline">
+            <ChevronDown size={14} className={cn("transition-transform duration-150 ease-standard", callOpen && "rotate-180")} />
+            {t("prof.fromCall", { date: dayMonth(call.at) })}
+          </button>
+          {callOpen && (about.length || looking.length ? (
             <>
               <Bullets title={t("sum.aboutHim")} items={about} />
               <Bullets title={t("sum.lookingFor")} items={looking} />
             </>
           ) : (
             <p className="pt-1 text-[14px] leading-snug text-ink">{call.s.brief}</p>
-          )}
+          ))}
         </div>
       )}
     </section>
@@ -165,16 +173,17 @@ export function LeadAbout({ lead }: { lead: LeadDetail }) {
 export function LeadContacts({ lead }: { lead: LeadDetail }) {
   const t = useT();
   const phone = isTelegramLead(lead.phone) ? lead.contactPhone : formatPhone(lead.phone);
+  const channel = isTelegramLead(lead.phone) ? "Telegram" : "WhatsApp";
   return (
     <div className="space-y-5">
       <section>
         <h2 className="pb-1 text-[13px] font-semibold text-muted">{t("prof.contacts")}</h2>
         <dl>
+          <Row label={t("prof.channel")} value={lead.firstMessageAt ? t("prof.since", { channel, date: dayMonth(lead.firstMessageAt) }) : channel} />
           <Row label={t("prof.phone")} value={phone} />
           <Row label="Telegram" value={lead.telegramUsername ? `@${lead.telegramUsername}` : null} />
           <Row label="Email" value={lead.email} />
         </dl>
-        {!phone && !lead.telegramUsername && !lead.email && <p className="py-1.5 text-[14px] text-muted">{t("common.none")}</p>}
       </section>
       {lead.isClient && (
         <section>
@@ -191,13 +200,13 @@ function Photos({ photos }: { photos: LeadPhoto[] }) {
   const [open, setOpen] = useState<LeadPhoto | null>(null);
   return (
     <>
-      <div className="grid grid-cols-4 gap-1.5 pt-2">
+      <div className="flex flex-wrap gap-1.5 pt-1.5">
         {photos.map((p, i) => {
           // «Одобрено» уже в строке «Фото»; подпись только у тех, что не подошли или ждут проверки
           const v = p.verdict && p.verdict !== "ok" && p.verdict !== "payment_ok" ? VERDICT[p.verdict] : undefined;
           return (
             <button key={p.url + i} onClick={() => setOpen(p)} className="group text-left focus-visible:outline-none">
-              <div className="aspect-square overflow-hidden rounded-control bg-elevated ring-primary/40 group-focus-visible:ring-2">
+              <div className="h-12 w-12 overflow-hidden rounded-control bg-elevated ring-primary/40 group-focus-visible:ring-2">
                 <img src={p.url} alt="" loading="lazy" className="h-full w-full object-cover" />
               </div>
               {v && <span className={cn("mt-1 inline-block rounded-md px-1.5 py-0.5 text-[11px] font-medium", v.cls)}>{t(v.labelKey)}</span>}
