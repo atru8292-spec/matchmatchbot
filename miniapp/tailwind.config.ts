@@ -32,21 +32,16 @@ export default {
         rail: "oklch(var(--color-rail) / <alpha-value>)",
         "rail-hover": "oklch(var(--color-rail-hover) / <alpha-value>)",
         "on-rail": "oklch(var(--color-on-rail) / <alpha-value>)",
-        "tint-blush": "oklch(var(--tint-blush) / <alpha-value>)",
-        "tint-butter": "oklch(var(--tint-butter) / <alpha-value>)",
-        "tint-sky": "oklch(var(--tint-sky) / <alpha-value>)",
-        "tint-mint": "oklch(var(--tint-mint) / <alpha-value>)",
-        "tint-lilac": "oklch(var(--tint-lilac) / <alpha-value>)",
-        "tint-stone": "oklch(var(--tint-stone) / <alpha-value>)",
       },
       fontFamily: {
         display: ['"Golos Text"', "system-ui", "sans-serif"],
         body: ["Manrope", "system-ui", "sans-serif"],
       },
       borderRadius: {
-        control: "0.75rem", // 12px — кнопки/инпуты
-        card: "1.25rem", // 20px — карточки (редизайн 2026-11-27: крупные скругления, как в референсах)
-        panel: "1.75rem", // 28px — главная панель и меню на компьютере
+        // иерархия скруглений, а не одно большое на всём (владелица: «всё супер скруглённо» — шаблон ИИ, 2026-11-27)
+        control: "0.5rem", // 8px — кнопки/инпуты/вкладки
+        card: "0.75rem", // 12px — карточки
+        panel: "1rem", // 16px — главная панель и меню на компьютере
       },
       boxShadow: {
         // слоёные тонированные тени (не flat shadow-md)

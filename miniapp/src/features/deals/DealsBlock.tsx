@@ -54,7 +54,7 @@ export function DealsBlock({ lead }: { lead: LeadDetail }) {
         <div className="mb-2 flex gap-1.5">
           {(["agency", "event"] as DealProduct[]).map((p) => (
             <button key={p} disabled={add.isPending} onClick={() => add.mutate(p)}
-                    className="h-8 rounded-full border border-line px-3 text-[13px] font-medium text-ink hover:border-primary hover:text-primary">
+                    className="h-8 rounded-control border border-line px-3 text-[13px] font-medium text-ink hover:border-primary hover:text-primary">
               {productLabel(p)}
             </button>
           ))}
@@ -81,8 +81,8 @@ export function DealsBlock({ lead }: { lead: LeadDetail }) {
                   <button onClick={() => setClosing({ deal: d, to: "won" })} className="font-medium text-primary hover:underline">{t("deal.addPayment")}</button>
                 ) : null}
                 {d.status === "lost" && d.lostReason && <span>{reasonLabel(d.lostReason)}{d.notes ? `: ${d.notes}` : ""}</span>}
-                {d.owner && <span>· {d.owner}</span>}
-                {d.closedAt && <span>· {relativeTime(d.closedAt)}</span>}
+                {d.owner && <span>{d.owner}</span>}
+                {d.closedAt && <span>{relativeTime(d.closedAt)}</span>}
                 <button onClick={() => setToDelete(d)} aria-label={t("deal.delete")}
                         className="ml-auto text-muted opacity-0 hover:text-danger group-hover:opacity-100 focus-visible:opacity-100">
                   <Trash2 size={14} />

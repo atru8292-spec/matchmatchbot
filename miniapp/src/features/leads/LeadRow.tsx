@@ -76,7 +76,7 @@ export function LeadRow({ lead, onOpen, selected }: Props) {
           )}
           {call && (
             <span className="inline-flex items-center gap-1 text-primary">
-              <CalendarClock size={12} /> {call}{lead.videocallAssignee ? ` · ${lead.videocallAssignee}` : ""}
+              <CalendarClock size={12} /> {call}{lead.videocallAssignee ? `, ${lead.videocallAssignee}` : ""}
             </span>
           )}
           {lead.isClient && lead.funnelStage !== "client_agency" && (

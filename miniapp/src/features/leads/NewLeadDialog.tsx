@@ -134,7 +134,7 @@ function Chips<V extends string>({ items, value, onChange }: { items: [V, Key][]
     <div className="flex flex-wrap gap-1.5">
       {items.map(([v, k]) => (
         <button key={v} type="button" aria-pressed={value === v} onClick={() => onChange(value === v ? undefined : v)}
-                className={cn("h-8 rounded-full border px-3 text-[13px] font-medium transition-colors duration-150 ease-standard",
+                className={cn("h-8 rounded-control border px-3 text-[13px] font-medium transition-colors duration-150 ease-standard",
                               value === v ? "border-ink bg-ink text-paper" : "border-line text-ink hover:border-ink/40")}>
           {t(k)}
         </button>

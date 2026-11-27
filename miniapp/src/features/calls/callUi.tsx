@@ -195,7 +195,7 @@ export function OutcomeDialog({ phone, callId, open, onOpenChange, preset, follo
         <div className="mt-4 flex gap-1.5" role="group" aria-label={t("deal.title")}>
           {(["agency", "event"] as const).map((p) => (
             <button key={p} type="button" aria-pressed={product === p} onClick={() => setProduct(p)}
-                    className={cn("h-8 rounded-full border px-3 text-[13px] font-medium", product === p ? "border-ink bg-ink text-paper" : "border-line text-ink hover:border-ink/40")}>
+                    className={cn("h-8 rounded-control border px-3 text-[13px] font-medium", product === p ? "border-ink bg-ink text-paper" : "border-line text-ink hover:border-ink/40")}>
               {t(p === "agency" ? "deal.p.agency" : "deal.p.event")}
             </button>
           ))}
@@ -220,7 +220,7 @@ export function OutcomeDialog({ phone, callId, open, onOpenChange, preset, follo
         <div className="mt-2 flex flex-wrap gap-1.5">
           {REASONS.map((k) => (
             <button key={k} type="button" onClick={() => setReason(t(k))} aria-pressed={reason === t(k)}
-                    className={cn("h-7 rounded-full border px-2.5 text-[13px]", reason === t(k) ? "border-ink bg-ink text-paper" : "border-line text-ink hover:border-ink/40")}>
+                    className={cn("h-7 rounded-control border px-2.5 text-[13px]", reason === t(k) ? "border-ink bg-ink text-paper" : "border-line text-ink hover:border-ink/40")}>
               {t(k)}
             </button>
           ))}
@@ -241,7 +241,7 @@ export function OutcomeDialog({ phone, callId, open, onOpenChange, preset, follo
               <div className="flex flex-wrap items-center gap-1.5">
                 {Array.from(new Set([...DAYS, taskDays])).sort((a, b) => a - b).map((d) => (
                   <button key={d} type="button" onClick={() => setTaskDays(d)} aria-pressed={taskDays === d}
-                          className={cn("h-7 rounded-full border px-2.5 text-[13px]", taskDays === d ? "border-ink bg-ink text-paper" : "border-line text-ink hover:border-ink/40")}>
+                          className={cn("h-7 rounded-control border px-2.5 text-[13px]", taskDays === d ? "border-ink bg-ink text-paper" : "border-line text-ink hover:border-ink/40")}>
                     {d === 1 ? t("time.tomorrow") : t("next.inDays", { n: d })}
                   </button>
                 ))}
@@ -250,7 +250,7 @@ export function OutcomeDialog({ phone, callId, open, onOpenChange, preset, follo
                 <span className="mr-1 text-[13px] text-muted">{t("next.who")}</span>
                 {HANDLERS.map((n) => (
                   <button key={n} type="button" onClick={() => setAssignee(assignee === n ? null : n)} aria-pressed={assignee === n}
-                          className={cn("h-7 rounded-full border px-2.5 text-[13px]", assignee === n ? "border-primary bg-primary/10 text-primary" : "border-line text-muted hover:text-ink")}>
+                          className={cn("h-7 rounded-control border px-2.5 text-[13px]", assignee === n ? "border-primary bg-primary/10 text-primary" : "border-line text-muted hover:text-ink")}>
                     {n}
                   </button>
                 ))}
@@ -372,14 +372,14 @@ export function PrepDialog({ phone, open, onOpenChange }: { phone: string; open:
 function PrepFacts({ d }: { d: LeadDetail }) {
   const t = useT();
   const photo = d.photos.find((p) => p.verdict === "ok") ?? d.photos[0];
-  const facts = [profileLine(d), d.maritalStatus].filter(Boolean).join(" · ");
+  const facts = [profileLine(d), d.maritalStatus].filter(Boolean).join(", ");
   const call = d.videocallAt ? callWhen(d.videocallAt) : null;
   return (
     <div className="flex gap-4">
       {photo && <img src={photo.url} alt="" className="h-24 w-24 shrink-0 rounded-card object-cover" />}
       <div className="min-w-0 space-y-1 text-[14px]">
         {facts && <p className="font-medium text-ink">{facts}</p>}
-        <p className="text-muted">{stageName(d.funnelStage, d.funnelStageLabel)}{d.interest ? ` · ${t(d.interest === "event" ? "interestLc.event" : d.interest === "both" ? "interestLc.both" : "interestLc.agency")}` : ""}</p>
+        <p className="text-muted">{stageName(d.funnelStage, d.funnelStageLabel)}{d.interest ? `, ${t(d.interest === "event" ? "interestLc.event" : d.interest === "both" ? "interestLc.both" : "interestLc.agency")}` : ""}</p>
         {call && <p className="text-muted">{t("prep.call", { when: call })}{d.videocallAssignee ? t("prep.handledBy", { name: d.videocallAssignee }) : ""}</p>}
         {d.photos.length > 1 && <p className="text-muted">{t("prep.photosN", { n: d.photos.length })}</p>}
       </div>

@@ -120,7 +120,7 @@ function GlobalSearch({ onOpenLead, className }: { onOpenLead: (phone: string) =
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[14px] font-medium text-ink">{l.name || l.whatsappName || t("common.noName")}</span>
-                  <span className="block truncate text-[12px] text-muted">{[formatPhone(l.phone), profileLine(l)].filter(Boolean).join(" · ")}</span>
+                  <span className="block truncate text-[12px] text-muted">{[formatPhone(l.phone), profileLine(l)].filter(Boolean).join(", ")}</span>
                 </span>
                 <StageBadge stage={l.funnelStage} label={l.funnelStageLabel} className="shrink-0" />
               </button>

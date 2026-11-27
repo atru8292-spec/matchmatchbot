@@ -12,13 +12,13 @@ interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 // Все состояния: default/hover/focus-visible/active/disabled. Один primary на экран.
 const VARIANT: Record<Variant, string> = {
-  // главная кнопка — тёмная таблетка (редизайн 2026-11-27); бирюза остаётся для ссылок и активных состояний
+  // главная кнопка — тёмная (цвет меню); бирюза остаётся для ссылок и активных состояний
   primary:
-    "rounded-full bg-rail text-on-rail shadow-soft hover:bg-rail-hover active:brightness-95",
+    "rounded-control bg-rail text-on-rail hover:bg-rail-hover active:brightness-95",
   secondary:
-    "rounded-full bg-surface text-ink border border-line hover:bg-elevated active:brightness-95",
-  ghost: "rounded-full text-muted hover:bg-elevated hover:text-ink active:brightness-95",
-  danger: "rounded-full bg-danger-bg text-danger hover:brightness-95 active:brightness-90",
+    "rounded-control bg-surface text-ink border border-line hover:bg-elevated active:brightness-95",
+  ghost: "rounded-control text-muted hover:bg-elevated hover:text-ink active:brightness-95",
+  danger: "rounded-control bg-danger-bg text-danger hover:brightness-95 active:brightness-90",
 };
 
 const SIZE: Record<Size, string> = {

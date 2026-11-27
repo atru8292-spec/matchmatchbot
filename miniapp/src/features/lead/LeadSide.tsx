@@ -38,7 +38,7 @@ function CallBlock({ lead }: { lead: LeadDetail }) {
       <section>
         <h2 className="pb-1.5 text-[13px] font-semibold text-muted">{t("common.call")}</h2>
         <p className="text-[14px] font-medium text-danger">{t("card.pendingOutcome")}</p>
-        {lead.videocallAt && <p className="text-[13px] text-muted">{callWhen(lead.videocallAt)}{lead.videocallAssignee ? ` · ${lead.videocallAssignee}` : ""}</p>}
+        {lead.videocallAt && <p className="text-[13px] text-muted">{callWhen(lead.videocallAt)}{lead.videocallAssignee ? `, ${lead.videocallAssignee}` : ""}</p>}
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           <Button size="sm" onClick={() => setOutcome(true)}>{t("common.outcome")}</Button>
           <UploadRecording phone={lead.phone} callAt={lead.videocallAt} />
@@ -94,7 +94,7 @@ function OwnerBlock({ lead }: { lead: LeadDetail }) {
           const on = lead.owner === n;
           return (
             <button key={n} onClick={() => m.mutate(on ? null : n)} aria-pressed={on}
-                    className={cn("h-8 rounded-full border px-3 text-[13px] font-medium transition-colors duration-150 ease-standard",
+                    className={cn("h-8 rounded-control border px-3 text-[13px] font-medium transition-colors duration-150 ease-standard",
                                   on ? "border-primary bg-primary text-on-primary" : "border-line bg-surface text-muted hover:text-ink")}>
               {n}
             </button>
@@ -149,7 +149,7 @@ function TasksBlock({ lead }: { lead: LeadDetail }) {
               </span>
               {/* «Сделано» словами, а не пустой кружок (2026-11-27) */}
               <button onClick={() => doneM.mutate(id)}
-                      className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-line px-2.5 text-[12px] font-medium text-ink hover:border-success hover:text-success">
+                      className="inline-flex h-7 shrink-0 items-center gap-1 rounded-control border border-line px-2.5 text-[12px] font-medium text-ink hover:border-success hover:text-success">
                 <Check size={13} /> {t("tasks.markDone")}
               </button>
             </li>
@@ -163,7 +163,7 @@ function TasksBlock({ lead }: { lead: LeadDetail }) {
           <div className="flex flex-wrap gap-1.5">
             {DUE.map((d) => (
               <button type="button" key={d.days} onClick={() => setDays(d.days)} aria-pressed={days === d.days}
-                      className={cn("h-7 rounded-full border px-2.5 text-[12px] font-medium",
+                      className={cn("h-7 rounded-control border px-2.5 text-[12px] font-medium",
                                     days === d.days ? "border-primary bg-primary text-on-primary" : "border-line text-muted hover:text-ink")}>
                 {t(d.labelKey)}
               </button>

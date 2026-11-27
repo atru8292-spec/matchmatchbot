@@ -26,7 +26,7 @@ export function PhotoMessageBubble({ photo, createdAt }: { photo: LeadPhoto; cre
         </button>
         <div className="mt-1 flex items-center gap-1.5 px-1">
           {v && (
-            <span className={cn("rounded-full px-1.5 py-0.5 text-[10px] font-medium", v.cls)}>{t(v.labelKey)}</span>
+            <span className={cn("rounded-md px-1.5 py-0.5 text-[10px] font-medium", v.cls)}>{t(v.labelKey)}</span>
           )}
           <span className="text-[10px] tabnums text-muted">{formatClock(createdAt)}</span>
         </div>
@@ -46,7 +46,7 @@ export function PhotoMessageBubble({ photo, createdAt }: { photo: LeadPhoto; cre
             <img src={photo.url} alt={t("photo.lead")}
               className="max-h-[80vh] max-w-full rounded-card object-contain shadow-lift" />
             <div className="mt-3 flex items-center gap-2 text-sm text-on-primary/90">
-              {v && <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", v.cls)}>{t(v.labelKey)}</span>}
+              {v && <span className={cn("rounded-md px-2 py-0.5 text-xs font-medium", v.cls)}>{t(v.labelKey)}</span>}
               {photo.receivedAt && <span className="text-white/70">{t("time.ago", { time: relativeTime(photo.receivedAt) })}</span>}
             </div>
           </Dialog.Content>

@@ -49,7 +49,7 @@ export function Timeline({ items, photos, phone }: { items: TimelineItem[]; phot
           <div key={`${item.kind}-${item.id}`} className="space-y-2">
             {showDay && (
               <div className="flex justify-center py-1">
-                <span className="rounded-full bg-elevated px-2.5 py-0.5 text-[11px] font-medium text-muted">
+                <span className="px-2 text-[12px] font-medium text-muted">
                   {day}
                 </span>
               </div>

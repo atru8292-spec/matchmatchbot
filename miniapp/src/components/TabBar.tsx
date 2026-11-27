@@ -31,7 +31,7 @@ export function TabBar({ active, onChange, className }: Props) {
                 )}
               >
                 {/* активный раздел — тёмная таблетка под иконкой (как меню на компьютере) */}
-                <span className={cn("grid h-7 w-12 place-items-center rounded-full transition-colors duration-150 ease-standard",
+                <span className={cn("grid h-7 w-11 place-items-center rounded-control transition-colors duration-150 ease-standard",
                                     on ? "bg-rail text-on-rail" : "")}>
                   <Icon size={20} strokeWidth={on ? 2.2 : 1.8} />
                 </span>

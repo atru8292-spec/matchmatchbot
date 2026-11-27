@@ -109,8 +109,17 @@ export function callWhen(iso: string | null, now: Date = new Date()): string {
 }
 
 /** Строка анкеты: «42 · Abogado · CDMX» (пустые поля пропускаем). */
+/** «42 года, Abogado, CDMX»: через запятую, возраст словами (строка через «·» — шаблон, владелица 2026-11-27). */
 export function profileLine(p: { age?: number | null; profession?: string | null; city?: string | null }): string {
-  return [p.age ? String(p.age) : null, p.profession, p.city].filter(Boolean).join(" · ");
+  return [p.age ? ageLabel(p.age) : null, p.profession, p.city].filter(Boolean).join(", ");
+}
+
+/** 1 год, 2 года, 5 лет, 21 год; по-английски 42 y.o. */
+export function ageLabel(n: number): string {
+  if (locale().startsWith("en")) return `${n} y.o.`;
+  const m10 = n % 10, m100 = n % 100;
+  const w = m10 === 1 && m100 !== 11 ? "год" : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? "года" : "лет";
+  return `${n} ${w}`;
 }
 
 /** Почему бот передал человеку: известные коды — словами на текущем языке, остальное как есть. */

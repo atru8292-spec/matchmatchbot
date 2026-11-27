@@ -29,15 +29,15 @@ export function PageHeader<T extends string>({ title, count, sub, actions, tabs,
           {tabs.map((x) => {
             const on = x.id === tab;
             return (
-              // вкладки-таблетки: активная тёмная (как в референсах), число в своём кружке
+              // вкладки: активная тёмная, число рядом с названием
               <button key={x.id} role="tab" aria-selected={on} onClick={() => onTab?.(x.id)}
-                      className={cn("flex h-9 shrink-0 items-center gap-2 rounded-full px-4 text-[14px] font-medium transition-colors duration-150 ease-standard",
+                      className={cn("flex h-9 shrink-0 items-center gap-2 rounded-control px-3.5 text-[14px] font-medium transition-colors duration-150 ease-standard",
                                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
                                     on ? "bg-rail text-on-rail" : "bg-surface text-muted ring-1 ring-inset ring-line hover:text-ink")}>
                 {x.label}
                 {x.count != null && (
-                  <span className={cn("grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[12px] font-semibold tabnums",
-                                      x.alert && x.count > 0 ? "bg-danger text-paper" : on ? "bg-on-rail/15 text-on-rail" : "bg-elevated text-muted")}>
+                  <span className={cn("text-[13px] font-semibold tabnums",
+                                      x.alert && x.count > 0 ? "text-danger" : on ? "text-on-rail/70" : "text-muted")}>
                     {x.count}
                   </span>
                 )}

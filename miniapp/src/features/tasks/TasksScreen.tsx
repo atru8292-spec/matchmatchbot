@@ -43,13 +43,13 @@ export function TasksScreen({ onOpenLead, userName }: { onOpenLead: (phone: stri
       <PageHeader title={t("nav.tasks")} actions={<>
         {handler && (
           <button onClick={() => setMine((m) => !m)} aria-pressed={mine}
-                  className={cn("h-8 rounded-full border px-3 text-[13px] font-medium",
+                  className={cn("h-8 rounded-control border px-3 text-[13px] font-medium",
                                 mine ? "border-primary bg-primary text-on-primary" : "border-line text-muted hover:text-ink")}>
             {t("tasks.onlyMine")}
           </button>
         )}
         <button onClick={() => setShowDone((d) => !d)} aria-pressed={showDone}
-                className={cn("h-8 rounded-full border px-3 text-[13px] font-medium",
+                className={cn("h-8 rounded-control border px-3 text-[13px] font-medium",
                               showDone ? "border-ink bg-ink text-paper" : "border-line text-muted hover:text-ink")}>
           {showDone ? t("tasks.showActive") : t("tasks.showDone")}
         </button>
@@ -60,7 +60,7 @@ export function TasksScreen({ onOpenLead, userName }: { onOpenLead: (phone: stri
         : empty ? <EmptyState title={t("tasks.none")} />
         : groups.map(([titleKey, list, late]) => list && list.length > 0 && (
           <section key={titleKey} className="mt-5">
-            <h2 className={cn("pb-2 text-[13px] font-semibold", late ? "text-danger" : "text-muted")}>{t(titleKey)} · {list.length}</h2>
+            <h2 className={cn("pb-2 text-[13px] font-semibold", late ? "text-danger" : "text-muted")}>{t(titleKey)}: {list.length}</h2>
             <TaskList tasks={list} onOpenLead={onOpenLead} late={late} />
           </section>
         ))}
@@ -86,14 +86,14 @@ export function TaskList({ tasks, onOpenLead, late }: { tasks: TaskItem[]; onOpe
           <button onClick={() => onOpenLead(task.phone)} className="min-w-0 flex-1 text-left">
             <span className={cn("block text-[15px] text-ink", task.doneAt && "text-muted line-through")}>{task.title}</span>
             <span className="block text-[13px] text-muted">
-              {[task.leadName || t("common.leadLc"), task.dueAt ? dueLabel(task.dueAt) : null, task.assignee].filter(Boolean).join(" · ")}
+              {[task.leadName || t("common.leadLc"), task.dueAt ? dueLabel(task.dueAt) : null, task.assignee].filter(Boolean).join(", ")}
               {late && <span className="text-danger">{t("tasks.overdueSuffix")}</span>}
             </span>
           </button>
           {/* «Сделано» словами: пустой кружок без подписи был непонятен (на телефоне галочка не видна, 2026-11-27) */}
           {!task.doneAt && (
             <button onClick={() => done.mutate(task.id)} disabled={done.isPending && done.variables === task.id}
-                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-line px-3 text-[13px] font-medium text-ink hover:border-success hover:text-success disabled:opacity-50">
+                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-control border border-line px-3 text-[13px] font-medium text-ink hover:border-success hover:text-success disabled:opacity-50">
               <Check size={14} /> {t("tasks.markDone")}
             </button>
           )}

@@ -140,7 +140,7 @@ export function EventGuests({ onOpenLead, onSettings }: { onOpenLead: (phone: st
                     {checkInDay && <CheckIn g={g} onCheck={() => change.mutate({ phone: g.phone, status: "attended" })} />}
                   </span>
                 </td>
-                <td className="whitespace-nowrap text-[13px] text-muted">{[g.by, g.at ? relativeTime(g.at) : null].filter(Boolean).join(" · ")}</td>
+                <td className="whitespace-nowrap text-[13px] text-muted">{[g.by, g.at ? relativeTime(g.at) : null].filter(Boolean).join(", ")}</td>
                 <td className="!pr-4 max-w-[220px] truncate text-[13px] text-muted">{g.note}</td>
               </tr>
             ))}
@@ -267,7 +267,7 @@ function EventCard({ data, left }: { data: Data; left: number | null }) {
 function Pill({ on, onClick, label, n, dot }: { on: boolean; onClick: () => void; label: string; n: number; dot?: string }) {
   return (
     <button role="tab" aria-selected={on} onClick={onClick}
-            className={cn("inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors duration-150 ease-standard",
+            className={cn("inline-flex h-8 items-center gap-1.5 rounded-control border px-3 text-[13px] font-medium transition-colors duration-150 ease-standard",
                           on ? "border-ink bg-ink text-paper" : "border-line bg-surface text-ink hover:border-ink/40")}>
       {dot && <span className={cn("h-2 w-2 rounded-full", dot)} />}
       {label}<span className={cn("tabnums", on ? "text-paper/70" : "text-muted")}>{n}</span>
@@ -281,7 +281,7 @@ function CheckIn({ g, onCheck }: { g: EventGuest; onCheck: () => void }) {
   if (g.status === "attended" || g.status === "declined") return null;
   return (
     <button onClick={(e) => { e.stopPropagation(); onCheck(); }}
-            className="inline-flex h-7 items-center gap-1 rounded-full border border-line px-2.5 text-[12px] font-semibold text-ink hover:border-primary hover:text-primary">
+            className="inline-flex h-7 items-center gap-1 rounded-control border border-line px-2.5 text-[12px] font-semibold text-ink hover:border-primary hover:text-primary">
       <Check size={13} /> {t("guest.checkIn")}
     </button>
   );
@@ -329,7 +329,7 @@ function StatusMenu({ value, onChange }: { value: GuestStatus; onChange: (s: Gue
   return (
     <>
       <button ref={btn} onClick={toggle} aria-haspopup="menu" aria-expanded={!!pos}
-              className={cn("inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[12px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40", TONE[value])}>
+              className={cn("inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[12px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40", TONE[value])}>
         {guestLabel(value)}<ChevronDown size={13} className="opacity-70" />
       </button>
       {pos && (
@@ -383,7 +383,7 @@ function AddGuestDialog({ onClose, onAdd, existing }: {
             <div className="flex flex-wrap gap-1.5">
               {(["going", "paid", "maybe", "invited"] as GuestStatus[]).map((s) => (
                 <button key={s} type="button" aria-pressed={status === s} onClick={() => setStatus(s)}
-                        className={cn("h-8 rounded-full border px-3 text-[13px] font-medium", status === s ? "border-ink bg-ink text-paper" : "border-line text-ink hover:border-ink/40")}>
+                        className={cn("h-8 rounded-control border px-3 text-[13px] font-medium", status === s ? "border-ink bg-ink text-paper" : "border-line text-ink hover:border-ink/40")}>
                   {guestLabel(s)}
                 </button>
               ))}
@@ -404,7 +404,7 @@ function AddGuestDialog({ onClose, onAdd, existing }: {
                     <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-elevated text-[12px] font-semibold text-muted">{initials(l.name || l.whatsappName, l.phone)}</span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[14px] font-medium text-ink">{l.name || l.whatsappName || t("common.noName")}</span>
-                      <span className="block truncate text-[12px] text-muted">{[formatPhone(l.phone), profileLine(l)].filter(Boolean).join(" · ")}</span>
+                      <span className="block truncate text-[12px] text-muted">{[formatPhone(l.phone), profileLine(l)].filter(Boolean).join(", ")}</span>
                     </span>
                     {already ? <span className="text-[12px] text-muted">{t("guest.already")}</span> : <Plus size={16} className="text-muted" />}
                   </button>

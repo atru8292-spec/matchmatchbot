@@ -15,6 +15,8 @@ export const LOST_REASONS: LostReason[] = ["price", "timing", "competitor", "not
 
 export const productLabel = (p: DealProduct) => tr(`deal.p.${p}` as Key);
 export const stageLabel = (s: DealStatus) => tr(`deal.s.${s}` as Key);
+/** Что значит этап — одной строкой под названием (владелица: «что такое предложение — не поняла», 2026-11-27). */
+export const stageHint = (s: DealStatus) => tr(`deal.h.${s}` as Key);
 export const reasonLabel = (r: LostReason) => tr(`deal.r.${r}` as Key);
 
 export const STAGE_TONE: Record<DealStatus, string> = {
@@ -26,13 +28,6 @@ export const STAGE_TONE: Record<DealStatus, string> = {
   deferred: "bg-elevated text-muted",
 };
 
-// колонка этапа на доске — мягкий цвет этапа (редизайн 2026-11-27): в работе голубой, предложение сливочный,
-// договор сиреневый, купил мятный, не купил и позже — светло-серые
-export const STAGE_COLUMN: Record<DealStatus, string> = {
-  open: "bg-tint-sky", proposal: "bg-tint-butter", contract: "bg-tint-lilac", won: "bg-tint-mint",
-  lost: "bg-tint-stone", deferred: "bg-tint-stone",
-};
-
 export const STAGE_DOT: Record<DealStatus, string> = {
   open: "bg-info", proposal: "bg-accent-ink", contract: "bg-primary", won: "bg-success", lost: "bg-neutral", deferred: "bg-muted",
 };
@@ -41,7 +36,7 @@ export const STAGE_DOT: Record<DealStatus, string> = {
 export function moneyLine(list: { currency: string; amount: number }[]): string {
   const by = new Map<string, number>();
   for (const m of list) by.set(m.currency || "", (by.get(m.currency || "") ?? 0) + m.amount);
-  return [...by.entries()].filter(([, a]) => a).map(([c, a]) => money(a, c)).join(" · ");
+  return [...by.entries()].filter(([, a]) => a).map(([c, a]) => money(a, c)).join(", ");
 }
 
 /** 10000, "USD" → «$10,000 USD» (валюта всегда видна: подбор в долларах, ивент в песо). */
@@ -77,7 +72,7 @@ export function DealStageMenu({ deal, onPick }: { deal: Deal; onPick: (s: DealSt
   return (
     <>
       <button ref={btn} onClick={toggle} aria-haspopup="menu" aria-expanded={!!pos}
-              className={cn("inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[12px] font-semibold", STAGE_TONE[deal.status])}>
+              className={cn("inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[12px] font-semibold", STAGE_TONE[deal.status])}>
         {stageLabel(deal.status)}<ChevronDown size={13} className="opacity-70" />
       </button>
       {pos && (
@@ -142,7 +137,7 @@ export function CloseDealDialog({ deal, to, pending, onClose, onSave }: {
               <div className="flex flex-wrap gap-1.5">
                 {LOST_REASONS.map((r) => (
                   <button key={r} type="button" aria-pressed={reason === r} onClick={() => setReason(r)}
-                          className={cn("h-8 rounded-full border px-3 text-[13px]", reason === r ? "border-ink bg-ink text-paper" : "border-line text-ink hover:border-ink/40")}>
+                          className={cn("h-8 rounded-control border px-3 text-[13px]", reason === r ? "border-ink bg-ink text-paper" : "border-line text-ink hover:border-ink/40")}>
                     {reasonLabel(r)}
                   </button>
                 ))}

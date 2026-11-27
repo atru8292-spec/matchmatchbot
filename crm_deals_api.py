@@ -29,8 +29,8 @@ logger = logging.getLogger("matchmatch.crm_deals_api")
 router = APIRouter(prefix="/api/mini", tags=["crm-deals"])
 
 PRODUCT_RU = {"agency": "Агентство", "event": "Ивент"}   # не «подбор» (владелица 2026-11-27)
-STAGE_RU = {"open": "В работе", "proposal": "Предложение", "contract": "Договор", "won": "Купил",
-            "lost": "Не купил", "deferred": "Позже"}
+STAGE_RU = {"open": "Интересуется", "proposal": "Отправили условия", "contract": "Отправили договор", "won": "Купил",
+            "lost": "Не купил", "deferred": "Отложил"}   # как в CRM (понятные названия, 2026-11-27)
 REASON_RU = {"price": "дорого", "timing": "не сейчас", "competitor": "другое агентство",
              "not_interested": "не интересно", "no_response": "пропал", "not_qualified": "не подходит",
              "other": "другое"}

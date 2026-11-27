@@ -37,12 +37,12 @@ export function TodayScreen({ onOpenLead, onTab }: {
   const waitingSet = new Set((waiting.data?.leads ?? []).map((l) => l.phone));
   const recentLeads = (recent.data?.leads ?? []).filter((l) => !waitingSet.has(l.phone)).slice(0, 6);
 
-  // цвет плитки = её смысл: розовая — срочно ответить, сливочная — отметить итог, голубая — созвоны, мятная — задачи
-  const strip: { label: string; n: number | null; tab: TabId; tint: string }[] = [
-    { label: t("today.sWaiting"), n: waiting.data ? waitingN : null, tab: "leads", tint: "bg-tint-blush" },
-    { label: t("today.sOutcome"), n: calls.data ? awaiting.length : null, tab: "calls", tint: "bg-tint-butter" },
-    { label: t("today.sCalls"), n: calls.data ? callsToday.length : null, tab: "calls", tint: "bg-tint-sky" },
-    { label: t("today.sTasks"), n: today.data && overdue.data ? tasks.length : null, tab: "tasks", tint: "bg-tint-mint" },
+  // точка = смысл счётчика: красная — срочно ответить, золотая — отметить итог, синяя — созвоны, зелёная — задачи
+  const strip: { label: string; n: number | null; tab: TabId; dot: string }[] = [
+    { label: t("today.sWaiting"), n: waiting.data ? waitingN : null, tab: "leads", dot: "bg-danger" },
+    { label: t("today.sOutcome"), n: calls.data ? awaiting.length : null, tab: "calls", dot: "bg-accent" },
+    { label: t("today.sCalls"), n: calls.data ? callsToday.length : null, tab: "calls", dot: "bg-info" },
+    { label: t("today.sTasks"), n: today.data && overdue.data ? tasks.length : null, tab: "tasks", dot: "bg-success" },
   ];
 
   return (
@@ -50,18 +50,22 @@ export function TodayScreen({ onOpenLead, onTab }: {
       <p className="text-[13px] text-muted">
         {cap(new Date().toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long", timeZone: CDMX }))}
       </p>
-      <h1 className="font-display text-[26px] font-bold tracking-tight text-ink">{t("nav.today")}</h1>
+      <h1 className="font-display text-[24px] font-bold tracking-tight text-ink">{t("nav.today")}</h1>
 
       {/* сводка одной строкой: сколько чего ждёт; ноль — «0 · нет» (галочка была непонятна, 2026-11-27) */}
-      <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
-        {strip.map((x) => (
+      {/* сводка одной строкой: число рядом с подписью, точка — смысл; ноль — серым (не плитки с большой цифрой) */}
+      <div className="mt-4 grid grid-cols-2 overflow-hidden rounded-card border border-line bg-surface sm:grid-cols-4">
+        {strip.map((x, i) => (
           <button key={x.label} onClick={() => onTab(x.tab)}
-                  className={cn("flex min-h-[104px] flex-col justify-between rounded-card px-4 py-3.5 text-left transition-[filter] duration-150 ease-standard hover:brightness-[0.98]",
-                                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40", x.tint)}>
-            <span className="text-[13px] font-medium leading-snug text-ink/75">{x.label}</span>
-            {x.n == null ? <span className="h-8 w-10 animate-pulse rounded bg-surface/60" />
-              : x.n === 0 ? <span className="flex items-baseline gap-2"><span className="font-display text-[34px] font-bold leading-none text-ink/35 tabnums">0</span><span className="text-[13px] text-ink/50">{t("today.none")}</span></span>
-              : <span className="font-display text-[34px] font-bold leading-none text-ink tabnums">{x.n}</span>}
+                  className={cn("flex items-center gap-2.5 px-4 py-3 text-left hover:bg-elevated",
+                                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40",
+                                i % 2 === 1 && "border-l border-line", i >= 2 && "max-sm:border-t sm:border-l border-line")}>
+            {x.n == null ? <span className="h-6 w-6 animate-pulse rounded bg-elevated" />
+              : <span className={cn("min-w-[1.5ch] font-display text-[22px] font-bold leading-none tabnums", x.n === 0 ? "text-muted/60" : "text-ink")}>{x.n}</span>}
+            <span className="min-w-0 text-[13px] leading-tight text-muted">
+              <span className={cn("mr-1.5 inline-block h-2 w-2 rounded-full align-middle", x.n === 0 ? "bg-line" : x.dot)} />
+              {x.label}
+            </span>
           </button>
         ))}
       </div>
@@ -180,10 +184,10 @@ function EventBlock({ data, onOpen }: { data: EventGuests; onOpen: () => void })
           </span>
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-medium text-ink">{cap(d.toLocaleDateString(locale(), { weekday: "long", timeZone: CDMX }))}{ev.address ? ` · ${ev.address}` : ""}</span>
+          <span className="block truncate text-[15px] font-medium text-ink">{cap(d.toLocaleDateString(locale(), { weekday: "long", timeZone: CDMX }))}{ev.address ? `, ${ev.address}` : ""}</span>
           <span className="mt-0.5 block text-[13px] text-muted">
             {ev.capacity ? t("today.eventSeats", { n: data.taken, cap: ev.capacity }) : t("today.eventGoing", { n: data.taken })}
-            {data.counts.maybe ? ` · ${t("today.eventMaybe", { n: data.counts.maybe })}` : ""}
+            {data.counts.maybe ? `, ${t("today.eventMaybe", { n: data.counts.maybe })}` : ""}
           </span>
           {ev.capacity ? (
             <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-elevated">

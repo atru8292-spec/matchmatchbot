@@ -32,10 +32,10 @@ export function CallItemCard({ item, phone }: { item: CallItem; phone: string })
     <div className="rounded-card border border-line bg-surface px-3.5 py-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <Phone size={14} className="text-primary" />
-        <span className="text-[14px] font-semibold text-ink">{t("common.call")}{minutes ? ` · ${t("unit.min", { n: minutes })}` : ""}</span>
-        {item.createdBy && <span className="text-[13px] text-muted">· {item.createdBy}</span>}
+        <span className="text-[14px] font-semibold text-ink">{t("common.call")}{minutes ? `, ${t("unit.min", { n: minutes })}` : ""}</span>
+        {item.createdBy && <span className="text-[13px] text-muted">{item.createdBy}</span>}
         {item.outcome && (
-          <span className={cn("rounded-full px-2 py-0.5 text-[12px] font-semibold", OUTCOME_TONE[item.outcome])}>
+          <span className={cn("rounded-md px-2 py-0.5 text-[12px] font-semibold", OUTCOME_TONE[item.outcome])}>
             {outcomeLabel(item.outcome)}
           </span>
         )}

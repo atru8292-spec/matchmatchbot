@@ -159,7 +159,7 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
 
   const name = detail.name || detail.whatsappName || t("common.noName");
   const avatarUrl = verifiedAvatar(detail.photos);
-  const facts = [profileLine(detail), detail.maritalStatus].filter(Boolean).join(" · ");
+  const facts = [profileLine(detail), detail.maritalStatus].filter(Boolean).join(", ");
   const reason = escalateLabel(detail.escalateReason);
   const isTg = isTelegramLead(phone);
   const chatLink = isTg ? detail.telegramUrl ?? null : `https://wa.me/${phone.replace(/\D/g, "")}`;
@@ -429,7 +429,7 @@ function Composer({ onSend, onNote, sending, autoMode }: {
       <div className="flex gap-1 px-3 pt-2">
         {([["reply", "composer.reply"], ["note", "composer.note"]] as const).map(([m, labelKey]) => (
           <button key={m} onClick={() => setMode(m)} aria-pressed={mode === m}
-                  className={cn("h-7 rounded-full px-3 text-[13px] font-medium transition-colors duration-150 ease-standard",
+                  className={cn("h-7 rounded-control px-3 text-[13px] font-medium transition-colors duration-150 ease-standard",
                                 mode === m ? (m === "note" ? "bg-accent-bg text-accent-ink" : "bg-elevated text-ink") : "text-muted hover:text-ink")}>
             {t(labelKey)}
           </button>

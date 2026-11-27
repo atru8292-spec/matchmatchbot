@@ -153,7 +153,7 @@ function Photos({ photos }: { photos: LeadPhoto[] }) {
               <div className="aspect-square overflow-hidden rounded-[10px] bg-elevated ring-primary/40 group-focus-visible:ring-2">
                 <img src={p.url} alt="" loading="lazy" className="h-full w-full object-cover" />
               </div>
-              {v && <span className={cn("mt-1 inline-block rounded-full px-1.5 py-0.5 text-[11px] font-medium", v.cls)}>{t(v.labelKey)}</span>}
+              {v && <span className={cn("mt-1 inline-block rounded-md px-1.5 py-0.5 text-[11px] font-medium", v.cls)}>{t(v.labelKey)}</span>}
             </button>
           );
         })}

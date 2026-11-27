@@ -145,7 +145,7 @@ function PastCalls({ onOpenLead, onOutcome }: { onOpenLead: (phone: string) => v
   if (!calls.length) return <EmptyState title={t("calls.nonePast")} />;
 
   const result = (c: PastCall) => c.outcome ? (
-    <span className={cn("inline-flex rounded-full px-2 py-0.5 text-[12px] font-medium", OUTCOME_TONE[c.outcome])}>{outcomeLabel(c.outcome)}</span>
+    <span className={cn("inline-flex rounded-md px-2 py-0.5 text-[12px] font-medium", OUTCOME_TONE[c.outcome])}>{outcomeLabel(c.outcome)}</span>
   ) : (
     <Button size="sm" variant="secondary" onClick={(e) => { e.stopPropagation(); onOutcome(c.phone, c.callId, c.assignee); }}>{t("common.outcome")}</Button>
   );
@@ -197,7 +197,7 @@ function PastCalls({ onOpenLead, onOutcome }: { onOpenLead: (phone: string) => v
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[15px] font-medium text-ink">{c.name || t("common.noName")}</span>
-                  <span className="block truncate text-[13px] text-muted">{[c.assignee, extra(c)].filter(Boolean).join(" · ")}</span>
+                  <span className="block truncate text-[13px] text-muted">{[c.assignee, extra(c)].filter(Boolean).join(", ")}</span>
                 </span>
                 <span className="shrink-0">{result(c)}</span>
               </button>
@@ -216,7 +216,7 @@ function PastCalls({ onOpenLead, onOutcome }: { onOpenLead: (phone: string) => v
 
 function Row({ c, onOpen, timeLabel, dayLabel }: { c: CallItem; onOpen: () => void; timeLabel: string; dayLabel?: string }) {
   const t = useT();
-  const facts = [profileLine(c), c.hasPhoto ? null : t("calls.noPhoto")].filter(Boolean).join(" · ")
+  const facts = [profileLine(c), c.hasPhoto ? null : t("calls.noPhoto")].filter(Boolean).join(", ")
     || stageName(c.funnelStage, c.funnelStageLabel);
   return (
     <button onClick={onOpen} className="flex w-full items-center gap-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-control">

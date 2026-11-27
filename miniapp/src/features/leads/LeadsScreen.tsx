@@ -99,7 +99,7 @@ export function LeadsScreen({ onOpenLead, selected, hideTitle }: Props) {
             >
               {t(labelKey)}
               {v === "waiting" && waiting > 0 && (
-                <span className="min-w-[20px] rounded-full bg-danger px-1.5 text-[12px] font-semibold leading-5 text-surface tabnums">
+                <span className="min-w-[20px] rounded-md bg-danger px-1.5 text-[12px] font-semibold leading-5 text-surface tabnums">
                   {waiting}
                 </span>
               )}

@@ -169,7 +169,7 @@ function ResultDialog({ ask, pending, onClose, onSave }: {
             <div className="mt-4 flex gap-1.5">
               {(["agency", "event"] as const).map((p) => (
                 <button key={p} type="button" aria-pressed={what === p} onClick={() => setWhat(p)}
-                        className={cn("h-8 rounded-full border px-3 text-[13px] font-medium", what === p ? "border-ink bg-ink text-paper" : "border-line text-ink hover:border-ink/40")}>
+                        className={cn("h-8 rounded-control border px-3 text-[13px] font-medium", what === p ? "border-ink bg-ink text-paper" : "border-line text-ink hover:border-ink/40")}>
                   {t(p === "agency" ? "deal.p.agency" : "deal.p.event")}
                 </button>
               ))}

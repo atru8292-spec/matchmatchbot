@@ -23,7 +23,7 @@ export function Sidebar({ active, onChange, className }: Props) {
           onClick={() => onChange(id)}
           aria-current={on ? "page" : undefined}
           className={cn(
-            "flex w-full items-center gap-3 rounded-full px-3.5 font-medium transition-colors duration-150 ease-standard",
+            "flex w-full items-center gap-3 rounded-control px-3 font-medium transition-colors duration-150 ease-standard",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-on-rail/50",
             small ? "h-9 text-[14px]" : "h-11 text-[15px]",
             on ? "bg-surface text-ink" : "text-on-rail/70 hover:bg-on-rail/10 hover:text-on-rail",
@@ -32,8 +32,7 @@ export function Sidebar({ active, onChange, className }: Props) {
           <Icon size={small ? 17 : 19} strokeWidth={on ? 2.2 : 1.8} className={on ? "text-primary" : undefined} />
           <span className="flex-1 text-left">{label ?? t(labelKey)}</span>
           {id === "bot" && paused.data !== undefined && (
-            <span className={cn("rounded-full px-2 text-[11px] font-semibold",
-                                paused.data ? "bg-danger-bg text-danger" : "bg-success-bg text-success")}>
+            <span className={cn("text-[12px]", paused.data ? "text-danger" : on ? "text-success" : "text-on-rail/60")}>
               {paused.data ? t("nav.botPausedShort") : t("nav.botRunning")}
             </span>
           )}

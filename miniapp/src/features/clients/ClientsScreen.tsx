@@ -146,7 +146,7 @@ export function ClientsScreen({ onOpenLead }: { onOpenLead?: (phone: string) => 
                   <span className="min-w-0">
                     <span className="block truncate text-[15px] font-medium text-ink">{c.name || formatPhone(c.phone)}</span>
                     <span className="block truncate text-[13px] text-muted">
-                      {[c.name ? formatPhone(c.phone) : null, reasonLabel(c.reason), addedByLabel(c.addedBy)].filter(Boolean).join(" · ")}
+                      {[c.name ? formatPhone(c.phone) : null, reasonLabel(c.reason), addedByLabel(c.addedBy)].filter(Boolean).join(", ")}
                     </span>
                   </span>
                 </button>

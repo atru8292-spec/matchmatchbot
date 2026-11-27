@@ -76,7 +76,7 @@ export function LeadsTable({ onOpen, selected, userName }: {
   );
 
   const views: [View, string][] = [
-    ["waiting", `${t("leads.waiting")}${data ? ` · ${data.waiting}` : ""}`],
+    ["waiting", `${t("leads.waiting")}${data ? `, ${data.waiting}` : ""}`],
     ...(isHandler(userName) ? [["mine", t("leads.mine")] as [View, string]] : []),
     ["all", t("common.all")],
   ];
@@ -87,7 +87,7 @@ export function LeadsTable({ onOpen, selected, userName }: {
         <div className="flex gap-1">
           {views.map(([v, label]) => (
             <button key={v} onClick={() => { setView(v); setLimit(100); }} aria-pressed={view === v}
-                    className={cn("h-8 rounded-full px-3 text-[13px] font-medium transition-colors duration-150 ease-standard",
+                    className={cn("h-8 rounded-control px-3 text-[13px] font-medium transition-colors duration-150 ease-standard",
                                   view === v ? "bg-ink text-paper" : "text-muted hover:bg-elevated hover:text-ink")}>
               {label}
             </button>
@@ -129,7 +129,7 @@ export function LeadsTable({ onOpen, selected, userName }: {
                                     on ? "bg-elevated" : "hover:bg-elevated/60")}>
                     <td className="!pl-5">
                       <div className="max-w-[220px] truncate font-medium text-ink">{l.name || l.whatsappName || t("common.noName")}</div>
-                      <div className="max-w-[220px] truncate text-[12px] text-muted">{[l.profession, l.city].filter(Boolean).join(" · ")}</div>
+                      <div className="max-w-[220px] truncate text-[12px] text-muted">{[l.profession, l.city].filter(Boolean).join(", ")}</div>
                     </td>
                     <td className="text-ink tabnums">{l.age ?? ""}</td>
                     <td><StageBadge stage={l.funnelStage} label={l.funnelStageLabel} /></td>
