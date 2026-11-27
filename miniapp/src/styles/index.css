@@ -31,6 +31,18 @@
   --color-neutral-bg: 0.94 0.006 205;
   --color-accent-ink: 0.4 0.09 70; /* глубокий бронзово-золотой — контраст ≥4.5:1 на светлом */
   --color-accent-bg: 0.94 0.05 85;
+  /* редизайн 2026-11-27 (референсы владелицы): холодная мятная подложка, белая панель поверх, тёмное меню */
+  --color-desk: 0.945 0.016 175; /* подложка вокруг панели — бледная мята, не крем */
+  --color-rail: 0.27 0.036 195; /* меню и главные кнопки — глубокий бирюзово-графитовый */
+  --color-rail-hover: 0.33 0.04 195;
+  --color-on-rail: 0.97 0.01 175;
+  /* пастель со смыслом: цвет = категория (плитки «Сегодня», колонки сделок) */
+  --tint-blush: 0.945 0.03 25; /* срочно: ждут ответа */
+  --tint-butter: 0.955 0.05 92; /* отметить итог, предложение */
+  --tint-sky: 0.945 0.03 230; /* созвоны, в работе */
+  --tint-mint: 0.945 0.04 165; /* задачи, купил */
+  --tint-lilac: 0.945 0.03 300; /* договор */
+  --tint-stone: 0.95 0.006 200; /* не купил, позже */
 
   color-scheme: light;
 }
@@ -56,6 +68,16 @@ html.dark {
   --color-neutral-bg: 0.32 0.01 205;
   --color-accent-ink: 0.82 0.1 85;
   --color-accent-bg: 0.34 0.05 85;
+  --color-desk: 0.17 0.016 205;
+  --color-rail: 0.14 0.02 205;
+  --color-rail-hover: 0.22 0.025 205;
+  --color-on-rail: 0.95 0.01 175;
+  --tint-blush: 0.3 0.04 25;
+  --tint-butter: 0.31 0.045 92;
+  --tint-sky: 0.3 0.04 230;
+  --tint-mint: 0.3 0.045 165;
+  --tint-lilac: 0.3 0.04 300;
+  --tint-stone: 0.29 0.01 205;
 
   color-scheme: dark;
 }
@@ -75,7 +97,7 @@ body,
 
 body {
   margin: 0;
-  background: oklch(var(--color-paper));
+  background: oklch(var(--color-desk));
   color: oklch(var(--color-ink));
   font-family: Manrope, system-ui, sans-serif;
   font-size: 16px;

@@ -37,11 +37,12 @@ export function TodayScreen({ onOpenLead, onTab }: {
   const waitingSet = new Set((waiting.data?.leads ?? []).map((l) => l.phone));
   const recentLeads = (recent.data?.leads ?? []).filter((l) => !waitingSet.has(l.phone)).slice(0, 6);
 
-  const strip: { label: string; n: number | null; tab: TabId; danger?: boolean }[] = [
-    { label: t("today.sWaiting"), n: waiting.data ? waitingN : null, tab: "leads", danger: true },
-    { label: t("today.sOutcome"), n: calls.data ? awaiting.length : null, tab: "calls", danger: true },
-    { label: t("today.sCalls"), n: calls.data ? callsToday.length : null, tab: "calls" },
-    { label: t("today.sTasks"), n: today.data && overdue.data ? tasks.length : null, tab: "tasks", danger: (overdue.data?.length ?? 0) > 0 },
+  // цвет плитки = её смысл: розовая — срочно ответить, сливочная — отметить итог, голубая — созвоны, мятная — задачи
+  const strip: { label: string; n: number | null; tab: TabId; tint: string }[] = [
+    { label: t("today.sWaiting"), n: waiting.data ? waitingN : null, tab: "leads", tint: "bg-tint-blush" },
+    { label: t("today.sOutcome"), n: calls.data ? awaiting.length : null, tab: "calls", tint: "bg-tint-butter" },
+    { label: t("today.sCalls"), n: calls.data ? callsToday.length : null, tab: "calls", tint: "bg-tint-sky" },
+    { label: t("today.sTasks"), n: today.data && overdue.data ? tasks.length : null, tab: "tasks", tint: "bg-tint-mint" },
   ];
 
   return (
@@ -49,18 +50,18 @@ export function TodayScreen({ onOpenLead, onTab }: {
       <p className="text-[13px] text-muted">
         {cap(new Date().toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long", timeZone: CDMX }))}
       </p>
-      <h1 className="font-display text-[22px] font-semibold text-ink">{t("nav.today")}</h1>
+      <h1 className="font-display text-[26px] font-bold tracking-tight text-ink">{t("nav.today")}</h1>
 
       {/* сводка одной строкой: сколько чего ждёт; ноль — «0 · нет» (галочка была непонятна, 2026-11-27) */}
-      <div className="mt-4 grid grid-cols-2 overflow-hidden rounded-card border border-line bg-surface sm:grid-cols-4">
-        {strip.map((x, i) => (
+      <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
+        {strip.map((x) => (
           <button key={x.label} onClick={() => onTab(x.tab)}
-                  className={cn("flex items-center justify-between gap-2 px-4 py-3 text-left hover:bg-elevated",
-                                i % 2 === 1 && "border-l border-line", i >= 2 && "max-sm:border-t sm:border-l border-line")}>
-            <span className="text-[13px] text-muted">{x.label}</span>
-            {x.n == null ? <span className="h-5 w-6 animate-pulse rounded bg-elevated" />
-              : x.n === 0 ? <span className="flex items-baseline gap-1.5"><span className="text-[12px] text-muted">{t("today.none")}</span><span className="font-display text-[20px] font-semibold text-muted tabnums">0</span></span>
-              : <span className={cn("font-display text-[20px] font-semibold tabnums", x.danger ? "text-danger" : "text-ink")}>{x.n}</span>}
+                  className={cn("flex min-h-[104px] flex-col justify-between rounded-card px-4 py-3.5 text-left transition-[filter] duration-150 ease-standard hover:brightness-[0.98]",
+                                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40", x.tint)}>
+            <span className="text-[13px] font-medium leading-snug text-ink/75">{x.label}</span>
+            {x.n == null ? <span className="h-8 w-10 animate-pulse rounded bg-surface/60" />
+              : x.n === 0 ? <span className="flex items-baseline gap-2"><span className="font-display text-[34px] font-bold leading-none text-ink/35 tabnums">0</span><span className="text-[13px] text-ink/50">{t("today.none")}</span></span>
+              : <span className="font-display text-[34px] font-bold leading-none text-ink tabnums">{x.n}</span>}
           </button>
         ))}
       </div>

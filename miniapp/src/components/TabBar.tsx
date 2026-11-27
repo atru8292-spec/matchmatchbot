@@ -27,10 +27,14 @@ export function TabBar({ active, onChange, className }: Props) {
                 className={cn(
                   "flex h-14 w-full flex-col items-center justify-center gap-0.5 transition-colors duration-150 ease-standard",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40",
-                  on ? "text-primary" : "text-muted hover:text-ink",
+                  on ? "text-ink" : "text-muted hover:text-ink",
                 )}
               >
-                <Icon size={22} strokeWidth={on ? 2.3 : 1.8} />
+                {/* активный раздел — тёмная таблетка под иконкой (как меню на компьютере) */}
+                <span className={cn("grid h-7 w-12 place-items-center rounded-full transition-colors duration-150 ease-standard",
+                                    on ? "bg-rail text-on-rail" : "")}>
+                  <Icon size={20} strokeWidth={on ? 2.2 : 1.8} />
+                </span>
                 <span className="text-[12px] font-medium">{t(labelKey)}</span>
               </button>
             </li>

@@ -28,14 +28,25 @@ export default {
         "neutral-bg": "oklch(var(--color-neutral-bg) / <alpha-value>)",
         "accent-ink": "oklch(var(--color-accent-ink) / <alpha-value>)",
         "accent-bg": "oklch(var(--color-accent-bg) / <alpha-value>)",
+        desk: "oklch(var(--color-desk) / <alpha-value>)",
+        rail: "oklch(var(--color-rail) / <alpha-value>)",
+        "rail-hover": "oklch(var(--color-rail-hover) / <alpha-value>)",
+        "on-rail": "oklch(var(--color-on-rail) / <alpha-value>)",
+        "tint-blush": "oklch(var(--tint-blush) / <alpha-value>)",
+        "tint-butter": "oklch(var(--tint-butter) / <alpha-value>)",
+        "tint-sky": "oklch(var(--tint-sky) / <alpha-value>)",
+        "tint-mint": "oklch(var(--tint-mint) / <alpha-value>)",
+        "tint-lilac": "oklch(var(--tint-lilac) / <alpha-value>)",
+        "tint-stone": "oklch(var(--tint-stone) / <alpha-value>)",
       },
       fontFamily: {
         display: ['"Golos Text"', "system-ui", "sans-serif"],
         body: ["Manrope", "system-ui", "sans-serif"],
       },
       borderRadius: {
-        control: "0.625rem", // 10px — кнопки/инпуты
-        card: "0.875rem", // 14px — карточки
+        control: "0.75rem", // 12px — кнопки/инпуты
+        card: "1.25rem", // 20px — карточки (редизайн 2026-11-27: крупные скругления, как в референсах)
+        panel: "1.75rem", // 28px — главная панель и меню на компьютере
       },
       boxShadow: {
         // слоёные тонированные тени (не flat shadow-md)

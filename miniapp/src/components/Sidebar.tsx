@@ -23,16 +23,17 @@ export function Sidebar({ active, onChange, className }: Props) {
           onClick={() => onChange(id)}
           aria-current={on ? "page" : undefined}
           className={cn(
-            "flex w-full items-center gap-3 rounded-control px-3 font-medium transition-colors duration-150 ease-standard",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
-            small ? "h-9 text-[14px]" : "h-10 text-[15px]",
-            on ? "bg-elevated text-ink" : "text-muted hover:bg-elevated hover:text-ink",
+            "flex w-full items-center gap-3 rounded-full px-3.5 font-medium transition-colors duration-150 ease-standard",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-on-rail/50",
+            small ? "h-9 text-[14px]" : "h-11 text-[15px]",
+            on ? "bg-surface text-ink" : "text-on-rail/70 hover:bg-on-rail/10 hover:text-on-rail",
           )}
         >
           <Icon size={small ? 17 : 19} strokeWidth={on ? 2.2 : 1.8} className={on ? "text-primary" : undefined} />
           <span className="flex-1 text-left">{label ?? t(labelKey)}</span>
           {id === "bot" && paused.data !== undefined && (
-            <span className={cn("text-[12px]", paused.data ? "text-danger" : "text-success")}>
+            <span className={cn("rounded-full px-2 text-[11px] font-semibold",
+                                paused.data ? "bg-danger-bg text-danger" : "bg-success-bg text-success")}>
               {paused.data ? t("nav.botPausedShort") : t("nav.botRunning")}
             </span>
           )}
@@ -41,12 +42,12 @@ export function Sidebar({ active, onChange, className }: Props) {
     );
   };
   return (
-    <nav className={cn("w-[220px] shrink-0 flex-col border-r border-line bg-surface", className)}>
-      <p className="flex h-14 items-center gap-1 border-b border-line px-5 font-display text-[15px] font-semibold tracking-tight text-ink">
-        MatchMatch <span className="font-medium text-muted">CRM</span>
+    <nav className={cn("w-[228px] shrink-0 flex-col rounded-panel bg-rail py-4", className)}>
+      <p className="flex items-baseline gap-1.5 px-6 pb-6 pt-2 font-display text-[18px] font-bold tracking-tight text-on-rail">
+        MatchMatch <span className="text-[13px] font-medium text-on-rail/55">CRM</span>
       </p>
-      <ul className="space-y-0.5 px-3 pt-3">{MAIN.map((t) => item(t))}</ul>
-      <ul className="mt-6 space-y-0.5 border-t border-line px-3 pt-4">{SECONDARY.map((t) => item(t, true))}</ul>
+      <ul className="space-y-1 px-3">{MAIN.map((t) => item(t))}</ul>
+      <ul className="mt-auto space-y-0.5 px-3 pt-6">{SECONDARY.map((t) => item(t, true))}</ul>
     </nav>
   );
 }

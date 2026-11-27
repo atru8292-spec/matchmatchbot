@@ -10,7 +10,7 @@ import { downloads, fetchDealsBoard, patchDeal, type DealPatch } from "@/lib/api
 import { initials, profileLine, relativeTime } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import type { Deal, DealProduct, DealsBoard, DealStatus } from "@/lib/types";
-import { CloseDealDialog, money, moneyLine, productLabel, reasonLabel, stageLabel, STAGE_DOT } from "./dealUi";
+import { CloseDealDialog, money, moneyLine, productLabel, reasonLabel, stageLabel, STAGE_COLUMN, STAGE_DOT } from "./dealUi";
 
 const KEY = (p: DealProduct) => ["deals", "board", p];
 
@@ -72,21 +72,21 @@ export function DealsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
                        onDragOver={(e) => { e.preventDefault(); setOver(s); }}
                        onDragLeave={() => setOver((o) => (o === s ? null : o))}
                        onDrop={() => drop(s)}
-                       className={cn("flex w-64 shrink-0 flex-col rounded-card bg-elevated/60 transition-colors duration-150 ease-standard",
-                                     over === s && "bg-primary/10 ring-2 ring-primary/30")}>
-                <header className="px-3 pb-2 pt-3">
+                       className={cn("flex w-[268px] shrink-0 flex-col rounded-panel transition-shadow duration-150 ease-standard",
+                                     STAGE_COLUMN[s], over === s && "ring-2 ring-primary/40")}>
+                <header className="px-4 pb-3 pt-4">
                   <div className="flex items-center gap-2">
                     <span className={cn("h-2 w-2 rounded-full", STAGE_DOT[s])} />
-                    <h2 className="text-[14px] font-semibold text-ink">{stageLabel(s)}</h2>
-                    <span className="ml-auto text-[13px] text-muted tabnums">{list.length}</span>
+                    <h2 className="text-[15px] font-semibold text-ink">{stageLabel(s)}</h2>
+                    <span className="ml-auto grid h-6 min-w-6 place-items-center rounded-full bg-surface/80 px-1.5 text-[12px] font-semibold text-ink tabnums">{list.length}</span>
                   </div>
-                  <p className="mt-0.5 h-4 truncate text-[12px] text-muted tabnums">{sums}</p>
+                  <p className="mt-1 h-5 truncate font-display text-[15px] font-semibold text-ink/80 tabnums">{sums}</p>
                 </header>
                 <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-3">
                   {list.map((d) => (
                     <li key={d.id} draggable onDragStart={() => setDrag(d)} onDragEnd={() => setDrag(null)}>
                       <button onClick={() => onOpenLead(d.phone)}
-                              className="w-full cursor-grab rounded-[10px] border border-line bg-surface p-2.5 text-left shadow-soft hover:border-primary/40 active:cursor-grabbing">
+                              className="w-full cursor-grab rounded-[14px] bg-surface p-3 text-left shadow-soft transition-shadow duration-150 ease-standard hover:shadow-lift active:cursor-grabbing">
                         <div className="flex items-center gap-2">
                           <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-elevated text-[11px] font-semibold text-muted">
                             {initials(d.lead.name, d.phone)}

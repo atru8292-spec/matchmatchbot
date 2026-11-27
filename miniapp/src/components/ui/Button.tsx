@@ -12,12 +12,13 @@ interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 // Все состояния: default/hover/focus-visible/active/disabled. Один primary на экран.
 const VARIANT: Record<Variant, string> = {
+  // главная кнопка — тёмная таблетка (редизайн 2026-11-27); бирюза остаётся для ссылок и активных состояний
   primary:
-    "bg-primary text-on-primary shadow-soft hover:bg-primary-hover active:brightness-95",
+    "rounded-full bg-rail text-on-rail shadow-soft hover:bg-rail-hover active:brightness-95",
   secondary:
-    "bg-surface text-ink border border-line hover:bg-elevated active:brightness-95",
-  ghost: "text-muted hover:bg-elevated hover:text-ink active:brightness-95",
-  danger: "bg-danger-bg text-danger hover:brightness-95 active:brightness-90",
+    "rounded-full bg-surface text-ink border border-line hover:bg-elevated active:brightness-95",
+  ghost: "rounded-full text-muted hover:bg-elevated hover:text-ink active:brightness-95",
+  danger: "rounded-full bg-danger-bg text-danger hover:brightness-95 active:brightness-90",
 };
 
 const SIZE: Record<Size, string> = {
@@ -33,7 +34,7 @@ export const Button = forwardRef<HTMLButtonElement, Props>(function Button(
     <button
       ref={ref}
       className={cn(
-        "inline-flex items-center justify-center rounded-control font-medium",
+        "inline-flex items-center justify-center font-medium",
         "transition-[background-color,color,filter] duration-150 ease-standard",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
         "disabled:pointer-events-none disabled:opacity-50",

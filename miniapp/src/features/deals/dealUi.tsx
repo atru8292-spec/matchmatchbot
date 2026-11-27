@@ -26,6 +26,13 @@ export const STAGE_TONE: Record<DealStatus, string> = {
   deferred: "bg-elevated text-muted",
 };
 
+// колонка этапа на доске — мягкий цвет этапа (редизайн 2026-11-27): в работе голубой, предложение сливочный,
+// договор сиреневый, купил мятный, не купил и позже — светло-серые
+export const STAGE_COLUMN: Record<DealStatus, string> = {
+  open: "bg-tint-sky", proposal: "bg-tint-butter", contract: "bg-tint-lilac", won: "bg-tint-mint",
+  lost: "bg-tint-stone", deferred: "bg-tint-stone",
+};
+
 export const STAGE_DOT: Record<DealStatus, string> = {
   open: "bg-info", proposal: "bg-accent-ink", contract: "bg-primary", won: "bg-success", lost: "bg-neutral", deferred: "bg-muted",
 };

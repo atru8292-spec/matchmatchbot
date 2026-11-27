@@ -24,7 +24,7 @@ interface Props {
 export function TopBar({ onOpenLead, onNewLead, onAccount, userName, className }: Props) {
   const t = useT();
   return (
-    <header className={cn("flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface px-4 lg:px-5", className)}>
+    <header className={cn("flex h-16 shrink-0 items-center gap-3 bg-paper px-4 lg:px-6", className)}>
       <GlobalSearch onOpenLead={onOpenLead} className="min-w-0 max-w-[480px] flex-1" />
       <div className="flex-1 max-lg:hidden" />
       <Button size="sm" icon={<Plus size={16} />} onClick={onNewLead} className="max-sm:px-2.5" aria-label={t("nl.title")}>

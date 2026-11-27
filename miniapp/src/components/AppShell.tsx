@@ -21,9 +21,10 @@ interface Props {
 // обычные экраны — колонкой до 720px слева (не по центру с пустотой), лиды — на всю ширину.
 export function AppShell({ active, onTabChange, userName, fullBleed, wide, onOpenLead, onNewLead, children }: Props) {
   return (
-    <div className="flex h-full bg-paper">
+    // компьютер: мятная подложка, тёмное меню и белая скруглённая панель (редизайн 2026-11-27, референсы владелицы)
+    <div className="flex h-full bg-desk lg:gap-3 lg:p-3">
       <Sidebar className="hidden lg:flex" active={active} onChange={onTabChange} />
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-paper lg:rounded-panel lg:shadow-soft">
         {IS_DEMO && (
           <div className="border-b border-line bg-accent-bg px-4 py-2 text-[13px] font-medium text-accent-ink">
             Пример CRM: выдуманные лиды, чтобы посмотреть, как все будет выглядеть. Нажимать можно все, ничего не
