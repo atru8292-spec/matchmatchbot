@@ -49,17 +49,27 @@ def _actor(user: dict) -> str:
     return mini_api._actor(user)
 
 
+# «Новые» в воронке — только с движением за 30 дней; остальные по кнопке «Показать старых» (?old=1)
+NEW_ACTIVE_DAYS = 30
+
+
 @router.get("/pipeline")
-async def pipeline(_: dict = Depends(require_admin)) -> dict:
+async def pipeline(old: bool = False, _: dict = Depends(require_admin)) -> dict:
     import mini_api
     if not db.is_ready():
         raise HTTPException(status_code=503, detail="Database not connected")
     cols = []
     try:
         for key, label, stage, stages in PIPELINE:
-            rows, total = await db.pipeline_leads(list(stages))
-            cols.append({"key": key, "label": label, "stage": stage, "count": total,
-                         "leads": [mini_api._serialize_lead(r) for r in rows]})
+            col: dict = {"key": key, "label": label, "stage": stage}
+            if key == "new" and not old:
+                rows, total = await db.pipeline_leads(list(stages), active_days=NEW_ACTIVE_DAYS)
+                _, everyone = await db.pipeline_leads(list(stages), limit=0)
+                col["older"] = max(everyone - total, 0)
+            else:
+                rows, total = await db.pipeline_leads(list(stages))
+            col.update({"count": total, "leads": [mini_api._serialize_lead(r) for r in rows]})
+            cols.append(col)
     except Exception as e:
         logger.exception("GET /pipeline failed")
         await escalation.notify_error("crm.pipeline", repr(e))

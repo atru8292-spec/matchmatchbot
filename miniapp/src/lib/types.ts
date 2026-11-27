@@ -41,6 +41,7 @@ export interface PipelineColumn {
   stage: FunnelStage;     // этап, который ставится при переносе карточки сюда
   count: number;
   leads: Lead[];
+  older?: number;         // «Новые»: сколько старых (без движения 30 дней) спрятано
 }
 
 export interface LeadPhoto {
@@ -90,6 +91,7 @@ export interface WhitelistClient {
   reason: string | null;
   addedBy: string | null;
   addedAt: string | null;
+  leadPhone?: string | null;   // ключ лида, если у номера есть карточка
 }
 
 export interface LeadsPage {
@@ -205,6 +207,7 @@ export interface LeadsQuery {
   offset?: number;
   view?: "all" | "waiting";
   owner?: string;            // «Мои»: кто ведёт
+  clients?: boolean;         // и клиентов агентства (глобальный поиск, «+ Гость»)
 }
 
 // ===== Тест переписки (/api/mini/test-chat) — песочница, не пишет в БД =====
@@ -324,4 +327,62 @@ export interface MonthReport {
   reasons: { reason: string; count: number }[];
   byManager: { name: string; calls: number; bought: number }[];
   trend: { month: string; leads: number; bought: number }[];
+}
+
+// ===== Новый лид руками (2026-11-27) =====
+export type CameFrom = "instagram" | "referral" | "event" | "telegram" | "whatsapp" | "other";
+export interface NewLeadInput {
+  phone: string;
+  name?: string;
+  telegram?: string;
+  cameFrom?: CameFrom;
+  interest?: "agency" | "event" | "both";
+  note?: string;
+}
+export interface NewLeadResult { existed: boolean; phone: string; name: string | null }
+
+// ===== Гости ивента (2026-11-27) =====
+export type GuestStatus = "invited" | "maybe" | "going" | "paid" | "attended" | "declined";
+export interface EventGuest {
+  phone: string;
+  name: string | null;
+  age: number | null;
+  profession: string | null;
+  city: string | null;
+  funnelStage: FunnelStage;
+  hasPhoto: boolean;
+  telegram: string | null;
+  status: GuestStatus;
+  by: string | null;
+  at: string | null;
+  note: string | null;
+}
+export interface EventGuests {
+  event: {
+    active: boolean; date: string; start: string; end: string; address: string;
+    price: string; priceOld: string; link: string; image: string; capacity: number | null;
+  };
+  counts: Record<GuestStatus, number>;
+  taken: number;
+  guests: EventGuest[];
+}
+
+// ===== Прошедшие созвоны (2026-11-27) =====
+export interface PastCall {
+  phone: string;
+  name: string | null;
+  age: number | null;
+  profession: string | null;
+  city: string | null;
+  funnelStage: FunnelStage;
+  funnelStageLabel: string;
+  at: string | null;
+  assignee: string | null;
+  hasPhoto: boolean;
+  callId: number | null;
+  recordingStatus: "none" | "processing" | "done" | "failed" | null;
+  outcome: CallOutcome | null;
+  outcomeReason: string | null;
+  amount: number | null;
+  durationSec: number | null;
 }

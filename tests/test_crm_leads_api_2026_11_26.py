@@ -25,7 +25,7 @@ def client(monkeypatch):
 def test_pipeline_columnas(client, monkeypatch):
     calls = []
 
-    async def pl(stages, limit=50):
+    async def pl(stages, limit=50, active_days=None):
         calls.append(stages)
         return ([{**LEAD, "funnel_stage": stages[0]}] if stages[0] == "pitched" else []), (3 if stages[0] == "pitched" else 0)
     monkeypatch.setattr(db, "pipeline_leads", pl)

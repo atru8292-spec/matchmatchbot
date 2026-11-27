@@ -6,6 +6,7 @@
 import { STAGES, stageMeta } from "./stages";
 import type {
   EventSettings, FunnelStage, Lead, LeadDetail, LeadsPage, LeadsQuery, Stats, TimelineItem, WhitelistClient,
+  EventGuests, PastCall,
 } from "./types";
 
 // VITE_USE_MOCKS=1 — оффлайн-разработка и скриншоты (npm run dev); в сборке для прода — false
@@ -236,9 +237,11 @@ export function mockStats(): Stats {
 // Моковые клиенты (whitelist) — мужчины, бот для них молчит, ведёт Аня лично.
 export function mockClients(): WhitelistClient[] {
   return [
-    { phone: "wa_5215544332211", name: "Alejandro Ríos", reason: "Клиент агентства", addedBy: "@arinashrr", addedAt: ago(1450) },
+    { phone: "wa_5215544332211", name: "Alejandro Ríos", reason: "Клиент агентства", addedBy: "@arinashrr", addedAt: ago(1450), leadPhone: "wa_5215544332211" },
     { phone: "wa_5215500998877", name: "Eduardo Vega", reason: "VIP, ведёт Аня", addedBy: "@arinashrr", addedAt: ago(4300) },
     { phone: "wa_5218100112244", name: null, reason: null, addedBy: "@dev", addedAt: ago(9000) },
+    { phone: "wa_5215529468001", name: null, reason: "personal_contact", addedBy: "wa_screens_2026-10-20", addedAt: ago(52000) },
+    { phone: "wa_5215549346617", name: "Luis Prieto", reason: "personal_contact", addedBy: "import_hubspot_2026-08-05", addedAt: ago(160000) },
   ];
 }
 
@@ -264,4 +267,53 @@ export function mockLeads(q: LeadsQuery): LeadsPage {
   const limit = q.limit ?? 20;
   const page = rows.slice(offset, offset + limit);
   return { leads: page, total, waiting, limit, offset, hasMore: offset + page.length < total };
+}
+
+// ===== гости ивента и прошедшие созвоны (2026-11-27) =====
+const GUESTS: [string, number, string, EventGuests["guests"][number]["status"], string | null][] = [
+  ["Carlos Mendoza", 42, "Abogado", "paid", "Аня"],
+  ["Miguel Ángel Torres", 38, "Arquitecto", "paid", null],
+  ["Ricardo Salinas", 51, "Empresario", "going", "Рита"],
+  ["Javier Ortega", 45, "Médico", "going", "Аня"],
+  ["Luis Fernando Ruiz", 36, "Ingeniero", "maybe", "Арина"],
+  ["Andrés Castillo", 49, "Notario", "invited", "Аня"],
+  ["Pablo Herrera", 40, "Dentista", "declined", "Рита"],
+];
+
+export function mockEventGuests(): EventGuests {
+  const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+  const guests = GUESTS.map(([name, age, profession, status, by], i) => ({
+    phone: `wa_52155000000${i}`, name, age, profession, city: i % 2 ? "Monterrey" : "CDMX",
+    funnelStage: "pitched" as const, hasPhoto: i % 3 !== 2, telegram: i === 1 ? "miguel_t" : null,
+    status, by: status === "paid" && !by ? "оплата (stripe)" : by, at: ago(i * 7 + 2), note: i === 3 ? "+1 друг" : null,
+  }));
+  const counts = { invited: 0, maybe: 0, going: 0, paid: 0, attended: 0, declined: 0 };
+  guests.forEach((g) => { counts[g.status] += 1; });
+  return {
+    event: { active: true, date: "2026-12-09", start: "20:30", end: "00:00", address: "Zona Hotelera, Cancún",
+             price: "6,000", priceOld: "9,000", link: "https://www.rusaencdmx.com/", image: "", capacity: 24 },
+    counts, taken: counts.going + counts.paid + counts.attended, guests,
+  };
+}
+
+export function mockPastCalls(): { calls: PastCall[]; hasMore: boolean } {
+  const ago = (d: number, h: number) => { const x = new Date(); x.setDate(x.getDate() - d); x.setHours(h, 0, 0, 0); return x.toISOString(); };
+  const row = (i: number, name: string, d: number, h: number, assignee: string, outcome: PastCall["outcome"],
+               rec: PastCall["recordingStatus"], amount: number | null = null, reason: string | null = null): PastCall => ({
+    phone: `wa_52155111111${i}`, name, age: 38 + i, profession: ["Abogado", "Empresario", "Médico", "Arquitecto"][i % 4],
+    city: "CDMX", funnelStage: outcome === "bought" ? "client_agency" : outcome === "not_bought" ? "lost" : "videocall_set",
+    funnelStageLabel: "", at: ago(d, h), assignee, hasPhoto: true, callId: rec ? i + 10 : null, recordingStatus: rec,
+    outcome, outcomeReason: reason, amount, durationSec: rec === "done" ? 2400 + i * 60 : null,
+  });
+  return {
+    calls: [
+      row(1, "Carlos Mendoza", 0, 10, "Аня", null, "done"),
+      row(2, "Héctor Vidal", 1, 12, "Рита", "thinking", "done"),
+      row(3, "Ricardo Salinas", 2, 17, "Аня", "bought", "done", 10000),
+      row(4, "Jorge Navarro", 3, 11, "Рита", "not_bought", null, null, "дорого"),
+      row(5, "Sergio Pineda", 5, 19, "Аня", "no_show", null),
+      row(6, "Tomás Aguilar", 8, 13, "Рита", "rescheduled", "done"),
+    ],
+    hasMore: false,
+  };
 }

@@ -13,21 +13,42 @@ import type { EventSettings } from "@/lib/types";
 import { useT } from "@/lib/i18n";
 import { DayOfReminder } from "./DayOfReminder";
 import { EventMediaSection } from "./EventMediaSection";
+import { EventGuests } from "./EventGuests";
+import { PageHeader } from "@/components/PageHeader";
 
 const KEY = ["event"];
 // «Сегодня» по CDMX (не по UTC: вечером в Мехико UTC уже завтра → дата ивента «в прошлом»).
 const todayStr = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Mexico_City" });
 const isUrl = (v: string) => /^https?:\/\//i.test(v.trim());
 
-export function EventScreen() {
-  const t = useT();
-  const { data, isPending, isError, refetch } = useQuery({ queryKey: KEY, queryFn: fetchEvent });
+type EventTab = "guests" | "settings";
 
+// «Ивент» (2026-11-27): «Гости» — карточка ивента, места и кто идёт; «Настройки» — прежняя форма
+// (дата, цена, ссылки, картинка, напоминание в день ивента).
+export function EventScreen({ onOpenLead }: { onOpenLead: (phone: string) => void }) {
+  const t = useT();
+  const [tab, setTab] = useState<EventTab>("guests");
   return (
     <div className="flex h-full flex-col">
-      <header className="sticky top-0 z-10 border-b border-line bg-paper/90 px-4 py-3 backdrop-blur">
-        <h1 className="text-xl text-ink">{t("nav.event")}</h1>
-      </header>
+      <PageHeader<EventTab>
+        title={t("nav.event")}
+        tabs={[{ id: "guests", label: t("guest.tabGuests") }, { id: "settings", label: t("guest.tabSettings") }]}
+        tab={tab} onTab={setTab}
+      />
+      {tab === "guests" ? (
+        <div className="px-4 pb-6 lg:px-0"><EventGuests onOpenLead={onOpenLead} onSettings={() => setTab("settings")} /></div>
+      ) : (
+        <EventSettingsTab />
+      )}
+    </div>
+  );
+}
+
+function EventSettingsTab() {
+  const t = useT();
+  const { data, isPending, isError, refetch } = useQuery({ queryKey: KEY, queryFn: fetchEvent });
+  return (
+    <>
       {isPending ? (
         <FormSkeleton />
       ) : isError || !data ? (
@@ -41,7 +62,7 @@ export function EventScreen() {
       ) : (
         <EventForm initial={data} />
       )}
-    </div>
+    </>
   );
 }
 
@@ -96,7 +117,6 @@ function EventForm({ initial }: { initial: EventSettings }) {
   if (active) {
     if (!date) err.date = t("ev.errDate");
     else if (date < todayStr()) err.date = t("ev.errPast");
-    if (!start.trim()) err.start = t("ev.errStart");
     if (!address.trim()) err.address = t("ev.errAddress");
   }
   const priceOk = (v: string) => /^[\d.,\s]+$/.test(v.trim());
@@ -139,7 +159,7 @@ function EventForm({ initial }: { initial: EventSettings }) {
             <Input type="date" value={date} min={todayStr()} onChange={(e) => setDate(e.target.value)} />
           </Field>
           <div className="grid grid-cols-2 gap-2">
-            <Field label={t("ev.start")} required={active} error={err.start}>
+            <Field label={t("ev.start")} error={err.start}>
               <Input value={start} onChange={(e) => setStart(e.target.value)} placeholder="8:30 PM" />
             </Field>
             <Field label={t("ev.end")}>

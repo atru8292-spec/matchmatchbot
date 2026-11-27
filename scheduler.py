@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import random
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -90,7 +91,10 @@ def _personalize(text: str, name: str | None) -> str:
 def _fill_event(template: str, settings_map: dict) -> str:
     """Подставить время/адрес из app_settings в плейсхолдеры сценария."""
     addr = settings_map.get("event_address") or ""
-    hora = settings_map.get("event_time") or ""
+    hora = (settings_map.get("event_time") or "").strip()
+    if not hora:
+        # ивент без объявленного времени (Канкун 2026-12-09): «Te espero a las [hora]» → «Te espero»
+        template = re.sub(r"\s*a las \[hora\]", "", template, flags=re.IGNORECASE)
     return (template
             .replace("[hora]", hora)
             .replace("[dirección, lugar, parking]", addr)

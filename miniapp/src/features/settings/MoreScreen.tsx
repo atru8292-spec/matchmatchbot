@@ -1,9 +1,8 @@
-import { ChevronRight, Languages } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/lib/cn";
 import { fetchBotPaused } from "@/lib/api";
 import { useT } from "@/lib/i18n";
-import { LangSwitch } from "@/components/LangSwitch";
 import { ACCOUNT, MAIN, PHONE_MAIN, SECONDARY, type NavItem, type TabId } from "@/components/nav";
 
 // «Ещё» на телефоне: всё, что нужно не каждый день. Внизу — язык интерфейса RU | EN.
@@ -32,11 +31,7 @@ export function MoreScreen({ onOpen, userName }: { onOpen: (t: TabId) => void; u
           </li>
         ))}
       </ul>
-      <div className="mt-4 flex items-center gap-3 rounded-card border border-line bg-surface px-4 py-2.5">
-        <Languages size={19} className="text-muted" />
-        <span className="flex-1 text-[15px] text-ink">{t("lang.label")}</span>
-        <LangSwitch />
-      </div>
+      {/* язык — в верхней панели на всех экранах (2026-11-27) */}
     </div>
   );
 }

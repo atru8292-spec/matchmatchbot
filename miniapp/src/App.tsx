@@ -6,6 +6,7 @@ import { MoreScreen } from "@/features/settings/MoreScreen";
 import { BotScreen } from "@/features/settings/BotScreen";
 import { LeadsScreen } from "@/features/leads/LeadsScreen";
 import { LeadsWorkspace } from "@/features/leads/LeadsWorkspace";
+import { NewLeadDialog } from "@/features/leads/NewLeadDialog";
 import { TodayScreen } from "@/features/today/TodayScreen";
 import { TasksScreen } from "@/features/tasks/TasksScreen";
 import { LeadCard } from "@/features/lead/LeadCard";
@@ -67,6 +68,7 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
   const initial = isTelegram ? { tab: "today" as TabId, lead: null } : readLocation();
   const [tab, setTabState] = useState<TabId>(initial.tab);
   const [openPhone, setOpenPhoneState] = useState<string | null>(initial.lead);
+  const [newLead, setNewLead] = useState(false);
   const desktop = useMediaQuery(DESKTOP);
 
   useEffect(() => {
@@ -92,8 +94,9 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
     if (url !== window.location.pathname + window.location.search) history.pushState(null, "", url);
   };
 
-  // Открыть лида: на компьютере — справа от списка (переходим в «Лиды»), на телефоне — на весь экран
-  const openLead = (phone: string) => go(desktop ? "leads" : tab, phone);
+  // Открыть лида, не уходя со страницы: на компьютере — панелью справа поверх текущего раздела
+  // (в «Лидах» — рядом со списком), на телефоне — на весь экран. Как превью записи в HubSpot/Luma.
+  const openLead = (phone: string) => go(tab, phone);
   const closeLead = () => go(tab, null);
   const setTab = (t: TabId) => go(t, desktop && t === "leads" ? openPhone : null);
 
@@ -103,7 +106,10 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
 
   const leadsDesktop = desktop && tab === "leads";
   return (
-    <AppShell active={tab} onTabChange={setTab} userName={userName} fullBleed={leadsDesktop} wide={tab === "stats" || tab === "today"}>
+    <AppShell active={tab} onTabChange={setTab} userName={userName} fullBleed={leadsDesktop} wide={["stats", "today", "event", "calls", "clients"].includes(tab)}
+              onOpenLead={openLead} onNewLead={() => setNewLead(true)}>
+      <NewLeadDialog open={newLead} onOpenChange={setNewLead} onOpenLead={openLead} />
+      {desktop && !leadsDesktop && openPhone && <LeadDrawer phone={openPhone} onClose={closeLead} />}
       {leadsDesktop ? (
         <LeadsWorkspace openPhone={openPhone} onOpen={openLead} onClose={closeLead} userName={userName} />
       ) : (
@@ -112,9 +118,9 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
           {tab === "tasks" && <TasksScreen onOpenLead={openLead} userName={userName} />}
           {tab === "leads" && <LeadsScreen onOpenLead={openLead} />}
           {tab === "calls" && <CallsScreen onOpenLead={openLead} />}
-          {tab === "event" && <EventScreen />}
+          {tab === "event" && <EventScreen onOpenLead={openLead} />}
           {tab === "more" && <MoreScreen onOpen={setTab} userName={userName} />}
-          {tab === "clients" && <ClientsScreen />}
+          {tab === "clients" && <ClientsScreen onOpenLead={openLead} />}
           {tab === "stats" && <ReportsScreen />}
           {tab === "bot" && <BotScreen />}
           {tab === "schedule" && <ScheduleScreen />}
@@ -122,5 +128,28 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
         </>
       )}
     </AppShell>
+  );
+}
+
+// Карточка лида панелью справа поверх раздела (компьютер). Клик мимо или Esc — закрыть.
+function LeadDrawer({ phone, onClose }: { phone: string; onClose: () => void }) {
+  useEffect(() => {
+    // capture на window — раньше, чем окна/меню закроются сами по Esc: открыто окно или меню — закрывается
+    // только оно, шторка остаётся (ревью 2026-11-27)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector("[role=dialog], [role=menu], [role=listbox]")) return;
+      onClose();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
+  return (
+    <>
+      <div className="fixed inset-0 z-30 bg-ink/20" onClick={onClose} aria-hidden />
+      <aside className="fixed inset-y-0 right-0 z-30 flex w-[min(560px,92vw)] flex-col border-l border-line bg-paper shadow-lift">
+        <LeadCard key={phone} phone={phone} embedded compact onBack={onClose} />
+      </aside>
+    </>
   );
 }

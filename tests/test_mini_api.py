@@ -639,6 +639,14 @@ class TestEvent:
         r = client.put("/api/mini/event", json={"eventActive": True, "eventDate": "2026-08-15"})
         assert r.status_code == 422
 
+    def test_active_without_time_ok(self, client, monkeypatch):
+        # ивент без объявленного времени (Канкун) — сохраняется, 2026-11-27
+        monkeypatch.setattr(db, "set_setting", AsyncMock())
+        monkeypatch.setattr(db, "get_settings", AsyncMock(return_value={}))
+        r = client.put("/api/mini/event", json={"eventActive": True, "eventDate": "2026-12-09",
+                                                "eventAddress": "Zona Hotelera, Cancún"})
+        assert r.status_code == 200, r.text
+
     def test_ready_requires_url_422(self, client, monkeypatch):
         monkeypatch.setattr(db, "set_setting", AsyncMock())
         r = client.put("/api/mini/event", json={"eventActive": False, "invitationReady": True})
@@ -840,7 +848,19 @@ class TestClientsScreen:
         r = client.get("/api/mini/whitelist", params={"search": "+52 1 55 1234 5678"})
         assert r.status_code == 200
         assert lst.await_args.kwargs["search"] == "+52 1 55 1234 5678"
-        cnt.assert_awaited_once_with("+52 1 55 1234 5678")
+        # total + счётчики двух вкладок (клиенты / личные контакты), все — под тем же поиском
+        assert [c.args for c in cnt.await_args_list] == [
+            ("+52 1 55 1234 5678", None), ("+52 1 55 1234 5678", "clients"), ("+52 1 55 1234 5678", "contacts")]
+
+    def test_list_clients_kind(self, client, monkeypatch):
+        """Вкладки «Клиенты агентства» / «Личные контакты Ани» (2026-11-27)."""
+        lst = AsyncMock(return_value=[]); cnt = AsyncMock(side_effect=[1, 1, 4555])
+        monkeypatch.setattr(db, "list_whitelist_with_names", lst)
+        monkeypatch.setattr(db, "count_whitelist", cnt)
+        r = client.get("/api/mini/whitelist", params={"kind": "clients"})
+        assert lst.await_args.kwargs["kind"] == "clients"
+        assert r.json()["counts"] == {"clients": 1, "contacts": 4555}
+        assert client.get("/api/mini/whitelist", params={"kind": "hack"}).status_code == 422
 
     def test_add_client(self, client, monkeypatch):
         add = AsyncMock()

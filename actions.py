@@ -129,6 +129,9 @@ async def confirm_payment(phone: str, target_stage: str, source: str = "manual")
     if changed and target_stage == "event_attended":
         await maybe_send_invitation(phone)
         await _add_to_guest_list(phone)
+        # список гостей в CRM (2026-11-27): оплатил → «оплатил» у текущего ивента
+        import event_guests
+        await event_guests.paid_automatically(phone, source)
     logger.info("оплата подтверждена [%s] → %s (source=%s, changed=%s)",
                 phone, target_stage, source, changed)
 

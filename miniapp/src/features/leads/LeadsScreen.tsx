@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { Search, Download, X } from "lucide-react";
 import { Input } from "@/components/ui/Input";
@@ -36,6 +36,7 @@ export function LeadsScreen({ onOpenLead, selected, hideTitle }: Props) {
   const debouncedSearch = useDebounced(search, 250);
 
   const setView = (v: View) => {
+    chose.current = true;
     setViewState(v);
     try { localStorage.setItem(VIEW_KEY, v); } catch { /* приватный режим */ }
   };
@@ -62,6 +63,12 @@ export function LeadsScreen({ onOpenLead, selected, hideTitle }: Props) {
   const leads = data?.leads ?? [];
   const waiting = data?.waiting ?? 0;
   const filtered = Boolean(search || stage);
+
+  // Никто не ждёт ответа — открываем «Все», а не пустой список (сама выбрала вкладку — не трогаем)
+  const chose = useRef(false);
+  useEffect(() => {
+    if (!chose.current && view === "waiting" && data && data.waiting === 0 && !filtered) setViewState("all");
+  }, [data, view, filtered]);
 
   return (
     <div className="flex flex-col">

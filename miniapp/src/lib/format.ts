@@ -38,13 +38,11 @@ export function formatPhone(phone: string | null): string {
 
 /** Инициалы из имени: «Maria Lopez» → «ML», иначе первая буква телефона. */
 export function initials(name: string | null, phone: string): string {
-  const src = (name || "").trim();
-  if (src) {
-    const parts = src.split(/\s+/).slice(0, 2);
-    return parts.map((p) => p[0]?.toUpperCase() ?? "").join("");
-  }
+  // только буквы: у имён с эмодзи «😎 Bryan» p[0] — половинка эмодзи («�»), её не берём
+  const words = (name || "").split(/\s+/).map((w) => w.match(/\p{L}/u)?.[0]).filter(Boolean) as string[];
+  if (words.length) return words.slice(0, 2).join("").toUpperCase();
   const digits = phone.replace(/\D/g, "");
-  return digits.slice(-2, -1) || "•";
+  return digits.slice(-2) || "•";
 }
 
 /** Время «14:05» (24 часа и в английском — колонки времени рассчитаны на 5 символов). */

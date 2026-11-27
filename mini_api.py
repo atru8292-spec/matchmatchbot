@@ -65,7 +65,8 @@ def _serialize_lead(row: dict) -> dict:
         "profession": row.get("profession"),
         "city": row.get("city"),
         "isClient": bool(row.get("is_client")),
-        "lastMessageAt": _iso(row.get("last_message_at")),
+        # last_message_at в базе пустой — время последнего сообщения из LATERAL (2026-11-27)
+        "lastMessageAt": _iso(row.get("last_message_at") or row.get("last_message_created_at")),
         "lastInboundAt": _iso(row.get("last_inbound_at")),
         "lastMessagePreview": row.get("last_message_text"),
         "lastMessageSender": row.get("last_message_sender"),
@@ -213,6 +214,7 @@ async def list_leads(
     offset: int = Query(default=0, ge=0),
     view: str = Query(default="all", description="all | waiting (ждут ответа)"),
     owner: Optional[str] = Query(default=None, description="кто ведёт (вкладка «Мои»)"),
+    clients: bool = Query(default=False, description="и клиентов агентства (глобальный поиск)"),
 ) -> dict:
     """Список лидов с фильтрами/поиском/сортировкой/пагинацией.
 
@@ -244,6 +246,7 @@ async def list_leads(
         result = await db.list_leads_page(
             stages=stage, mode=mode, interest=interest, since=since,
             search=search, sort=sort, limit=limit, offset=offset, waiting=view == "waiting", owner=owner or None,
+            include_clients=clients,
         )
     except Exception as e:
         # Конвенция проекта: сбой не молчит — лог + алерт разработке в Telegram.
@@ -282,7 +285,7 @@ def _leads_to_csv(rows: list) -> str:
     w.writerow(_CSV_HEADERS)
     for r in rows:
         digits = "".join(ch for ch in (r.get("phone") or "") if ch.isdigit())
-        dt = r.get("last_message_at")
+        dt = r.get("last_message_at") or r.get("last_message_created_at")   # last_message_at пустой у всех
         w.writerow([
             r.get("name") or r.get("whatsapp_name") or "",
             ("+" + digits) if digits else "",
@@ -820,6 +823,8 @@ def _serialize_client(row: dict) -> dict:
         "reason": row.get("reason"),
         "addedBy": row.get("added_by"),
         "addedAt": _iso(row.get("added_at")),
+        # есть ли у номера карточка лида (переписка) — тогда строку можно открыть (2026-11-27)
+        "leadPhone": row.get("lead_phone") or None,
     }
 
 
@@ -828,6 +833,7 @@ async def list_clients(
     _: dict = Depends(require_admin),
     search: Optional[str] = Query(default=None, description="Имя или телефон (любой формат)"),
     limit: int = Query(default=200, ge=1, le=500),
+    kind: Optional[str] = Query(default=None, pattern="^(clients|contacts)$"),
 ) -> dict:
     """Список клиентов (bot_whitelist) с именами лидов, новые сверху. Поиск — на сервере
     (записей тысячи): по имени или по номеру в любом формате (wa_52…/wa_521…/+52 1 …).
@@ -835,11 +841,14 @@ async def list_clients(
     if not db.is_ready():
         raise HTTPException(status_code=503, detail="Database not connected")
     try:
-        rows = await db.list_whitelist_with_names(limit=limit, search=search)
-        total = await db.count_whitelist(search)
+        rows = await db.list_whitelist_with_names(limit=limit, search=search, kind=kind)
+        total = await db.count_whitelist(search, kind)
+        # счётчики вкладок «Клиенты агентства» / «Личные контакты Ани» (2026-11-27)
+        counts = {"clients": await db.count_whitelist(search, "clients"),
+                  "contacts": await db.count_whitelist(search, "contacts")}
     except Exception as e:
         await _alert_500("list_clients", e)
-    return {"clients": [_serialize_client(r) for r in rows], "total": total}
+    return {"clients": [_serialize_client(r) for r in rows], "total": total, "counts": counts}
 
 
 @router.post("/whitelist")
@@ -1130,10 +1139,11 @@ async def put_event(body: EventSettingsIn, _: dict = Depends(require_admin)) -> 
                       (invitation_url, "URL картинки")):
         if val and not val.lower().startswith("http"):
             raise HTTPException(status_code=422, detail=f"{name}: нужен URL (http…)")
-    # инварианты: для активного ивента нужны дата, время начала и адрес
-    if body.eventActive and not (date and start and address):
+    # инварианты: для активного ивента нужны дата и адрес. Время — нет: бывает ивент без
+    # объявленного времени (Канкун 2026-12-09), а форма без него не сохранялась вовсе (2026-11-27)
+    if body.eventActive and not (date and address):
         raise HTTPException(status_code=422,
-                            detail="Для активного ивента нужны дата, время начала и адрес")
+                            detail="Для активного ивента нужны дата и адрес")
     if body.invitationReady and not invitation_url:
         raise HTTPException(status_code=422,
                             detail="Чтобы отправлять приглашение, задайте URL картинки")

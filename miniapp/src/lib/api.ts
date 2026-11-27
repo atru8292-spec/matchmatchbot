@@ -6,13 +6,14 @@
 import { tr } from "./i18n";
 import { initTelegram } from "./telegram";
 import {
-  mockClients, mockGetEvent, mockLeadDetail, mockLeads, mockLeadsCsv, mockSetEvent, mockStats, USE_MOCKS,
+  mockClients, mockEventGuests, mockGetEvent, mockLeadDetail, mockLeads, mockLeadsCsv, mockPastCalls, mockSetEvent, mockStats, USE_MOCKS,
 } from "./mock";
 import type {
   FunnelStage, PipelineColumn, MonthReport,
   AssigneesResponse, CallOutcome, CallRecord, CallsResponse, TaskItem, DayOfPreview, DayOfRecipientsResponse, DayOfSendResult,
   EventMediaItem, EventSettings, LeadDetail, LeadsPage, LeadsQuery, Stats,
   TestChatRequest, TestChatResponse, TestNumber, TimelineItem, WhitelistClient,
+  EventGuests, GuestStatus, NewLeadInput, NewLeadResult, PastCall,
 } from "./types";
 
 const BASE = (import.meta as any).env?.VITE_API_BASE ?? "/api/mini";
@@ -87,7 +88,7 @@ export async function fetchLeads(q: LeadsQuery): Promise<LeadsPage> {
   }
   return apiFetch<LeadsPage>("/leads", {
     stage: q.stage, mode: q.mode, search: q.search, sort: q.sort,
-    limit: q.limit, offset: q.offset, view: q.view, owner: q.owner,
+    limit: q.limit, offset: q.offset, view: q.view, owner: q.owner, clients: q.clients ? 1 : undefined,
   });
 }
 
@@ -155,17 +156,20 @@ function del(path: string) {
 // ===== Экран «Клиенты» (whitelist) =====
 // Поиск на сервере: клиентов тысячи, а номер может лежать как wa_52… или wa_521…
 // (бэкенд ищет по последним 10 цифрам). total — сколько всего под поиском.
-export interface ClientsPage { clients: WhitelistClient[]; total: number }
+export type ClientsKind = "clients" | "contacts";
+export interface ClientsPage { clients: WhitelistClient[]; total: number; counts?: Record<ClientsKind, number> }
 
-export async function fetchClients(search = ""): Promise<ClientsPage> {
+export async function fetchClients(search = "", kind?: ClientsKind): Promise<ClientsPage> {
   if (USE_MOCKS) {
     await new Promise((r) => setTimeout(r, 200));
     const all = mockClients();
-    return { clients: all, total: all.length };
+    const pick = all.filter((c) => !kind || (kind === "contacts") === (c.reason === "personal_contact"));
+    return { clients: pick, total: pick.length,
+             counts: { clients: all.filter((c) => c.reason !== "personal_contact").length, contacts: all.filter((c) => c.reason === "personal_contact").length } };
   }
-  const r = await apiFetch<{ clients: WhitelistClient[]; total?: number }>(
-    "/whitelist", { search: search.trim() || undefined });
-  return { clients: r.clients, total: r.total ?? r.clients.length };
+  const r = await apiFetch<{ clients: WhitelistClient[]; total?: number; counts?: Record<ClientsKind, number> }>(
+    "/whitelist", { search: search.trim() || undefined, kind });
+  return { clients: r.clients, total: r.total ?? r.clients.length, counts: r.counts };
 }
 
 export const clientActions = {
@@ -464,7 +468,7 @@ export async function doneTask(id: number): Promise<void> {
 }
 
 // ===== Воронка и правка лида =====
-export async function fetchPipeline(): Promise<PipelineColumn[]> {
+export async function fetchPipeline(old = false): Promise<PipelineColumn[]> {
   if (USE_MOCKS) {
     const all = mockLeads({ limit: 100 }).leads;
     const col = (key: string, label: string, stage: FunnelStage, codes: FunnelStage[]): PipelineColumn => {
@@ -481,7 +485,7 @@ export async function fetchPipeline(): Promise<PipelineColumn[]> {
       col("lost", "Не купил", "lost", ["lost"]),
     ];
   }
-  return (await apiFetch<{ columns: PipelineColumn[] }>("/pipeline")).columns;
+  return (await apiFetch<{ columns: PipelineColumn[] }>("/pipeline", old ? { old: 1 } : undefined)).columns;
 }
 
 export async function setStage(phone: string, stage: FunnelStage, extra?: { reason?: string; amount?: number }): Promise<void> {
@@ -514,4 +518,30 @@ export async function fetchReport(month: string): Promise<MonthReport> {
     };
   }
   return apiFetch<MonthReport>("/reports", { month });
+}
+
+// ===== Новый лид, гости ивента, прошедшие созвоны (2026-11-27) =====
+export async function createLead(body: NewLeadInput): Promise<NewLeadResult> {
+  if (USE_MOCKS) return { existed: body.phone.replace(/\D/g, "").endsWith("5678"), phone: "wa_5215512345678", name: body.name ?? null };
+  return apiSend<NewLeadResult>("/lead", "POST", body);
+}
+
+export async function fetchEventGuests(): Promise<EventGuests> {
+  if (USE_MOCKS) return mockEventGuests();
+  return apiFetch<EventGuests>("/event/guests");
+}
+
+export async function setGuestStatus(phone: string, status: GuestStatus | null, note?: string): Promise<void> {
+  if (USE_MOCKS) return;
+  await apiSend(`/lead/${encodeURIComponent(phone)}/event-guest`, "PUT", { status, note });
+}
+
+export async function setEventCapacity(capacity: number | null): Promise<void> {
+  if (USE_MOCKS) return;
+  await apiSend("/event/capacity", "PUT", { capacity });
+}
+
+export async function fetchPastCalls(offset = 0): Promise<{ calls: PastCall[]; hasMore: boolean }> {
+  if (USE_MOCKS) return mockPastCalls();
+  return apiFetch<{ calls: PastCall[]; hasMore: boolean }>("/calls/past", { offset });
 }

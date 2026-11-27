@@ -1505,13 +1505,20 @@ async def last_message_direction(phone: str) -> str | None:
         raise
 
 
-async def pipeline_leads(stages: list[str], limit: int = 50) -> tuple[list[dict], int]:
+async def pipeline_leads(stages: list[str], limit: int = 50,
+                         active_days: int | None = None) -> tuple[list[dict], int]:
     """Воронка CRM (2026-11-26): лиды этих этапов, свежие сверху (до limit) и сколько их всего.
-    Клиентов из списка тоже показываем: «Купил» часто уже в клиентах."""
+    Клиентов из списка тоже показываем: «Купил» часто уже в клиентах.
+    active_days — только те, у кого было движение за эти дни (для «Новых»: 1300 старых из WhatsApp
+    не забивают колонку, 2026-11-27)."""
     sql_where = "WHERE l.funnel_stage = ANY($1::text[])"
+    if active_days:
+        # last_inbound_at — когда лид писал (last_message_at не заполняется); заведённый руками — по созданию
+        sql_where += (f" AND GREATEST(l.last_inbound_at, l.created_at) > "
+                      f"now() - interval '{int(active_days)} days'")
     try:
         pool = _get_pool()
-        rows = await pool.fetch(_LEADS_SELECT + f"{sql_where} ORDER BY l.last_message_at DESC NULLS LAST LIMIT $2",
+        rows = await pool.fetch(_LEADS_SELECT + f"{sql_where} ORDER BY {_LEADS_SORT_SQL['recent']} LIMIT $2",
                                 list(stages), limit)
         total = await pool.fetchval(f"SELECT count(*) FROM leads l {sql_where}", list(stages))
     except Exception:
@@ -1903,10 +1910,12 @@ async def set_funnel_stage(phone: str, to_stage: str, meta: dict | None = None) 
 # Разрешённые режимы сортировки — защита от инъекции в ORDER BY (значение не может
 # идти параметром, поэтому маппим ключ на заранее заданный безопасный SQL-фрагмент).
 _LEADS_SORT_SQL: dict[str, str] = {
-    "recent": "l.last_message_at DESC NULLS LAST, l.created_at DESC",
+    # leads.last_message_at никто не пишет (NULL у всех, 2026-11-27) — свежесть по последнему сообщению
+    # (m — LATERAL из _LEADS_SELECT), лид без переписки (заведён руками) — по дате создания
+    "recent": "COALESCE(m.created_at, l.last_message_at, l.created_at) DESC NULLS LAST",
     # «ждут ответа»: дольше всех ждёт — сверху
     "waiting": "COALESCE(l.last_inbound_at, l.manual_until) ASC NULLS LAST",
-    "stage": "l.funnel_stage ASC, l.last_message_at DESC NULLS LAST",
+    "stage": "l.funnel_stage ASC, COALESCE(m.created_at, l.last_message_at, l.created_at) DESC NULLS LAST",
 }
 
 # Базовый SELECT листинга (колонки + JOINs), без WHERE/ORDER/LIMIT — общий для
@@ -1974,7 +1983,8 @@ def _leads_where(stages, mode, interest, since, search, exclude_clients=False,
         where.append(f"l.interest = ${len(args)}")
     if since:
         args.append(since)
-        where.append(f"l.last_message_at >= ${len(args)}::timestamptz")
+        # last_message_at никто не пишет — активность по входящим/созданию (2026-11-27)
+        where.append(f"GREATEST(l.last_inbound_at, l.last_message_at, l.created_at) >= ${len(args)}::timestamptz")
     if search and search.strip():
         esc = search.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         args.append(f"%{esc}%")
@@ -1986,6 +1996,10 @@ def _leads_where(stages, mode, interest, since, search, exclude_clients=False,
         if len(digits) >= 10:
             args.append(f"%{digits[-10:]}")
             phone_clause = f" OR l.phone LIKE ${len(args)}"
+            # лид из Telegram: ключ tg_<id>, номер — тот, что он дал (extra_data.contact_phone)
+            args.append(digits[-10:])
+            phone_clause += (f" OR right(regexp_replace(COALESCE(l.extra_data->>'contact_phone', ''), "
+                             f"'[^0-9]', '', 'g'), 10) = ${len(args)}")
         where.append(
             f"(l.name ILIKE ${p} ESCAPE '\\' OR l.whatsapp_name ILIKE ${p} ESCAPE '\\' "
             f"OR l.phone ILIKE ${p} ESCAPE '\\'{phone_clause})"
@@ -2006,6 +2020,7 @@ async def list_leads_page(
     offset: int = 0,
     waiting: bool = False,
     owner: str | None = None,
+    include_clients: bool = False,
 ) -> dict:
     """Страница лидов для мини-CRM. Возвращает {"leads": [...], "total": int, "waiting": int}.
     waiting=True — только «ждут ответа» (WAITING_SQL), дольше ждущие сверху; "waiting" в ответе — их число
@@ -2024,8 +2039,9 @@ async def list_leads_page(
     Whitelisted-номера (клиенты) в этот список НЕ попадают — у них свой экран
     «Клиенты» (/api/mini/whitelist), не нужно дублировать.
     """
-    where_sql, args = _leads_where(stages, mode, interest, since, search, exclude_clients=True, waiting=waiting,
-                                   owner=owner)
+    # include_clients — глобальный поиск и «+ Гость»: клиента агентства тоже надо найти (2026-11-27)
+    where_sql, args = _leads_where(stages, mode, interest, since, search, exclude_clients=not include_clients,
+                                   waiting=waiting, owner=owner)
     order_sql = _LEADS_SORT_SQL["waiting"] if waiting else _LEADS_SORT_SQL.get(sort, _LEADS_SORT_SQL["recent"])
     waiting_where, _ = _leads_where(None, None, None, None, None, exclude_clients=True, waiting=True)
 
@@ -2147,9 +2163,23 @@ async def count_pending_escalations() -> int:
 
 # ===== Мини-CRM: экран «Клиенты» (whitelist) (/api/mini/whitelist) =====
 
-def _whitelist_search_where(search: str | None) -> tuple[str, list]:
+# «Клиенты» делятся на клиентов агентства и личные контакты Ани (reason='personal_contact': 4555
+# номеров из её телефона, бот им молчит — 2026-11-27 разведены по вкладкам)
+_WL_KIND_SQL = {"clients": "w.reason IS DISTINCT FROM 'personal_contact'",
+                "contacts": "w.reason = 'personal_contact'"}
+
+
+def _whitelist_search_where(search: str | None, kind: str | None = None) -> tuple[str, list]:
     """WHERE для поиска в «Клиентах»: имя/note (ILIKE) ИЛИ номер (≥4 цифр — по хвосту
-    до 10 цифр, так 'wa_52…' и 'wa_521…' находятся одним запросом)."""
+    до 10 цифр, так 'wa_52…' и 'wa_521…' находятся одним запросом). kind — clients|contacts|None."""
+    where, args = _whitelist_text_where(search)
+    kind_sql = _WL_KIND_SQL.get(kind or "")
+    if kind_sql:
+        where = f"{where} AND {kind_sql}" if where else f"WHERE {kind_sql}"
+    return where, args
+
+
+def _whitelist_text_where(search: str | None) -> tuple[str, list]:
     s = (search or "").strip()
     if not s:
         return "", []
@@ -2164,14 +2194,15 @@ def _whitelist_search_where(search: str | None) -> tuple[str, list]:
     return "WHERE " + clause + ")", args
 
 
-async def list_whitelist_with_names(limit: int = 500, search: str | None = None) -> list[dict]:
+async def list_whitelist_with_names(limit: int = 500, search: str | None = None,
+                                    kind: str | None = None) -> list[dict]:
     """Whitelist для экрана «Клиенты»: имя лида (если он есть в leads) + причина/
     кто добавил/дата. Новые сверху. Связь с leads — по канону номера (wa_52…/wa_521…).
     search — серверный поиск по имени/номеру (в таблице тысячи записей)."""
-    where, args = _whitelist_search_where(search)
+    where, args = _whitelist_search_where(search, kind)
     try:
         rows = await _get_pool().fetch(
-            "SELECT w.phone, w.reason, w.added_by, w.added_at, l.name, l.whatsapp_name "
+            "SELECT w.phone, w.reason, w.added_by, w.added_at, l.name, l.whatsapp_name, l.phone AS lead_phone "
             f"FROM bot_whitelist w LEFT JOIN leads l ON {_WL_JOIN} {where} "
             f"ORDER BY w.added_at DESC LIMIT ${len(args) + 1}",
             *args, limit,
@@ -2182,9 +2213,9 @@ async def list_whitelist_with_names(limit: int = 500, search: str | None = None)
     return [dict(r) for r in rows]
 
 
-async def count_whitelist(search: str | None = None) -> int:
+async def count_whitelist(search: str | None = None, kind: str | None = None) -> int:
     """Сколько записей в «Клиентах» (под поиском или всего) — для счётчика в CRM."""
-    where, args = _whitelist_search_where(search)
+    where, args = _whitelist_search_where(search, kind)
     try:
         return int(await _get_pool().fetchval(
             f"SELECT count(*) FROM bot_whitelist w LEFT JOIN leads l ON {_WL_JOIN} {where}",
@@ -2604,3 +2635,116 @@ async def count_open_tasks(phone: str) -> int:
         logger.exception("count_open_tasks failed: phone=%s", phone)
         raise
     return int(v or 0)
+
+
+# ===== CRM 2026-11-27: новый лид руками, гости ивента, прошедшие созвоны =====
+
+async def find_lead_by_any_phone(phone_key: str) -> dict | None:
+    """Есть ли уже лид с этим номером: по ключу (любая форма wa_52/wa_521) или лид из Telegram,
+    который дал этот номер (extra_data.contact_phone). Для «+ Лид» — чтобы не завести дубль."""
+    variants = phone_variants(phone_key)
+    if not variants:
+        return None
+    # лид из Telegram дал номер в любом виде («55 1234 5678», «+52 1 55…») — сравниваем последние 10 цифр
+    last10 = re.sub(r"\D", "", variants[0])[-10:]
+    try:
+        row = await _get_pool().fetchrow(
+            "SELECT * FROM leads WHERE phone = ANY($1::text[]) "
+            "OR (phone LIKE 'tg\\_%' AND length($2) = 10 AND "
+            "right(regexp_replace(COALESCE(extra_data->>'contact_phone', ''), '[^0-9]', '', 'g'), 10) = $2) "
+            "ORDER BY (phone = ANY($1::text[])) DESC LIMIT 1", variants, last10)
+    except Exception:
+        logger.exception("find_lead_by_any_phone failed: phone=%s", phone_key)
+        raise
+    return dict(row) if row else None
+
+
+async def create_manual_lead(phone_key: str, *, name: str | None, interest: str | None,
+                             came_from: str | None, added_by: str | None,
+                             tg_username: str | None = None) -> dict | None:
+    """Лид, которого команда завела сама (не написал боту). Ручной режим: его ведёт человек,
+    бот сам не вступает. None — такой ключ уже есть (гонка двух кликов)."""
+    extra = {"added_by": added_by, "came_from": came_from,
+             "added_at": datetime.now(timezone.utc).isoformat()}
+    if tg_username:
+        extra["tg_username"] = tg_username
+    try:
+        row = await _get_pool().fetchrow(
+            "INSERT INTO leads (phone, name, interest, source, mode, manual_until, funnel_stage, extra_data, "
+            "last_message_at) VALUES ($1, $2, $3, 'crm', 'manual', NULL, 'new', $4::jsonb, now()) "
+            "ON CONFLICT (phone) DO NOTHING RETURNING *",
+            phone_key, name, interest, {k: v for k, v in extra.items() if v})
+    except Exception:
+        logger.exception("create_manual_lead failed: phone=%s", phone_key)
+        raise
+    return dict(row) if row else None
+
+
+async def set_event_guest(phone: str, event_date: str, guest: dict | None) -> bool:
+    """Гость ивента → extra_data.event_guests[<дата ивента>] = {status, by, at, note}. None — убрать
+    из списка. Ключ по дате: у каждого ивента свой список, история прошлых остаётся. Вернуть, найден ли лид."""
+    if guest is None:
+        sql = ("UPDATE leads SET extra_data = COALESCE(extra_data, '{}'::jsonb) "
+               "#- ARRAY['event_guests', $2::text], updated_at = now() WHERE phone = $1 RETURNING phone")
+        args: tuple = (phone, event_date)
+    else:
+        sql = ("UPDATE leads SET extra_data = jsonb_set(COALESCE(extra_data, '{}'::jsonb) || "
+               "jsonb_build_object('event_guests', COALESCE(extra_data->'event_guests', '{}'::jsonb)), "
+               "ARRAY['event_guests', $2::text], "
+               # слить со старым: смена статуса без note не стирает заметку
+               "COALESCE(extra_data->'event_guests'->$2::text, '{}'::jsonb) || $3::jsonb), "
+               "updated_at = now() WHERE phone = $1 RETURNING phone")
+        args = (phone, event_date, guest)
+    try:
+        row = await _get_pool().fetchrow(sql, *args)
+    except Exception:
+        logger.exception("set_event_guest failed: phone=%s date=%s", phone, event_date)
+        raise
+    return row is not None
+
+
+async def list_event_guests(event_date: str) -> list[dict]:
+    """Все гости ивента этой даты (любой статус) с анкетой; свежие изменения сверху."""
+    try:
+        rows = await _get_pool().fetch(
+            "SELECT l.phone, l.name, l.whatsapp_name, l.age, l.profession, l.city, l.funnel_stage, "
+            "l.photo_received, l.extra_data->>'tg_username' AS tg_username, "
+            "l.extra_data->>'contact_phone' AS contact_phone, "
+            "l.extra_data->'event_guests'->$1::text AS guest "
+            "FROM leads l WHERE l.extra_data->'event_guests' ? $1::text "
+            "ORDER BY l.extra_data->'event_guests'->$1::text->>'at' DESC NULLS LAST LIMIT 500", event_date)
+    except Exception:
+        logger.exception("list_event_guests failed: date=%s", event_date)
+        raise
+    return [dict(r) for r in rows]
+
+
+async def list_past_calls(now: datetime, *, limit: int = 100, offset: int = 0,
+                          hours: int = 3) -> tuple[list[dict], bool]:
+    """Прошедшие созвоны для вкладки «Прошедшие»: строки lead_calls (запись и/или итог) +
+    записанные созвоны лидов (leads.videocall_at в прошлом), у которых строки lead_calls рядом нет.
+    Свежие сверху. Вернуть (строки, есть ли ещё)."""
+    sql = (
+        "SELECT * FROM ("
+        "  SELECT c.id AS call_id, c.call_at AS at, c.status AS recording_status, c.outcome, "
+        "         c.outcome_reason, c.amount, c.duration_sec, c.created_by, "
+        "         l.phone, l.name, l.whatsapp_name, l.age, l.profession, l.city, l.funnel_stage, "
+        "         l.extra_data->>'videocall_assignee' AS videocall_assignee, l.interest, l.photo_received "
+        "  FROM lead_calls c JOIN leads l ON l.phone = c.lead_phone WHERE c.call_at < $1 "
+        "  UNION ALL "
+        "  SELECT NULL, l.videocall_at, NULL, NULL, NULL, NULL, NULL, NULL, "
+        "         l.phone, l.name, l.whatsapp_name, l.age, l.profession, l.city, l.funnel_stage, "
+        "         l.extra_data->>'videocall_assignee', l.interest, l.photo_received "
+        "  FROM leads l WHERE l.videocall_at < $1 AND NOT EXISTS ("
+        "    SELECT 1 FROM lead_calls o WHERE o.lead_phone = l.phone "
+        "    AND o.call_at BETWEEN l.videocall_at - make_interval(hours => $4::int) "
+        "    AND l.videocall_at + make_interval(hours => $4::int))"
+        ") x ORDER BY at DESC, call_id DESC NULLS LAST LIMIT $2 OFFSET $3"
+    )
+    try:
+        rows = await _get_pool().fetch(sql, now, limit + 1, offset, hours)
+    except Exception:
+        logger.exception("list_past_calls failed")
+        raise
+    rows = [dict(r) for r in rows]
+    return rows[:limit], len(rows) > limit

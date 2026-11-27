@@ -29,7 +29,10 @@ function columnLabel(col: PipelineColumn, t: (k: Key) => string): string {
 export function PipelineBoard({ onOpen, selected }: { onOpen: (phone: string) => void; selected: string | null }) {
   const t = useT();
   const qc = useQueryClient();
-  const { data, isPending, isError, refetch } = useQuery({ queryKey: ["pipeline"], queryFn: fetchPipeline, refetchInterval: 30_000 });
+  // «Новые» — только кто писал за 30 дней; старые из WhatsApp по кнопке под колонкой
+  const [showOld, setShowOld] = useState(false);
+  const KEY = ["pipeline", showOld ? "old" : "active"];
+  const { data, isPending, isError, refetch } = useQuery({ queryKey: KEY, queryFn: () => fetchPipeline(showOld), refetchInterval: 30_000 });
   const [drag, setDrag] = useState<{ phone: string; from: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [ask, setAsk] = useState<{ lead: Lead; col: PipelineColumn } | null>(null);
@@ -40,10 +43,10 @@ export function PipelineBoard({ onOpen, selected }: { onOpen: (phone: string) =>
       setStage(v.phone, v.col.stage, { reason: v.reason, amount: v.amount }),
     onMutate: async (v) => {
       await qc.cancelQueries({ queryKey: ["pipeline"] });
-      const prev = qc.getQueryData<PipelineColumn[]>(["pipeline"]);
+      const prev = qc.getQueryData<PipelineColumn[]>(KEY);
       if (prev) {
         const lead = prev.flatMap((c) => c.leads).find((l) => l.phone === v.phone);
-        qc.setQueryData<PipelineColumn[]>(["pipeline"], prev.map((c) => {
+        qc.setQueryData<PipelineColumn[]>(KEY, prev.map((c) => {
           const leads = c.leads.filter((l) => l.phone !== v.phone);
           if (c.key === v.col.key && lead) leads.unshift({ ...lead, funnelStage: v.col.stage, funnelStageLabel: v.col.label });
           return { ...c, leads, count: c.count - (c.leads.length - leads.length) + (c.key === v.col.key && lead ? 1 : 0) };
@@ -51,7 +54,7 @@ export function PipelineBoard({ onOpen, selected }: { onOpen: (phone: string) =>
       }
       return { prev };
     },
-    onError: (_e, _v, ctx) => { if (ctx?.prev) qc.setQueryData(["pipeline"], ctx.prev); },
+    onError: (_e, _v, ctx) => { if (ctx?.prev) qc.setQueryData(KEY, ctx.prev); },
     onSettled: () => { qc.invalidateQueries({ queryKey: ["pipeline"] }); qc.invalidateQueries({ queryKey: ["leads"] }); },
   });
 
@@ -111,6 +114,22 @@ export function PipelineBoard({ onOpen, selected }: { onOpen: (phone: string) =>
                 </button>
               </li>
             ))}
+            {col.key === "new" && (col.older ?? 0) > 0 && (
+              <li>
+                <button onClick={() => setShowOld(true)}
+                        className="w-full rounded-[10px] px-2 py-2 text-center text-[13px] text-muted hover:bg-surface hover:text-ink">
+                  {t("board.showOld", { n: col.older ?? 0 })}
+                </button>
+              </li>
+            )}
+            {col.key === "new" && showOld && (
+              <li>
+                <button onClick={() => setShowOld(false)}
+                        className="w-full rounded-[10px] px-2 py-2 text-center text-[13px] text-muted hover:bg-surface hover:text-ink">
+                  {t("board.hideOld")}
+                </button>
+              </li>
+            )}
           </ul>
         </section>
       ))}
