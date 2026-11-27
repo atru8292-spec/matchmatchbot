@@ -41,3 +41,19 @@ def test_non_json_error_body_still_logged(monkeypatch, caplog):
     with caplog.at_level(logging.ERROR, logger="matchmatch.escalation"):
         assert asyncio.run(escalation._send_telegram("123:SECRET_TOKEN", "42", "hola")) is False
     assert "502" in caplog.text and "SECRET_TOKEN" not in caplog.text
+
+
+def test_send_dev_only_to_dev_chat(monkeypatch):
+    """send_dev — только в чат разработки (Ане — нет), с кнопками; без чата разработки — False."""
+    sent = []
+
+    async def fake(token, chat_id, text, reply_markup=None):
+        sent.append((chat_id, text, reply_markup))
+        return True
+    monkeypatch.setattr(escalation, "_send_telegram", fake)
+    monkeypatch.setattr(escalation.settings, "tg_alerts_chat_id", "111")
+    monkeypatch.setattr(escalation.settings, "tg_manager_chat_id", "999")
+    assert asyncio.run(escalation.send_dev("hola", {"inline_keyboard": []})) is True
+    assert sent == [("111", "hola", {"inline_keyboard": []})]
+    monkeypatch.setattr(escalation.settings, "tg_alerts_chat_id", "")
+    assert asyncio.run(escalation.send_dev("hola")) is False and len(sent) == 1

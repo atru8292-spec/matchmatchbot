@@ -113,8 +113,9 @@ async def enviar_lista() -> bool:
     try:
         since = parse(s.get(FROM_KEY)) or live - SIN_INICIO_PAUSA
         res = await resumen(since, live)
-        if not await escalation._send_business_alert(texto(res), teclado(res), also_dev=True):
-            raise RuntimeError("список не дошёл ни до одного получателя")
+        # только разработке (Арине), Ане — нет: «не пиши Ане такое» (владелица 2026-11-27)
+        if not await escalation.send_dev(texto(res), teclado(res)):
+            raise RuntimeError("список не дошёл")
     except Exception as e:
         logger.exception("golive: список при включении не ушёл")
         await db.set_setting(DIGEST_KEY, "")

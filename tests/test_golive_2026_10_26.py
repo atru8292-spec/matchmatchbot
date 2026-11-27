@@ -250,8 +250,9 @@ def store(monkeypatch):
     rows = [{"phone": f"wa_52155000000{i:02d}", "last_in": LIVE - timedelta(days=i % 3, hours=1),
              "n": 2, "manual": i == 0} for i in range(12)]
     monkeypatch.setattr(db, "unanswered_before", AsyncMock(return_value=rows))
-    send = AsyncMock(); monkeypatch.setattr(escalation, "_send_business_alert", send)
-    return {"s": s, "send": send}
+    send = AsyncMock(return_value=True); monkeypatch.setattr(escalation, "send_dev", send)
+    team = AsyncMock(); monkeypatch.setattr(escalation, "_send_business_alert", team)
+    return {"s": s, "send": send, "team": team}
 
 
 @pytest.mark.asyncio
@@ -260,7 +261,7 @@ async def test_list_sent_once(store):
     assert await golive.enviar_lista() is False, "рестарт и тик планировщика не повторяют"
     assert store["send"].await_count == 1
     text, kb = store["send"].call_args.args
-    assert store["send"].call_args.kwargs.get("also_dev") is True
+    store["team"].assert_not_awaited()                     # Ане список не уходит (владелица 2026-11-27)
     assert "12 лид" in text and "ручном режиме: 1" in text
     assert not re.search(r"\d{8,}|wa_", text), "в тексте нет номеров"
     cards = [b for row in kb["inline_keyboard"] for b in row if "callback_data" in b]
@@ -314,12 +315,12 @@ async def test_close_twice_handled_once(burst):
 
 @pytest.mark.asyncio
 async def test_list_send_failure_detected_without_exception(store, monkeypatch):
-    """_send_business_alert не бросает: 0 доставленных — флаг снят, следующий тик повторит."""
+    """send_dev не бросает: не дошло (False) — флаг снят, следующий тик повторит."""
     monkeypatch.setattr(escalation, "notify_error", AsyncMock())
-    store["send"].return_value = 0
+    store["send"].return_value = False
     assert await golive.enviar_lista() is False
     assert store["s"][golive.DIGEST_KEY] == ""
-    store["send"].return_value = 2
+    store["send"].return_value = True
     assert await golive.enviar_lista() is True
 
 
