@@ -552,6 +552,7 @@ def _serialize_call_item(c: dict) -> dict:
         "summary": calls.serialize_summary(c.get("summary")),
         "outcome": c.get("outcome"), "outcomeReason": c.get("outcome_reason"),
         "createdBy": c.get("created_by"),
+        "hasTranscript": bool(c.get("has_transcript")),       # разбор упал, а текст есть — можно открыть
     }
 
 

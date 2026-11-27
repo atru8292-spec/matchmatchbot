@@ -65,7 +65,8 @@ export type TimelineItem =
   | { kind: "action"; id: string; action: TimelineAction; createdAt: string }
   | { kind: "note"; id: string; text: string; createdAt: string }
   | { kind: "call"; id: string; createdAt: string; status: CallStatus; durationSec: number | null;
-      summary: CallSummary | null; outcome: CallOutcome | null; outcomeReason: string | null; createdBy: string | null }
+      summary: CallSummary | null; outcome: CallOutcome | null; outcomeReason: string | null; createdBy: string | null;
+      hasTranscript?: boolean }
   | { kind: "task"; id: string; createdAt: string; title: string; dueAt: string | null; doneAt: string | null; assignee: string | null };
 
 // Полная карточка лида: поля списка + детали + единый таймлайн + фото.
@@ -260,9 +261,15 @@ export type CallOutcome = "bought" | "not_bought" | "thinking" | "no_show" | "re
 export interface CallSummary {
   brief: string;
   goal: string;
+  aboutHim?: string[];       // разделы с 2026-11-27 («всё важное»); в старых разборах их нет
+  lookingFor?: string[];
   important: string[];
+  questions?: string[];
+  priceTalk?: string;
   objections: string[];
   agreements: string[];
+  promises?: string[];
+  warnings?: string[];
   nextStep: string;
   suggestedOutcome: "bought" | "not_bought" | "thinking";
   followUp: { text: string; inDays: number } | null;
@@ -282,6 +289,7 @@ export interface CallRecord {
   currency: string | null;
   createdBy: string | null;
   createdAt: string;
+  hasTranscript?: boolean;
   transcript?: string | null;
 }
 

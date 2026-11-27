@@ -2441,7 +2441,9 @@ async def resume_lead(phone: str) -> bool:
 
 # Колонки lead_calls без расшифровки: в списках её не отдаём (на 45 минут — десятки КБ).
 _CALL_COLS = ("id, lead_phone, call_at, status, duration_sec, summary, error, outcome, "
-              "outcome_reason, amount, currency, created_by, created_at, updated_at")
+              "outcome_reason, amount, currency, created_by, created_at, updated_at, "
+              # есть ли расшифровка (сам текст не тянем): разбор упал — текст всё равно можно открыть (2026-11-27)
+              "(transcript IS NOT NULL AND transcript <> '') AS has_transcript")
 # Что можно менять через update_lead_call. Имена колонок — только отсюда (защита от инъекции).
 CALL_UPDATE_COLUMNS: frozenset[str] = frozenset({
     "call_at", "status", "duration_sec", "transcript", "summary", "error",

@@ -80,37 +80,88 @@ def client(monkeypatch):
 
 # ───────────────────────── нарезка ─────────────────────────
 
-class TestChunkPlan:
+class TestPlanChunks:
+    """Нарезка в паузах (2026-11-27): граница — середина ближайшей паузы в ±30 с от «ровных» границ; паузы нет —
+    ровно, и следующий кусок начинается на 3 с раньше (нахлёст, повтор уберёт склейка). Здесь chunk_sec=300 явно —
+    цифры нагляднее; по умолчанию 240 (лимит текста модели на кусок)."""
+
+    def test_default_chunk_keeps_output_under_model_limit(self):
+        sil = [(t - 0.3, t + 0.3) for t in range(17, 3 * 3600, 23)]
+        for silences in (sil, []):
+            plan = calls.plan_chunks(3 * 3600, silences)
+            assert max(length for _, length, _ in plan) <= 5 * 60 + calls.OVERLAP_SEC + 1e-6
+
+    def test_tail_after_late_cut_is_merged(self):
+        # остаток 332 с, ближайшая пауза у края окна (+30 с) — хвост 2 с не отдельным куском (ревью 2026-11-27)
+        assert calls.plan_chunks(332, [(329.5, 330.5)], chunk_sec=300) == [(0.0, 332.0, False)]
+        plan = calls.plan_chunks(632, [(329.5, 330.5), (629.5, 630.5)], chunk_sec=300)
+        assert plan == [(0.0, 330.0, False), (330.0, 302.0, False)] and plan[-1][1] >= calls.MIN_TAIL_SEC
+
     def test_empty(self):
-        assert calls.chunk_plan(0) == []
-        assert calls.chunk_plan(-5) == []
+        assert calls.plan_chunks(0, []) == []
+        assert calls.plan_chunks(-5, []) == []
 
     def test_short_single_chunk(self):
-        assert calls.chunk_plan(20) == [(0.0, 20.0)]
+        assert calls.plan_chunks(20, []) == [(0.0, 20.0, False)]
 
-    def test_exact_multiple(self):
-        assert calls.chunk_plan(600) == [(0.0, 300.0), (300.0, 300.0)]
+    def test_cut_in_nearest_pause(self):
+        plan = calls.plan_chunks(600, [(250.0, 251.0), (309.0, 310.0), (450.0, 451.0)], chunk_sec=300)
+        assert plan == [(0.0, 309.5, False), (309.5, 290.5, False)]
 
-    def test_45_minutes(self):
-        plan = calls.chunk_plan(45 * 60)
-        assert len(plan) == 9
-        assert plan[0] == (0.0, 300.0) and plan[-1] == (2400.0, 300.0)
+    def test_no_pause_hard_cut_with_overlap(self):
+        plan = calls.plan_chunks(700, [], chunk_sec=300)
+        assert plan == [(0.0, 300.0, False), (297.0, 303.0, True), (597.0, 103.0, True)]
 
-    def test_short_tail_merged(self):
-        # 610 с: хвост 10 с приклеивается к предыдущему куску
-        assert calls.chunk_plan(610) == [(0.0, 300.0), (300.0, 310.0)]
+    def test_pause_too_far_is_ignored(self):
+        plan = calls.plan_chunks(650, [(200.0, 201.0)], chunk_sec=300)          # 200 с — дальше 30 с от 300
+        assert plan[1][2] is True and plan[1][0] == 297.0
 
-    def test_long_tail_kept(self):
-        assert calls.chunk_plan(700) == [(0.0, 300.0), (300.0, 300.0), (600.0, 100.0)]
+    def test_short_tail_not_separate(self):
+        # 610 с: хвост 10 с не отдельным куском — два куска, второй до конца (с нахлёстом: пауз нет)
+        assert calls.plan_chunks(610, [], chunk_sec=300) == [(0.0, 300.0, False), (297.0, 313.0, True)]
+        assert len(calls.plan_chunks(330, [], chunk_sec=300)) == 1
 
-    def test_chunks_cover_everything_and_stay_under_10_min(self):
-        for dur in (1, 299, 301, 329, 331, 2700.5, 3 * 3600):
-            plan = calls.chunk_plan(dur)
-            assert abs(sum(length for _, length in plan) - dur) < 1e-6
-            assert all(length <= 600 for _, length in plan)
-            # куски идут подряд без дыр
-            for (s1, l1), (s2, _) in zip(plan, plan[1:]):
-                assert abs(s1 + l1 - s2) < 1e-6
+    def test_45_minutes_cover_everything_without_gaps(self):
+        sil = [(t - 0.3, t + 0.3) for t in range(17, 2700, 23)]  # пауза каждые 23 с
+        for dur, silences in ((45 * 60, sil), (45 * 60, []), (2700.5, sil[:40]), (3 * 3600, [])):
+            plan = calls.plan_chunks(dur, silences, chunk_sec=300)
+            assert plan[0][0] == 0.0 and abs(plan[-1][0] + plan[-1][1] - dur) < 1e-6
+            assert all(length <= 6 * 60 for _, length, _ in plan)       # ≤ 6 минут: текст влезает в ответ модели
+            for (s1, l1, _), (s2, _, ov) in zip(plan, plan[1:]):
+                assert (abs(s1 + l1 - s2 - calls.OVERLAP_SEC) < 1e-6) if ov else abs(s1 + l1 - s2) < 1e-6
+
+    def test_parse_silences(self):
+        err = ("[silencedetect @ 0x1] silence_start: 12.5\n[silencedetect @ 0x1] silence_end: 13.25 | "
+               "silence_duration: 0.75\nsilence_start: 40\nsilence_end: 41 | silence_duration: 1\nsilence_start: 99")
+        assert calls.parse_silences(err) == [(12.5, 13.25), (40.0, 41.0)]       # незакрытая в конце — не считаем
+
+
+class TestJoinOverlap:
+    def test_removes_repeated_words_at_seam(self):
+        prev = "y entonces te comento que el servicio incluye quince presentac"
+        nxt = "que el servicio incluye quince presentaciones en seis meses"
+        assert calls.join_overlap(prev, nxt) == \
+            "y entonces te comento que el servicio incluye quince presentaciones en seis meses"
+
+    def test_garbled_edges_and_punctuation(self):
+        # нахлёст 3 с ≈ 6–10 слов; края кусков обрезаны посреди слова («Ciud», «jo»)
+        prev = "Me parece bien. Yo trabajo en Monterrey, pero viajo mucho a la Ciud"
+        nxt = "jo en Monterrey, pero viajo mucho a la Ciudad de México."
+        assert calls.join_overlap(prev, nxt) == "Me parece bien. Yo trabajo en Monterrey, pero viajo mucho a la Ciudad de México."
+
+    def test_keeps_earlier_paragraphs(self):
+        prev = "primer párrafo completo.\nsegundo párrafo y aquí empieza el nahlest uno dos"
+        nxt = "empieza el nahlest uno dos tres cuatro"
+        assert calls.join_overlap(prev, nxt) == \
+            "primer párrafo completo.\nsegundo párrafo y aquí empieza el nahlest uno dos tres cuatro"
+
+    def test_no_common_words_just_joins(self):
+        assert calls.join_overlap("hola Anna", "how are you") == "hola Anna how are you"
+
+    def test_old_repeat_far_from_seam_not_cut(self):
+        prev = "sí claro sí claro " + " ".join(f"w{i}" for i in range(20)) + " final"
+        nxt = "sí claro sí claro otra cosa"
+        assert calls.join_overlap(prev, nxt).endswith("final sí claro sí claro otra cosa")
 
 
 class TestFormats:
@@ -138,18 +189,21 @@ class TestPrepareAudio:
         durations = iter([0.0, 700.0])              # исходник ffprobe не понял, mp3 — 700 с
         monkeypatch.setattr(calls, "_run", fake_run)
         monkeypatch.setattr(calls, "probe_duration", lambda p: next(durations))
+        monkeypatch.setattr(calls, "detect_silences", lambda p, d=0: [(250.0, 251.0)])   # пауза у 4-й минуты
+        monkeypatch.setattr(calls, "CHUNK_SEC", 240)
 
         dur, chunks = calls.prepare_audio(b"raw-audio", "llamada.m4a", tmp_path)
 
         assert dur == 700.0 and len(chunks) == 3
+        assert [o for _, o in chunks] == [False, False, True]     # 1-й стык в паузе, 2-й ровно с нахлёстом
         convert = cmds[0]
         assert convert[convert.index("-ac") + 1] == "1"
         assert convert[convert.index("-ar") + 1] == "16000"
         assert convert[convert.index("-b:a") + 1] == "32k"
         assert "-vn" in convert
         cuts = cmds[1:]
-        assert [c[c.index("-ss") + 1] for c in cuts] == ["0.000", "300.000", "600.000"]
-        assert [c[c.index("-t") + 1] for c in cuts] == ["300.000", "300.000", "100.000"]
+        assert [c[c.index("-ss") + 1] for c in cuts] == ["0.000", "250.500", "487.500"]
+        assert [c[c.index("-t") + 1] for c in cuts] == ["250.500", "240.000", "212.500"]
         # исходник и полный mp3 удалены, остались только куски
         assert sorted(p.name for p in tmp_path.iterdir()) == ["chunk000.mp3", "chunk001.mp3", "chunk002.mp3"]
 
@@ -205,7 +259,7 @@ def test_prepare_audio_real_ffmpeg(tmp_path):
     work = tmp_path / "work"
     work.mkdir()
     dur, chunks = calls.prepare_audio(wav.read_bytes(), "sine.wav", work)
-    assert 1.5 < dur < 2.5 and len(chunks) == 1 and chunks[0].stat().st_size > 0
+    assert 1.5 < dur < 2.5 and len(chunks) == 1 and chunks[0][0].stat().st_size > 0
 
 
 # ───────────────────────── расшифровка ─────────────────────────
@@ -239,8 +293,21 @@ class TestTranscribe:
         text = await calls.transcribe_chunk(chunk)
         assert text == "hola Anna"
         assert len(sent) == 2
-        assert sent[0]["data"] == {"model": settings.openai_whisper_model}     # без language
+        assert sent[0]["data"] == {"model": settings.openai_whisper_model, "prompt": calls.TRANSCRIBE_PROMPT}
+        assert "language" not in sent[0]["data"]                                  # испанский и английский — сами
         assert sent[0]["files"]["file"][0] == "chunk000.mp3"
+
+    async def test_prompt_echo_on_silent_chunk_dropped(self, tmp_path, monkeypatch):
+        chunk = tmp_path / "c.mp3"
+        chunk.write_bytes(b"mp3")
+        monkeypatch.setattr(calls.httpx, "AsyncClient", _fake_client([(200, {"text": calls.TRANSCRIBE_PROMPT})], []))
+        assert await calls.transcribe_chunk(chunk) == ""
+
+    def test_strip_prompt_echo(self):
+        assert calls.strip_prompt_echo("MatchMatch, Anna, Rita.") == ""
+        assert calls.strip_prompt_echo(calls.TRANSCRIBE_PROMPT + " Hola, ¿cómo estás?") == "Hola, ¿cómo estás?"
+        assert calls.strip_prompt_echo("Hola Anna, soy Carlos") == "Hola Anna, soy Carlos"
+        assert calls.strip_prompt_echo("Hi Rita, I work in Houston") == "Hi Rita, I work in Houston"
 
     async def test_quota_error_alerts_and_raises(self, tmp_path, monkeypatch):
         chunk = tmp_path / "c.mp3"
@@ -270,13 +337,15 @@ class TestTranscribe:
         await asyncio.sleep(0.3)
         assert finished == []                       # остальные куски отменены, а не дорасшифрованы
 
-    async def test_chunks_joined_in_order(self, monkeypatch):
+    async def test_chunks_in_order_and_seams(self, monkeypatch):
         async def fake(p):
-            await asyncio.sleep(0.01 * (3 - int(p.stem[-1])))   # первый кусок отвечает последним
-            return {"0": "uno", "1": "", "2": "tres"}[p.stem[-1]]
+            await asyncio.sleep(0.01 * (4 - int(p.stem[-1])))   # первый кусок отвечает последним
+            return {"c0": "uno dos tres cuatro", "c1": "", "c2": "cinco seis siete ocho",
+                    "c3": "seis siete ocho nueve diez"}[p.stem]
         monkeypatch.setattr(calls, "transcribe_chunk", fake)
-        text = await calls.transcribe_chunks([Path("c0"), Path("c1"), Path("c2")])
-        assert text == "uno\ntres"
+        text = await calls.transcribe_chunks([(Path("c0"), False), (Path("c1"), False), (Path("c2"), False),
+                                              (Path("c3"), True)])
+        assert text == "uno dos tres cuatro\ncinco seis siete ocho nueve diez"   # пауза — абзац, нахлёст — без повтора
 
 
 # ───────────────────────── разбор ─────────────────────────
@@ -287,7 +356,8 @@ class TestParseAnalysis:
         assert out["important"] == ["семейные ценности"]          # мусор отброшен
         assert out["suggested_outcome"] == "thinking"
         assert out["follow_up"] == {"text": "позвонить", "in_days": 2}
-        assert set(out) == {"brief", "goal", "important", "objections", "agreements", "next_step",
+        assert set(out) == {"brief", "goal", "about_him", "looking_for", "important", "questions", "price_talk",
+                            "objections", "agreements", "promises", "warnings", "next_step",
                             "suggested_outcome", "follow_up"}
 
     def test_bad_json(self):
@@ -509,7 +579,7 @@ class TestSerialization:
         assert rec["summary"]["suggestedOutcome"] == "thinking"
         assert rec["summary"]["followUp"] == {"text": "позвонить", "inDays": 2}
         assert set(rec) == {"id", "phone", "callAt", "status", "durationSec", "summary", "error", "outcome",
-                            "outcomeReason", "amount", "currency", "createdBy", "createdAt"}
+                            "outcomeReason", "amount", "currency", "createdBy", "createdAt", "hasTranscript"}
         assert calls.call_record(row, with_transcript=True)["transcript"] == "secret text"
 
     def test_summary_none(self):
@@ -1102,3 +1172,37 @@ def test_outcome_bought_product_overrides_interest(client, monkeypatch):
     assert m["stage"].await_args.args == (PHONE, "client_agency")
     assert m["deal"].await_args.kwargs["product"] == "agency" and m["deal"].await_args.kwargs["result"] == "won"
     assert client.post(f"/api/mini/lead/{PHONE}/calls/outcome", json={"outcome": "bought", "product": "vip"}).status_code == 422
+
+
+# ───────────────────────── разбор: обрезка ответа, расшифровка сохраняется до разбора (ревью 2026-11-27) ─────────
+
+class TestAnalysisRobustness:
+    async def test_truncated_answer_is_clear_error(self, monkeypatch):
+        resp = httpx.Response(200, json={"choices": [{"finish_reason": "length", "message": {"content": '{"brief": "x'}}],
+                                         "usage": {}}, request=httpx.Request("POST", "https://x"))
+        monkeypatch.setattr(calls.ai, "_openai_post", AsyncMock(return_value=resp))
+        with pytest.raises(calls.CallProcessingError, match="не поместился"):
+            await calls.analyze("texto largo", {"name": "Juan"}, "Аня", calls.Cost())
+
+    async def test_transcript_saved_before_analysis_fails(self, monkeypatch, tmp_path):
+        upd = AsyncMock(return_value={})
+        monkeypatch.setattr(db, "update_lead_call", upd)
+        monkeypatch.setattr(db, "get_lead_call", AsyncMock(return_value={"lead_phone": PHONE, "created_by": "Аня"}))
+        monkeypatch.setattr(db, "get_lead_by_phone", AsyncMock(return_value={"phone": PHONE}))
+        monkeypatch.setattr(calls, "prepare_audio", lambda raw, fn, wd: (600.0, [(tmp_path / "c0.mp3", False)]))
+        monkeypatch.setattr(calls, "transcribe_chunks", AsyncMock(return_value="hola, soy Carlos"))
+        monkeypatch.setattr(calls, "analyze", AsyncMock(side_effect=calls.CallProcessingError("разбор не поместился")))
+        monkeypatch.setattr(calls, "record_cost", AsyncMock())
+        err = AsyncMock(); monkeypatch.setattr(escalation, "notify_error", err)
+        await calls.process_call(7, b"raw", "x.m4a")
+        kw = [c.kwargs for c in upd.await_args_list]
+        assert {"duration_sec": 600, "transcript": "hola, soy Carlos"} in kw          # текст сохранён
+        assert kw[-1]["status"] == "failed" and "не поместился" in kw[-1]["error"]
+        err.assert_awaited_once()
+
+    def test_analysis_prompt_wants_all_details(self):
+        assert "ВСЁ важное" in calls.ANALYSIS_PROMPT and calls.ANALYSIS_MAX_TOKENS >= 8000
+        props = calls.ANALYSIS_SCHEMA["properties"]
+        assert set(calls.ANALYSIS_SCHEMA["required"]) == set(props)                  # strict: все поля обязательны
+        for k in ("about_him", "looking_for", "questions", "price_talk", "promises", "warnings"):
+            assert k in props

@@ -434,14 +434,27 @@ export function CallSummaryView({ s }: { s: CallSummary }) {
         <ul className="mt-0.5 list-disc space-y-0.5 pl-5 text-[14px] text-ink">{items.map((x, i) => <li key={i}>{x}</li>)}</ul>
       </div>
     ) : null;
+  const line = (title: string, text: string | undefined) =>
+    text ? <div><p className="text-[13px] font-semibold text-muted">{title}</p><p className="text-[14px] text-ink">{text}</p></div> : null;
   return (
     <div className="space-y-2.5">
       <p className="text-[14px] leading-relaxed text-ink">{s.brief}</p>
-      {s.goal && <div><p className="text-[13px] font-semibold text-muted">{t("sum.goal")}</p><p className="text-[14px] text-ink">{s.goal}</p></div>}
+      {line(t("sum.goal"), s.goal)}
+      {list(t("sum.aboutHim"), s.aboutHim ?? [])}
+      {list(t("sum.lookingFor"), s.lookingFor ?? [])}
       {list(t("sum.important"), s.important)}
+      {list(t("sum.questions"), s.questions ?? [])}
+      {line(t("sum.price"), s.priceTalk)}
       {list(t("sum.objections"), s.objections)}
       {list(t("sum.agreements"), s.agreements)}
-      {s.nextStep && <div><p className="text-[13px] font-semibold text-muted">{t("sum.next")}</p><p className="text-[14px] text-ink">{s.nextStep}</p></div>}
+      {list(t("sum.promises"), s.promises ?? [])}
+      {(s.warnings ?? []).length > 0 && (
+        <div className="rounded-control bg-danger-bg px-3 py-2">
+          <p className="text-[13px] font-semibold text-danger">{t("sum.warnings")}</p>
+          <ul className="mt-0.5 list-disc space-y-0.5 pl-5 text-[14px] text-ink">{s.warnings!.map((x, i) => <li key={i}>{x}</li>)}</ul>
+        </div>
+      )}
+      {line(t("sum.next"), s.nextStep)}
     </div>
   );
 }

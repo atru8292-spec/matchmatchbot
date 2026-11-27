@@ -46,7 +46,12 @@ export function CallItemCard({ item, phone }: { item: CallItem; phone: string })
       {item.status === "processing" && (
         <p className="mt-2 inline-flex items-center gap-1.5 text-[13px] text-muted"><Loader2 size={14} className="animate-spin" /> {t("call.transcribing")}</p>
       )}
-      {item.status === "failed" && <p className="mt-2 text-[13px] text-danger">{t("call.failed")}</p>}
+      {item.status === "failed" && (
+        <div className="mt-2 flex flex-wrap items-center gap-3 text-[13px]">
+          <span className="text-danger">{t("call.failed")}</span>
+          {item.hasTranscript && <TranscriptButton callId={id} link />}
+        </div>
+      )}
 
       {item.summary && (
         <div className="mt-2 space-y-2.5">

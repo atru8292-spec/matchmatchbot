@@ -45,12 +45,24 @@ CDMX = ZoneInfo("America/Mexico_City")
 # ===== лимиты =====
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024      # больше не принимаем (nginx пропускает до 210 МБ)
 MAX_DURATION_SEC = 3 * 3600               # запись длиннее 3 часов — отказ
-# Кусок для расшифровки. Задача — не больше 10 минут; берём 5: gpt-4o-transcribe отдаёт за один запрос
-# не больше ~2000 токенов текста, а 10 минут быстрой испанской речи к этому пределу подходят вплотную —
-# хвост куска молча обрезался бы. 5 минут ≈ 700–900 слов, с запасом.
-CHUNK_SEC = 300
+# Кусок для расшифровки. gpt-4o-transcribe отдаёт за один запрос не больше ~2000 токенов текста; 5,5 минут быстрой
+# испанской речи к этому пределу уже близко, а обрезка молчаливая. Берём 4 минуты: с окном поиска паузы (+30 с) и
+# приклеенным хвостом (+30 с) кусок не длиннее ~5 минут ≈ 800–900 слов, с запасом (ревью 2026-11-27).
+CHUNK_SEC = 240
 MIN_TAIL_SEC = 30                         # хвост короче — приклеиваем к предыдущему куску
-TRANSCRIBE_CONCURRENCY = 3                # сколько кусков расшифровываем одновременно
+# Режем в паузе между фразами (решение владелицы 2026-11-27: «длинную запись на части, каждый расшифровывает, потом
+# аккуратно склеиваем»): ищем тишину в ±CUT_WINDOW_SEC от границы 5 минут — слово не разрезается пополам. Паузы рядом
+# нет (говорят без остановки) — режем ровно, но следующий кусок начинаем на OVERLAP_SEC раньше, а повтор на стыке
+# убираем при склейке (join_overlap).
+SILENCE_NOISE_DB = (-35, -28)             # тише этого — пауза; мало пауз (шумная запись) — второй порог, мягче
+SILENCE_MIN_SEC = 0.35                    # пауза хотя бы такой длины
+CUT_WINDOW_SEC = 30
+OVERLAP_SEC = 3.0
+# Подсказка расшифровке — только имена и названия, без фраз и без текста соседнего куска: испанская фраза в подсказке
+# может склонить модель писать английскую речь по-испански (ревью 2026-11-27). Язык НЕ задаём: испанские куски
+# остаются испанскими, английские английскими.
+TRANSCRIBE_PROMPT = "MatchMatch, Anna, Anya, Rita, Arina, CDMX, Ciudad de México, servicio personalizado, evento."
+TRANSCRIBE_CONCURRENCY = 3                # сколько кусков расшифровываем одновременно (подсказка у всех одна)
 PROCESS_CONCURRENCY = 2                   # сколько записей обрабатываем одновременно (память, CPU)
 _FFMPEG_TIMEOUT = 900                     # сек: перекодировать 3 часа аудио
 _FFMPEG_CUT_TIMEOUT = 120                 # сек: вырезать один кусок (без перекодирования)
@@ -73,7 +85,7 @@ _CHAT_URL = "https://api.openai.com/v1/chat/completions"
 _TRANSCRIBE_TIMEOUT = 180.0
 _ANALYSIS_TIMEOUT = 180.0
 TRANSCRIBE_USD_PER_MIN = 0.006            # gpt-4o-transcribe (и whisper-1) — $0.006 за минуту
-ANALYSIS_MAX_TOKENS = 1500
+ANALYSIS_MAX_TOKENS = 8000                # подробный разбор длинного созвона («всё важное», 2026-11-27)
 BRIEF_MODEL = "gpt-4.1-mini"              # бриф — дешёвая модель
 BRIEF_MAX_TOKENS = 800
 BRIEF_MESSAGES = 60                       # сколько последних сообщений переписки берём в бриф
@@ -110,21 +122,79 @@ def is_supported(filename: str | None, content_type: str | None) -> bool:
 
 # ───────────────────────── аудио (ffmpeg, блокирующие вызовы — через asyncio.to_thread) ─────────────────────────
 
-def chunk_plan(duration: float, chunk_sec: int = CHUNK_SEC,
-               min_tail: int = MIN_TAIL_SEC) -> list[tuple[float, float]]:
-    """Нарезка на куски [(начало, длина)] по chunk_sec. Короткий хвост (< min_tail) приклеиваем к
-    предыдущему куску: отдельный запрос на 5 секунд тишины часто даёт мусор."""
+_SILENCE_START_RE = re.compile(r"silence_start:\s*(-?[\d.]+)")
+_SILENCE_END_RE = re.compile(r"silence_end:\s*(-?[\d.]+)")
+
+
+def parse_silences(stderr: str) -> list[tuple[float, float]]:
+    """Вывод ffmpeg silencedetect → [(начало, конец)] пауз. Незакрытая пауза в конце файла — отбрасываем."""
+    out: list[tuple[float, float]] = []
+    start: float | None = None
+    for line in (stderr or "").splitlines():
+        m = _SILENCE_START_RE.search(line)
+        if m:
+            start = max(0.0, float(m.group(1)))
+            continue
+        m = _SILENCE_END_RE.search(line)
+        if m and start is not None:
+            end = float(m.group(1))
+            if end > start:
+                out.append((start, end))
+            start = None
+    return out
+
+
+def detect_silences(path: Path, duration: float = 0.0) -> list[tuple[float, float]]:
+    """Паузы в записи (ffmpeg silencedetect). Пауз меньше одной на 2 минуты (шум комнаты, громкая связь) — ещё раз
+    с порогом мягче. Сбой — что нашлось (или пусто): тогда режем ровно, с нахлёстом."""
+    best: list[tuple[float, float]] = []
+    for noise in SILENCE_NOISE_DB:
+        try:
+            r = subprocess.run(
+                ["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-af",
+                 f"silencedetect=noise={noise}dB:d={SILENCE_MIN_SEC}", "-f", "null", "-"],
+                capture_output=True, timeout=_FFMPEG_TIMEOUT)
+            found = parse_silences((r.stderr or b"").decode("utf-8", "ignore"))
+        except Exception:
+            logger.warning("silencedetect (%s dB) не сработал", noise, exc_info=True)
+            continue
+        if len(found) > len(best):
+            best = found
+        if len(best) >= duration / 120:
+            break
+    return best
+
+
+def plan_chunks(duration: float, silences: list[tuple[float, float]], chunk_sec: int = CHUNK_SEC,
+                window: float = CUT_WINDOW_SEC, overlap: float = OVERLAP_SEC,
+                min_tail: int = MIN_TAIL_SEC) -> list[tuple[float, float, bool]]:
+    """Куски [(начало, длина, нахлёст)] около chunk_sec. Граница — середина ближайшей паузы в ±window от «ровной»
+    границы; паузы нет — ровно, и кусок начинается на overlap раньше (нахлёст=True: на стыке склейка убирает повтор).
+    Последний кусок короче min_tail приклеиваем к предыдущему: секунда-две отдельно дают мусор или ошибку OpenAI."""
     if duration <= 0:
         return []
-    plan: list[tuple[float, float]] = []
-    start = 0.0
-    while start < duration:
-        plan.append((start, min(float(chunk_sec), duration - start)))
-        start += chunk_sec
-    if len(plan) > 1 and plan[-1][1] < min_tail:
-        _, tail = plan.pop()
-        prev_start, prev_len = plan[-1]
-        plan[-1] = (prev_start, prev_len + tail)
+    mids = sorted((a + b) / 2 for a, b in silences if b > a)
+    cuts: list[tuple[float, bool]] = []
+    pos = 0.0
+    while duration - pos > chunk_sec + min_tail:
+        target = pos + chunk_sec
+        near = [m for m in mids if target - window <= m <= target + window]
+        if near:
+            cuts.append((min(near, key=lambda m: abs(m - target)), False))
+        else:
+            cuts.append((target, True))
+        pos = cuts[-1][0]
+    bounds = [0.0] + [c for c, _ in cuts] + [duration]
+    plan: list[tuple[float, float, bool]] = []
+    for i in range(len(bounds) - 1):
+        start, end = bounds[i], bounds[i + 1]
+        hard = i > 0 and cuts[i - 1][1]
+        if hard:
+            start = max(0.0, start - overlap)
+        plan.append((start, end - start, hard))
+    if len(plan) > 1 and duration - bounds[-2] < min_tail:      # хвост после разреза у края окна (ревью)
+        start, _, hard = plan[-2]
+        plan[-2:] = [(start, duration - start, hard)]
     return plan
 
 
@@ -159,8 +229,9 @@ def _too_long_error(duration: float) -> CallProcessingError:
         f"запись длиннее 3 часов ({duration / 3600:.1f} ч) — обрежь её и загрузи ещё раз")
 
 
-def prepare_audio(raw: bytes | bytearray, filename: str, workdir: Path) -> tuple[float, list[Path]]:
-    """Исходник → моно 16 кГц mp3 32 кбит/с → куски по CHUNK_SEC. Вернуть (длительность, пути кусков).
+def prepare_audio(raw: bytes | bytearray, filename: str, workdir: Path) -> tuple[float, list[tuple[Path, bool]]]:
+    """Исходник → моно 16 кГц mp3 32 кбит/с → куски около CHUNK_SEC, разрез в паузах (plan_chunks).
+    Вернуть (длительность, [(путь куска, нахлёст с предыдущим)]).
 
     Всё пишется только в workdir (его удаляет вызывающий). Исходник удаляем сразу после перекодирования."""
     ext = file_ext(filename)
@@ -180,25 +251,46 @@ def prepare_audio(raw: bytes | bytearray, filename: str, workdir: Path) -> tuple
         raise CallProcessingError("в файле не нашлось звука — проверь запись")
     if duration > MAX_DURATION_SEC:
         raise _too_long_error(duration)
-    chunks: list[Path] = []
-    for i, (start, length) in enumerate(chunk_plan(duration)):
+    plan = plan_chunks(duration, detect_silences(full, duration) if duration > CHUNK_SEC + MIN_TAIL_SEC else [])
+    chunks: list[tuple[Path, bool]] = []
+    for i, (start, length, overlap) in enumerate(plan):
         out = workdir / f"chunk{i:03d}.mp3"
         _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{start:.3f}",
               "-t", f"{length:.3f}", "-i", str(full), "-c", "copy", str(out)], _FFMPEG_CUT_TIMEOUT)
-        chunks.append(out)
+        chunks.append((out, overlap))
     full.unlink(missing_ok=True)
+    logger.info("нарезка: %d кусков, в паузах %d, ровно с нахлёстом %d", len(chunks),
+                sum(1 for _, o in chunks[1:] if not o), sum(1 for _, o in chunks if o))
     return duration, chunks
 
 
 # ───────────────────────── расшифровка ─────────────────────────
 
+def _words(text: str) -> list[str]:
+    return [w for w in (_norm_word(x) for x in (text or "").split()) if w]
+
+
+def strip_prompt_echo(part: str) -> str:
+    """На тихом куске (пауза, музыка, шум) модель иногда возвращает текст подсказки вместо пустоты (ревью 2026-11-27).
+    Весь текст — слова подсказки — это эхо, отбрасываем; подсказка в начале настоящего текста — срезаем её."""
+    pw, words = _words(TRANSCRIBE_PROMPT), _words(part)
+    if not words:
+        return ""
+    if set(words) <= set(pw):
+        return ""
+    if len(words) > len(pw) and words[:len(pw)] == pw:
+        return " ".join(part.split()[len(TRANSCRIBE_PROMPT.split()):]).strip()
+    return part
+
+
 async def transcribe_chunk(path: Path) -> str:
-    """Один кусок → текст. Повторы на 429/5xx/сеть (как voice.py и ai._openai_post); «нет денег» —
-    сразу алерт и ошибка. После исчерпания повторов — исключение."""
+    """Один кусок → текст. Повторы на 429/5xx/сеть (как voice.py и ai._openai_post); «нет денег» — сразу алерт и
+    ошибка. После исчерпания повторов — исключение. Эхо подсказки на тихом куске — пустая строка."""
     headers = {"Authorization": f"Bearer {settings.openai_api_key}"}
     audio = await asyncio.to_thread(path.read_bytes)
     files = {"file": (path.name, audio, "audio/mpeg")}
-    data = {"model": settings.openai_whisper_model}     # без language: созвоны бывают es/ru/en
+    # без language: созвоны в основном испанские, бывают английские — язык каждого куска модель определяет сама
+    data = {"model": settings.openai_whisper_model, "prompt": TRANSCRIBE_PROMPT}
     retries = ai.OPENAI_MAX_RETRIES
     for attempt in range(retries + 1):
         try:
@@ -223,41 +315,99 @@ async def transcribe_chunk(path: Path) -> str:
             await _sleep(delay)
             continue
         r.raise_for_status()
-        return (r.json().get("text") or "").strip()
+        text = (r.json().get("text") or "").strip()
+        clean = strip_prompt_echo(text)
+        if clean != text:
+            logger.info("расшифровка %s: эхо подсказки отброшено (%r)", path.name, text[:120])
+        return clean
     raise RuntimeError("расшифровка: повторы исчерпаны")   # недостижимо
 
 
-async def transcribe_chunks(paths: list[Path]) -> str:
-    """Все куски (до TRANSCRIBE_CONCURRENCY одновременно) → один текст в исходном порядке.
-    Упал один кусок — остальные отменяем (не платим за расшифровку, которая уже не нужна, и не читаем
-    файлы, которые вызывающий сейчас удалит)."""
+_WORD_EDGE_RE = re.compile(r"^[^\w]+|[^\w]+$")
+JOIN_TAIL_WORDS = 25                      # где на стыке ищем общий кусок: последние слова прошлого куска
+JOIN_HEAD_WORDS = 25                      # и первые слова следующего
+JOIN_MIN_MATCH = 3                        # совпало меньше слов подряд — не повтор, просто склеиваем
+JOIN_EDGE_SLACK = 4                       # повтор должен быть у самого стыка (не дальше стольких слов от края)
+
+
+def _norm_word(w: str) -> str:
+    return _WORD_EDGE_RE.sub("", w.lower())
+
+
+def join_overlap(prev: str, nxt: str) -> str:
+    """Склеить два куска, записанных с нахлёстом: нахлёст расшифрован дважды (в конце prev и в начале nxt), края
+    часто обрезаны посреди слова. Ищем самый длинный общий кусок слов у стыка; prev обрываем на его конце, nxt
+    продолжаем после него. Не нашли (≥ JOIN_MIN_MATCH слов подряд) — склеиваем как есть."""
+    from difflib import SequenceMatcher
+    # слова с позициями в тексте: режем по позициям, абзацы до и после стыка не трогаем
+    ps = [m.span() for m in re.finditer(r"\S+", prev)]
+    ns = [m.span() for m in re.finditer(r"\S+", nxt)]
+    if not ps or not ns:
+        return (prev.rstrip() + " " + nxt.strip()).strip()
+    tail_spans, head_spans = ps[-JOIN_TAIL_WORDS:], ns[:JOIN_HEAD_WORDS]
+    tail = [_norm_word(prev[a:b]) for a, b in tail_spans]
+    head = [_norm_word(nxt[a:b]) for a, b in head_spans]
+    m = SequenceMatcher(None, tail, head, autojunk=False).find_longest_match(0, len(tail), 0, len(head))
+    if m.size >= JOIN_MIN_MATCH and len(tail) - (m.a + m.size) <= JOIN_EDGE_SLACK and m.b <= JOIN_EDGE_SLACK \
+            and any(tail[m.a:m.a + m.size]):
+        end = tail_spans[m.a + m.size - 1][1]                   # конец последнего общего слова в prev
+        rest = nxt[head_spans[m.b + m.size - 1][1]:].strip()   # всё после него в nxt — как есть
+        return prev[:end] + (" " + rest if rest else "")
+    logger.info("склейка с нахлёстом: общий кусок не найден — стык как есть (возможен повтор пары слов)")
+    return prev.rstrip() + " " + nxt.strip()
+
+
+async def transcribe_chunks(chunks: list) -> str:
+    """Куски (до TRANSCRIBE_CONCURRENCY одновременно) → один текст в исходном порядке. Стык в паузе — новый абзац;
+    стык с нахлёстом — join_overlap. chunks — [(путь, нахлёст)] (или просто пути: без нахлёста).
+    Упал кусок — остальные отменяем (не платим за расшифровку, которая уже не нужна)."""
+    items = [c if isinstance(c, tuple) else (c, False) for c in chunks]
     slots = asyncio.Semaphore(TRANSCRIBE_CONCURRENCY)
 
     async def one(p: Path) -> str:
         async with slots:
             return await transcribe_chunk(p)
 
-    tasks = [asyncio.create_task(one(p)) for p in paths]
+    tasks = [asyncio.create_task(one(p)) for p, _ in items]
     try:
-        texts = await asyncio.gather(*tasks)
+        parts = await asyncio.gather(*tasks)
     except BaseException:
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         raise
-    return "\n".join(t for t in texts if t)
+    text = ""
+    for (_, overlap), part in zip(items, parts):
+        if not part:
+            continue
+        if not text:
+            text = part
+        elif overlap:
+            text = join_overlap(text, part)
+        else:
+            text = f"{text}\n{part}"
+    return text
 
 
 # ───────────────────────── разбор ─────────────────────────
 
+_LIST = {"type": "array", "items": {"type": "string"}}
+# Разделы разбора (решение владелицы 2026-11-27: «пусть он всё важное запишет»): кроме сути и итога — факты о нём,
+# кого ищет, его вопросы с ответами, разговор о цене, что пообещали, тревожные сигналы.
 ANALYSIS_SCHEMA = {
     "type": "object",
     "properties": {
         "brief": {"type": "string"},
         "goal": {"type": "string"},
-        "important": {"type": "array", "items": {"type": "string"}},
-        "objections": {"type": "array", "items": {"type": "string"}},
-        "agreements": {"type": "array", "items": {"type": "string"}},
+        "about_him": _LIST,
+        "looking_for": _LIST,
+        "important": _LIST,
+        "questions": _LIST,
+        "price_talk": {"type": "string"},
+        "objections": _LIST,
+        "agreements": _LIST,
+        "promises": _LIST,
+        "warnings": _LIST,
         "next_step": {"type": "string"},
         "suggested_outcome": {"type": "string", "enum": list(SUGGESTED_OUTCOMES)},
         "follow_up": {"anyOf": [
@@ -267,8 +417,8 @@ ANALYSIS_SCHEMA = {
             {"type": "null"},
         ]},
     },
-    "required": ["brief", "goal", "important", "objections", "agreements", "next_step",
-                 "suggested_outcome", "follow_up"],
+    "required": ["brief", "goal", "about_him", "looking_for", "important", "questions", "price_talk", "objections",
+                 "agreements", "promises", "warnings", "next_step", "suggested_outcome", "follow_up"],
     "additionalProperties": False,
 }
 
@@ -278,20 +428,32 @@ ANALYSIS_PROMPT = """Ты разбираешь расшифровку прода
 10 000 USD) и билеты на ивенты-знакомства (6 000 MXN).
 
 Расшифровка автоматическая: говорящие НЕ подписаны — определи по смыслу, кто менеджер, а кто лид. Возможны ошибки
-распознавания. Разговор обычно на испанском, бывает на русском или английском.
+распознавания. Разговор в основном на испанском, иногда на английском (бывает и русский). Запись длинная могла
+расшифровываться частями — абзацы не значат смену темы.
 
-Верни JSON строго такого вида, все тексты — по-русски, коротко и по делу:
-{"brief": "2–3 предложения: кто он и чем закончился разговор",
+Задача: записать ВСЁ важное, что прозвучало, чтобы менеджер мог не переслушивать запись. Конкретно: цифры, суммы,
+возраст, города, страны, имена, даты, сроки — как прозвучали. Не сокращай до общих фраз («обсудили условия» — плохо;
+«спросил, можно ли платить частями: Аня сказала, что 50% сейчас и 50% через 3 месяца» — хорошо).
+
+Верни JSON строго такого вида, все тексты — по-русски:
+{"brief": "3–5 предложений: кто он, о чём говорили, чем закончился разговор",
  "goal": "чего он хочет / зачем пришёл",
- "important": ["что для него важно в партнёрше и в процессе"],
- "objections": ["что его смущает: цена, сроки, недоверие…"],
+ "about_him": ["факты о нём: возраст, профессия, город/страна, семья, дети, развод, образ жизни, языки, поездки"],
+ "looking_for": ["какую партнёршу ищет: возраст, внешность, характер, ценности, страна, переезд, брак/дети"],
+ "important": ["что ещё для него важно в процессе и в агентстве"],
+ "questions": ["его вопрос → что ему ответили (если не ответили — так и напиши)"],
+ "price_talk": "что сказали про цену, оплату, рассрочку и как он отреагировал; не говорили — пустая строка",
+ "objections": ["что его смущает: цена, сроки, недоверие, расстояние…"],
  "agreements": ["о чём договорились"],
+ "promises": ["что менеджер пообещал сделать или прислать (и к какому сроку)"],
+ "warnings": ["тревожные сигналы: несерьёзные намерения, грубость, не холост, нет денег, странное"],
  "next_step": "следующий шаг",
  "suggested_outcome": "bought | not_bought | thinking",
  "follow_up": {"text": "что сделать менеджеру", "in_days": 2} или null}
 
 Правила:
 - Только то, что есть в расшифровке. Ничего не придумывай: нет данных — пустой список или пустая строка.
+- Каждый пункт — один факт, коротко, но со всеми деталями. Пунктов столько, сколько нужно.
 - suggested_outcome: bought — согласился купить или оплатил; not_bought — явно отказался; thinking — думает,
   не решил или итог неясен.
 - follow_up — если есть понятное следующее действие менеджера (перезвонить, прислать договор, напомнить);
@@ -335,9 +497,15 @@ def parse_analysis(content: str) -> dict:
     return {
         "brief": brief,
         "goal": _clean_str(data.get("goal")),
+        "about_him": _clean_list(data.get("about_him"), "about_him"),
+        "looking_for": _clean_list(data.get("looking_for"), "looking_for"),
         "important": _clean_list(data.get("important"), "important"),
+        "questions": _clean_list(data.get("questions"), "questions"),
+        "price_talk": _clean_str(data.get("price_talk")),
         "objections": _clean_list(data.get("objections"), "objections"),
         "agreements": _clean_list(data.get("agreements"), "agreements"),
+        "promises": _clean_list(data.get("promises"), "promises"),
+        "warnings": _clean_list(data.get("warnings"), "warnings"),
         "next_step": _clean_str(data.get("next_step")),
         "suggested_outcome": suggested,
         "follow_up": follow_up,
@@ -361,7 +529,11 @@ async def analyze(transcript: str, lead: dict | None, manager: str | None, cost:
     r = await ai._openai_post(_CHAT_URL, payload, timeout=_ANALYSIS_TIMEOUT)
     data = r.json()
     cost.add(model, data.get("usage"))
-    return parse_analysis(data["choices"][0]["message"]["content"])
+    choice = data["choices"][0]
+    if choice.get("finish_reason") == "length":
+        # ответ упёрся в лимит — JSON обрезан; расшифровка уже сохранена (process_call)
+        raise CallProcessingError("разбор не поместился в ответ модели (очень длинный созвон); расшифровка сохранена")
+    return parse_analysis(choice["message"]["content"])
 
 
 # ───────────────────────── расход ─────────────────────────
@@ -421,6 +593,8 @@ async def process_call(call_id: int, raw: bytes | bytearray, filename: str) -> N
             transcript = await transcribe_chunks(chunks)
             if not transcript.strip():
                 raise CallProcessingError("в записи не распознано ни слова — проверь, что там есть разговор")
+            # расшифровка оплачена — сохраняем сразу: упадёт разбор — текст в CRM останется (ревью 2026-11-27)
+            await db.update_lead_call(call_id, duration_sec=int(round(duration)), transcript=transcript)
             summary = await analyze(transcript, lead, call.get("created_by"), cost)
             await db.update_lead_call(call_id, status="done", duration_sec=int(round(duration)),
                                       transcript=transcript, summary=summary, error=None)
@@ -520,10 +694,18 @@ def brief_context(lead: dict, messages: list[dict], notes: list[dict], past_call
         for c in done:
             s = c["summary"]
             line = f"[{_fmt_time(c.get('call_at'))}] {s.get('brief', '')}"
+            if s.get("about_him"):
+                line += " О нём: " + "; ".join(s["about_him"])
+            if s.get("looking_for"):
+                line += " Ищет: " + "; ".join(s["looking_for"])
+            if s.get("price_talk"):
+                line += " Про цену: " + s["price_talk"]
             if s.get("objections"):
                 line += " Смущало: " + "; ".join(s["objections"])
             if s.get("agreements"):
                 line += " Договорились: " + "; ".join(s["agreements"])
+            if s.get("promises"):
+                line += " Обещали: " + "; ".join(s["promises"])
             if c.get("outcome"):
                 line += f" Итог: {OUTCOME_RU.get(c['outcome'], c['outcome'])}."
             parts.append(line)
@@ -575,9 +757,16 @@ def serialize_summary(summary) -> dict | None:
     return {
         "brief": summary.get("brief") or "",
         "goal": summary.get("goal") or "",
+        # разделы с 2026-11-27; в старых разборах их нет — пусто
+        "aboutHim": list(summary.get("about_him") or []),
+        "lookingFor": list(summary.get("looking_for") or []),
         "important": list(summary.get("important") or []),
+        "questions": list(summary.get("questions") or []),
+        "priceTalk": summary.get("price_talk") or "",
         "objections": list(summary.get("objections") or []),
         "agreements": list(summary.get("agreements") or []),
+        "promises": list(summary.get("promises") or []),
+        "warnings": list(summary.get("warnings") or []),
         "nextStep": summary.get("next_step") or "",
         "suggestedOutcome": summary.get("suggested_outcome"),
         "followUp": ({"text": fu.get("text"), "inDays": fu.get("in_days")} if isinstance(fu, dict) else None),
@@ -601,6 +790,7 @@ def call_record(row: dict, with_transcript: bool = False) -> dict:
         "currency": row.get("currency"),
         "createdBy": row.get("created_by"),
         "createdAt": _iso(row.get("created_at")),
+        "hasTranscript": bool(row.get("has_transcript") or row.get("transcript")),
     }
     if with_transcript:
         out["transcript"] = row.get("transcript")
