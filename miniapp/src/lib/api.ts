@@ -459,6 +459,7 @@ export async function fetchCallItem(id: number): Promise<CallRecord> {
 export async function setCallOutcome(phone: string, body: {
   outcome: CallOutcome; reason?: string; amount?: number; callId?: number | null;
   task?: { title: string; dueAt?: string; assignee?: string | null } | null;   // «что дальше» (шаг 7)
+  product?: "agency" | "event";   // что купил / обсуждали — сделка в своей воронке
 }): Promise<CallRecord> {
   if (USE_MOCKS) {
     return { id: body.callId ?? 1, phone, callAt: new Date().toISOString(), status: "none", durationSec: null, summary: null,

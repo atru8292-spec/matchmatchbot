@@ -207,6 +207,8 @@ class OutcomeIn(BaseModel):
     callId: Optional[int] = None
     # «Что дальше» (шаг 7, 2026-11-27): задача сразу с итогом — «написать через 3 дня», «предложить ивент»
     task: Optional[FollowUpIn] = None
+    # что купил/обсуждали: подбор или ивент (сделка в своей воронке). Пусто — по интересу лида
+    product: Optional[str] = None
 
 
 def _follow_up_assignee(lead: dict, wanted: str | None) -> str | None:
@@ -228,6 +230,8 @@ async def set_call_outcome(phone: str, body: OutcomeIn, user: dict = Depends(req
     _require_db()
     if body.outcome not in calls.OUTCOMES:
         raise HTTPException(status_code=422, detail="outcome: unknown value")
+    if body.product is not None and body.product not in deals.PRODUCTS:
+        raise HTTPException(status_code=422, detail="product: agency | event")
     amount = None
     if body.amount is not None:
         try:
@@ -266,13 +270,15 @@ async def set_call_outcome(phone: str, body: OutcomeIn, user: dict = Depends(req
                 row = await db.update_lead_call(row["id"], **fields)
             else:
                 row = await db.create_lead_call(stored, at, created_by=_team_name(user), **fields)
-        stage = calls.outcome_stage(body.outcome, lead.get("interest"))
+        # выбранный продукт важнее интереса: «купил подбор» у лида с интересом «ивент» — клиент агентства
+        stage = calls.outcome_stage(body.outcome, body.product or lead.get("interest"))
         if stage:
             await db.set_funnel_stage(stored, stage, meta={"source": "call_outcome", "call_id": row["id"]})
         # сделка (план Риты): купил → won, не купил → lost с причиной, остальное — сделка в работе
         result = {"bought": "won", "not_bought": "lost"}.get(body.outcome, "open")
         await deals.record_result_safe(
-            stored, result=result, lead=lead, amount=amount if result == "won" else None, currency=currency,
+            stored, result=result, lead=lead, product=body.product,
+            amount=amount if result == "won" else None, currency=currency,
             reason=fields["outcome_reason"], owner=_follow_up_assignee(lead, None), by=_team_name(user),
             source="call")
         await db.log_manager_action(stored, "call_outcome", _actor(user),

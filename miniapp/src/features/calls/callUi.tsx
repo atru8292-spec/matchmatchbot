@@ -138,6 +138,8 @@ export function OutcomeDialog({ phone, callId, open, onOpenChange, preset, follo
   const [taskTitle, setTaskTitle] = useState("");
   const [taskDays, setTaskDays] = useState<number>(3);
   const [assignee, setAssignee] = useState<string | null>(null);
+  // что купил: подбор или ивент (сделка в своей воронке); по умолчанию — по интересу лида
+  const [product, setProduct] = useState<"agency" | "event">(lead?.interest === "event" ? "event" : "agency");
   // выбрали итог → подставить задачу по умолчанию (из разбора записи — если есть)
   const pick = (o: CallOutcome | null) => {
     setOutcome(o);
@@ -154,6 +156,7 @@ export function OutcomeDialog({ phone, callId, open, onOpenChange, preset, follo
     const team = HANDLERS as readonly string[];
     const who = [callAssignee, lead?.videocallAssignee, lead?.owner].find((x) => x && team.includes(x)) ?? null;
     setAssignee(who);
+    setProduct(lead?.interest === "event" ? "event" : "agency");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, preset]);
   const m = useMutation({
@@ -162,6 +165,7 @@ export function OutcomeDialog({ phone, callId, open, onOpenChange, preset, follo
       reason: reason.trim() || undefined,
       amount: parseAmount(amount),
       task: taskOn && taskTitle.trim() ? { title: taskTitle.trim(), dueAt: dueIn(taskDays), assignee } : null,
+      product,
     }),
     onSuccess: () => {
       refresh();
@@ -187,6 +191,16 @@ export function OutcomeDialog({ phone, callId, open, onOpenChange, preset, follo
           </button>
         ))}
       </div>
+      {outcome === "bought" && (
+        <div className="mt-4 flex gap-1.5" role="group" aria-label={t("deal.title")}>
+          {(["agency", "event"] as const).map((p) => (
+            <button key={p} type="button" aria-pressed={product === p} onClick={() => setProduct(p)}
+                    className={cn("h-8 rounded-full border px-3 text-[13px] font-medium", product === p ? "border-ink bg-ink text-paper" : "border-line text-ink hover:border-ink/40")}>
+              {t(p === "agency" ? "deal.p.agency" : "deal.p.event")}
+            </button>
+          ))}
+        </div>
+      )}
       {outcome === "bought" && (
         <label className="mt-4 block">
           <span className="mb-1 block text-sm text-muted">{t("common.amountOpt")}</span>

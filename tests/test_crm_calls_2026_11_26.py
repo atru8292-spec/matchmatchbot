@@ -1092,3 +1092,13 @@ def test_follow_up_task_failure_keeps_outcome(client, monkeypatch):
     assert r.status_code == 200
     assert r.json()["task"] is None and r.json()["taskFailed"] is True
     assert alert.await_args.args[0] == "crm_calls_api.follow_up_task"
+
+
+def test_outcome_bought_product_overrides_interest(client, monkeypatch):
+    """Лид с интересом «ивент» купил подбор — клиент агентства и сделка «подбор» (2026-11-27)."""
+    m = TestOutcome._mocks(None, monkeypatch, _lead(interest="event"))
+    r = client.post(f"/api/mini/lead/{PHONE}/calls/outcome", json={"outcome": "bought", "amount": 10000, "product": "agency"})
+    assert r.status_code == 200
+    assert m["stage"].await_args.args == (PHONE, "client_agency")
+    assert m["deal"].await_args.kwargs["product"] == "agency" and m["deal"].await_args.kwargs["result"] == "won"
+    assert client.post(f"/api/mini/lead/{PHONE}/calls/outcome", json={"outcome": "bought", "product": "vip"}).status_code == 422
