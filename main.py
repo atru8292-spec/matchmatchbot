@@ -371,6 +371,9 @@ async def _process_burst_impl(phone: str) -> None:
     #    blocked (escort/агрессия), а также opt-out, английский, отказ по фильтрам,
     #    заявление об оплате (фото = чек, не анкетное фото) и Instagram. ИСПРАВЛЕНО
     #    2026-10-15 (аудит): раньше фото в залпе уводило opt-out/английский/оплату в Vision+AI.
+    if decision.action == "instagram_handoff" and any(
+            (m.get("meta") or {}).get("content_type") == "photo" for m in msgs):
+        decision = dataclasses.replace(decision, action="needs_ai")    # прислал и фото — его и проверяем (2026-11-27)
     if decision.action != "needs_ai":
         await _apply_decision(phone, decision, lead, combined)
         return
@@ -408,7 +411,7 @@ async def _process_burst_impl(phone: str) -> None:
         if accompanying_text:
             cap = filters.decide(lead, whitelisted, accompanying_text, phone, bypass_phones,
                                  whitelist_no_alert=wl_no_alert, bot_paused=bot_paused)
-            if cap.action != "needs_ai":
+            if cap.action not in ("needs_ai", "instagram_handoff"):    # ник в подписи к фото — фото важнее
                 logger.info("подпись к фото [%s]: %s — фото не обрабатываю", phone, cap.action)
                 await _apply_decision(phone, cap, lead, accompanying_text)
                 return
@@ -431,6 +434,12 @@ async def _process_burst_impl(phone: str) -> None:
         return
 
     # 3) текст → детерминированное решение (needs_ai/rejected).
+    red = actions.red_pendiente(lead)
+    if red and decision.action == "needs_ai":
+        # прислал соцсеть вместо фото — бот ждёт одобрения Ани и пока молчит (решение 2026-11-27); фото выше
+        # проверяется как обычно, а opt-out, звонок, английский и прочие решения выше — тоже как обычно
+        logger.info("ждёт одобрения соцсети [%s]: %s — бот молчит", phone, red)
+        return
     await _apply_decision(phone, decision, lead, combined)
 
 
@@ -672,6 +681,25 @@ async def _hand_off_english(phone: str, lead: dict, text: str) -> None:
         await escalation.notify_english_lead(datos, text, idioma)      # другой язык (решение 2026-10-26)
 
 
+async def _red_social_revision(phone: str, lead: dict, red: str) -> None:
+    """Вместо фото прислал свою соцсеть (решение 2026-11-27: «инст надо подтвердить сначала человеку»; «не человек
+    включается, а бот ждёт одобрения»). Бот остаётся главным, но ждёт: отметка extra_data.red_pendiente (на текст лида
+    молчит, догоны не шлёт), Ане ник и кнопки «Подходит» (бот продолжает) / «Попросить фото» (actions)."""
+    espera = True
+    try:
+        await db.set_red_pendiente(phone, red)
+    except Exception as e:
+        espera = False                     # ожидание не обещаем: следующее сообщение бот обработает как обычно
+        logger.exception("соцсеть вместо фото [%s]: отметка «ждёт одобрения» не записалась", phone)
+        await escalation.notify_error("main.red_social.pendiente", repr(e), phone)
+    try:
+        await escalation.notify_red_social(lead, red, espera=espera)
+    except Exception as e:
+        logger.exception("соцсеть вместо фото [%s]: уведомление не ушло", phone)
+        await escalation.notify_error("main.red_social.alert", repr(e), phone)
+    logger.info("соцсеть вместо фото [%s]: %s — бот ждёт одобрения", phone, red)
+
+
 async def _hand_off_call_request(phone: str, lead: dict, text: str) -> None:
     """Лид просит позвонить: ручной режим + бизнес-алерт Ане. Лиду ничего не отправляем.
     Сбой set_manual → техалерт, а в алерте Ане предупреждение (иначе бот ответит лиду)."""
@@ -769,16 +797,18 @@ async def _apply_decision(phone: str, decision: "filters.Decision", lead: dict,
         return
 
     if decision.action == "instagram_handoff":
-        # Лид дал Instagram вместо фото: бот не валидирует профиль как фото (Vision).
-        # Короткий бридж-ответ, ставим manual (дальше ведёт Аня), алерт на ручную проверку.
-        logger.info("РЕШЕНИЕ instagram_handoff [%s]", phone)
-        await sender.send(phone, ["Déjame revisarlo y te confirmo en un momento 🤍"])
-        try:
-            await db.update_lead_fields(phone, mode="manual")
-        except Exception:
-            logger.exception("не смог поставить manual для %s", phone)
-        await escalation.notify_escalation(
-            lead, "Прислал Instagram вместо фото — проверь профиль вручную", combined)
+        # Стадия «Ждём фото» и Instagram в сообщении. С 2026-11-27 — как в агенте: есть его ник или ссылка — бот
+        # ждёт одобрения Ани (лиду ничего, кнопки «Подходит» / «Попросить фото»); только слово «insta» без ника
+        # («¿te mando mi insta?») — обычный ответ модели. Раньше: «Déjame revisarlo…» + ручной режим без кнопок.
+        import agente  # ленивый импорт: тяжёлый модуль нужен только тут
+        red = agente.red_propia(combined)
+        logger.info("РЕШЕНИЕ instagram_handoff [%s]: %s", phone, red or "ника нет — модель")
+        if actions.red_pendiente(lead):
+            return                                   # уже ждёт одобрения — молчим, второй алерт не шлём
+        if red and not lead.get("photo_received") and not lead.get("videocall_event_id"):
+            await _red_social_revision(phone, lead, red)
+        else:
+            await _run_ai(phone, lead, combined)
         return
 
     if decision.action == "blocked":
@@ -871,6 +901,11 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
             await actions.save_anketa_if_complete(phone)
         except Exception:
             logger.exception("save_anketa_if_complete упал [%s]", phone)
+
+    if result.get("revision_red_social"):
+        # вместо фото прислал Instagram / соцсеть: засчитывает только человек (решение 2026-11-27) — лиду ничего
+        await _red_social_revision(phone, lead, result["revision_red_social"])
+        return
 
     # #53 автозапись видеозвонка: AI распарсил конкретный день+час → бронируем сами
     # (Google-событие + Meet + подтверждение лиду), без участия Ани. Обрабатываем ДО
@@ -1005,12 +1040,6 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
             await escalation.notify_partial_answer(lead, combined, result["sin_respuesta"])
         except Exception:
             logger.exception("алерт «ответил не на всё» не ушёл [%s]", phone)
-    if result.get("aviso_red_social") and sent:
-        # вместо фото прислал Instagram / соцсеть — шаг фото пройден, Ане посмотреть (2026-10-31)
-        try:
-            await escalation.notify_red_social(lead, result["aviso_red_social"])
-        except Exception:
-            logger.exception("алерт «соцсеть вместо фото» не ушёл [%s]", phone)
     if result.get("muchas_sin_respuesta") and sent:
         # три вопроса подряд без ответа в фактах — Ане «подключись» (2026-11-03)
         try:

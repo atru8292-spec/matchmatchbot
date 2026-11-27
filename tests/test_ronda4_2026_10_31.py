@@ -39,16 +39,25 @@ async def test_instagram_offer_answered_not_repeated(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_instagram_nick_counts_as_photo_and_alerts(monkeypatch):
+async def test_instagram_nick_goes_to_human_review(monkeypatch):
+    # с 2026-11-27 ник вместо фото засчитывает только человек: бот молчит, Ане ник и кнопки (main)
     d, g = dialogo(monkeypatch, DATOS, guion={"juan": [r(["¡Gracias! 😊"])]})
     _hasta_fotos(d)
     d._add("lead", "¿Puedo enviarte mi Instagram?")
     d._add("anna", "Claro, pásamelo 😊")
     res = await d.say("@juan.abogado36")
-    t = all_text(res)
-    assert res.get("aviso_red_social") == "@juan.abogado36" and res["extracted"].get("photo_received") is True
-    assert servicio.FOTOS not in t and not any("por las fotos" in x for x in t)
-    assert t[-1] == servicio.INVITACION                  # ник вместо фото — дальше её приглашение (решение 2026-10-31)
+    assert all_text(res) == [] and res.get("revision_red_social") == "@juan.abogado36"
+    assert not res["extracted"].get("photo_received") and not res.get("aviso_red_social")
+
+
+@pytest.mark.asyncio
+async def test_instagram_approved_then_invitation_without_thanks_for_photos(monkeypatch):
+    # Аня нажала «Подходит»: дальше как после фото (её приглашение), но без «gracias por las fotos»
+    d, g = dialogo(monkeypatch, {**DATOS, "photo_received": True}, guion={"фото": [r(["¡Gracias! 😊"])]})
+    _hasta_fotos(d)
+    d._add("lead", "@juan.abogado36")
+    t = all_text(await d.say(agente.RED_APROBADA))
+    assert not any("por las fotos" in x for x in t) and t[-1] == servicio.INVITACION
 
 
 def test_social_detector():

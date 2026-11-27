@@ -115,16 +115,14 @@ async def test_texto_anya_exact_and_distorted_rewritten(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_instagram_counts_as_photo_and_alerts(monkeypatch):
-    d, g = dialogo(monkeypatch, {**CALIF, "photo_received": False}, {"@juan": [
-        ("tool", "guardar_dato", {"campo": "instagram", "valor": "@juan.abogado36"}),
-        ("tool", "texto_anya", {"nombre": "invitacion"}),
-        fin(["¡Gracias! 😊", servicio.INVITACION])]})
+async def test_instagram_goes_to_human_review(monkeypatch):
+    """Решение 2026-11-27 («инст надо подтвердить сначала человеку»): фото не засчитано, бот молчит, модель не зовём."""
+    d, g = dialogo(monkeypatch, {**CALIF, "photo_received": False})      # модель не должна понадобиться
     agencia(d)
     d._add("anna", servicio.FOTOS)
     res = await d.say("@juan.abogado36")
-    assert all_text(res) == ["Gracias! 😊", servicio.INVITACION]
-    assert res["aviso_red_social"] == "@juan.abogado36" and res["extracted"]["photo_received"] is True
+    assert all_text(res) == [] and res["revision_red_social"] == "@juan.abogado36"
+    assert not res["extracted"].get("photo_received") and not res.get("aviso_red_social")
 
 
 @pytest.mark.asyncio
@@ -205,10 +203,14 @@ async def test_invented_number_rewritten(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_lead_nick_not_cut(monkeypatch):
-    d, g = dialogo(monkeypatch, {**CALIF, "photo_received": False}, {"@juan": [
-        ("tool", "guardar_dato", {"campo": "instagram", "valor": "@juan.abogado36"}), fin(["¡Gracias! Ya vi @juan.abogado36 😊"])]})
+    # анкета ещё не собрана и фото не просили — ник не на проверку (2026-11-27), бот отвечает как обычно
+    # (ник без профессии: «@juan.abogado36» код читает как профессию «abogado» — анкета полная, ушло бы на проверку)
+    d, g = dialogo(monkeypatch, {"interest": "agency", "is_single": True, "age": 36}, {"@juan": [
+        ("tool", "guardar_dato", {"campo": "instagram", "valor": "@juan.perez36"}), fin(["¡Gracias! Ya vi @juan.perez36 😊"])]})
     agencia(d)
-    assert all_text(await d.say("@juan.abogado36"))[0] == "Gracias! Ya vi @juan.abogado36 😊"
+    res = await d.say("@juan.perez36")
+    assert all_text(res)[0] == "Gracias! Ya vi @juan.perez36 😊"
+    assert not res.get("revision_red_social") and not res["extracted"].get("photo_received")
 
 
 @pytest.mark.asyncio

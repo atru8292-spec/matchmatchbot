@@ -1,4 +1,4 @@
-import { Milestone, UserCog, Bot, Ban, RotateCcw, Star, StarOff, ListTodo } from "lucide-react";
+import { Milestone, UserCog, Bot, Ban, RotateCcw, Star, StarOff, ListTodo, BadgeCheck, Camera } from "lucide-react";
 import { CallItemCard } from "./CallItemCard";
 import { formatDay } from "@/lib/format";
 import { locale, tr, useLang } from "@/lib/i18n";
@@ -16,6 +16,8 @@ const ACTION_ICON: Record<TimelineAction, typeof Bot> = {
   resume: RotateCcw,
   client_add: Star,
   client_remove: StarOff,
+  red_ok: BadgeCheck,
+  red_foto: Camera,
 };
 
 // Плейсхолдер, который normalize.py кладёт в messages.text за входящее фото (нужен

@@ -2051,12 +2051,18 @@ class TestDecisionBeatsPhoto:
         apply = AsyncMock(); monkeypatch.setattr(main, "_apply_decision", apply)
         return photos, apply
 
-    @pytest.mark.parametrize("action", ["optout", "silent_language", "rejected", "instagram_handoff"])
+    @pytest.mark.parametrize("action", ["optout", "silent_language", "rejected"])
     async def test_non_ai_decision_skips_photo_branch(self, monkeypatch, action):
         photos, apply = self._setup(monkeypatch, "x", filters.Decision(action, "r"))
         await main._process_burst("wa_5215512345678")
         photos.assert_not_awaited()
         apply.assert_awaited_once()
+
+    async def test_instagram_with_photo_checks_photo(self, monkeypatch):
+        """Ник и фото в одном залпе на «Ждём фото» (2026-11-27): фото проверяем как обычно, а не теряем."""
+        photos, apply = self._setup(monkeypatch, "x", filters.Decision("instagram_handoff", "r"))
+        await main._process_burst("wa_5215512345678")
+        photos.assert_awaited_once()
 
     async def test_payment_claim_with_photo_one_reply_no_vision(self, monkeypatch):
         """«ya pagué» + фото в одном залпе (2026-10-24): один ответ и один алерт, фото не в Vision."""
@@ -2074,17 +2080,42 @@ class TestDecisionBeatsPhoto:
         photos.assert_awaited_once()
 
 
-class TestInstagramHandoffText:
-    async def test_no_word_perfil(self, monkeypatch):
-        """Слово «perfil» лиду не пишем (правка владелицы 2026-08-12)."""
+class TestInstagramHandoff:
+    """Стадия «Ждём фото» + Instagram (2026-11-27): как в агенте — бот ждёт одобрения Ани, лиду ничего."""
+
+    async def test_nick_goes_to_review_nothing_sent(self, monkeypatch):
         send = AsyncMock(); monkeypatch.setattr(main.sender, "send", send)
-        monkeypatch.setattr(db, "update_lead_fields", AsyncMock())
-        monkeypatch.setattr(main.escalation, "notify_photo_review", AsyncMock())
-        monkeypatch.setattr(main.escalation, "notify_escalation", AsyncMock())
-        await main._apply_decision("wa_1", filters.Decision("instagram_handoff", "r"), {}, "@carlos")
-        text = send.call_args.args[1][0]
-        assert text == "Déjame revisarlo y te confirmo en un momento 🤍"
-        assert "perfil" not in text.lower()
+        rev = AsyncMock(); monkeypatch.setattr(main, "_red_social_revision", rev)
+        run_ai = AsyncMock(); monkeypatch.setattr(main, "_run_ai", run_ai)
+        await main._apply_decision("wa_1", filters.Decision("instagram_handoff", "r"), {}, "mi ig @carlos.m")
+        rev.assert_awaited_once_with("wa_1", {}, "@carlos.m")
+        send.assert_not_awaited()
+        run_ai.assert_not_awaited()
+
+    async def test_word_insta_without_nick_goes_to_model(self, monkeypatch):
+        rev = AsyncMock(); monkeypatch.setattr(main, "_red_social_revision", rev)
+        run_ai = AsyncMock(); monkeypatch.setattr(main, "_run_ai", run_ai)
+        await main._apply_decision("wa_1", filters.Decision("instagram_handoff", "r"), {}, "te mando mi insta?")
+        rev.assert_not_awaited()
+        run_ai.assert_awaited_once()
+
+    @pytest.mark.parametrize("lead", [{"phone": "wa_1", "photo_received": True},
+                                      {"phone": "wa_1", "videocall_event_id": "e1"}])
+    async def test_photo_or_call_already_there_goes_to_model(self, monkeypatch, lead):
+        """Фото уже одобрено или звонок записан, а этап остался «Ждём фото» — ник не на проверку (ревью 2026-11-27)."""
+        rev = AsyncMock(); monkeypatch.setattr(main, "_red_social_revision", rev)
+        run_ai = AsyncMock(); monkeypatch.setattr(main, "_run_ai", run_ai)
+        await main._apply_decision("wa_1", filters.Decision("instagram_handoff", "r"), lead, "mi ig @carlos.m")
+        rev.assert_not_awaited()
+        run_ai.assert_awaited_once()
+
+    async def test_already_waiting_stays_silent(self, monkeypatch):
+        rev = AsyncMock(); monkeypatch.setattr(main, "_red_social_revision", rev)
+        run_ai = AsyncMock(); monkeypatch.setattr(main, "_run_ai", run_ai)
+        lead = {"phone": "wa_1", "extra_data": {"red_pendiente": {"red": "@carlos.m"}}}
+        await main._apply_decision("wa_1", filters.Decision("instagram_handoff", "r"), lead, "@carlos.m otra vez")
+        rev.assert_not_awaited()
+        run_ai.assert_not_awaited()
 
 
 class TestQuietOptout:

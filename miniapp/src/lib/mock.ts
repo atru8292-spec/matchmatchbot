@@ -89,6 +89,7 @@ const LEADS: Lead[] = (LEADS_RAW as Omit<Lead, "waitingSince" | "escalateReason"
   waitingSince: l.lastMessageDirection === "inbound" && l.lastInboundAt && now - Date.parse(l.lastInboundAt) < 7 * 86_400_000
     ? l.lastInboundAt : null,
   escalateReason: l.phone === "wa_5215599887766" ? "call_request" : null,
+  redPendiente: l.phone === "wa_5213322110099" ? "@ricardo.salinas" : null,
   videocallAt: l.funnelStage === "videocall_set" ? new Date(now + 26 * 3_600_000).toISOString() : null,
   videocallAssignee: l.funnelStage === "videocall_set" ? "Рита" : null,
   maritalStatus: l.age ? "soltero" : null,

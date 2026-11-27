@@ -28,6 +28,7 @@ export interface Lead {
   lastMessageDirection: MessageDirection | null;
   waitingSince: string | null;      // ждёт ответа человека с этого момента (null — не ждёт)
   escalateReason: string | null;    // почему бот передал человеку (пока срок ручного режима не вышел)
+  redPendiente?: string | null;     // вместо фото прислал Instagram: бот ждёт одобрения (ник или ссылка)
   videocallAt: string | null;       // записанный созвон
   videocallAssignee: string | null; // кто ведёт созвон
   maritalStatus: string | null;
@@ -52,7 +53,7 @@ export interface LeadPhoto {
 
 // Действия менеджера, попадающие в таймлайн как системные строки.
 export type TimelineAction =
-  | "takeover" | "release" | "stop" | "resume" | "client_add" | "client_remove";
+  | "takeover" | "release" | "stop" | "resume" | "client_add" | "client_remove" | "red_ok" | "red_foto";
 
 // Единый таймлайн (в духе HubSpot): сообщения + смены стадий + действия + заметки,
 // слитые по времени. Тег kind различает рендер.

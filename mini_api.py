@@ -22,6 +22,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel
 
+import actions
 import ai
 import booking
 import calls
@@ -119,6 +120,8 @@ def _lead_status(row: dict, last_direction: str | None = None) -> dict:
         "videocallAt": _iso(row.get("videocall_at")),
         "videocallAssignee": row.get("videocall_assignee") or None,
         "maritalStatus": _single_label(row),
+        # вместо фото прислал соцсеть, бот ждёт одобрения (2026-11-27): ник или ссылка, иначе null
+        "redPendiente": actions.red_pendiente(row),
     }
 
 
@@ -439,6 +442,7 @@ def _videocall_recent_past(videocall_at, now: datetime) -> bool:
 _ACTION_MAP = {
     "takeover": "takeover", "release": "release", "stop": "stop", "resume": "resume",
     "whitelist_add": "client_add", "whitelist_remove": "client_remove",
+    "red_social_ok": "red_ok", "red_social_foto": "red_foto",          # соцсеть вместо фото (2026-11-27)
 }
 
 

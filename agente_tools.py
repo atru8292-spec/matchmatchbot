@@ -250,8 +250,8 @@ class Turno:
             if not red or v.lower().strip("@") in ("pendiente", "foto", "fotos", "instagram", "si", "no") \
                     or not (red in self.texto or red.lstrip("@") in self.texto):
                 return {"error": "Guarda solo el @ o el link que él mandó en este mensaje."}
+            # фото не засчитываем: соцсеть вместо фото подтверждает человек (решение 2026-11-27, agente.revision_red)
             self.red = red
-            self.datos["photo_received"] = True
         elif campo == "preferencia_horario" and v:
             self.preferencia = v
         elif campo == "busca" and v:
@@ -857,7 +857,8 @@ async def historial_y_resumen(lead: dict, mem: dict, texto: str, cost) -> tuple[
 
 def contexto(lead, mem, texto, ruta, settings, saludo, historial=None, resumen=None) -> dict:
     return {
-        "mensaje_del_cliente": (texto or "").replace("[фото одобрено]", "[foto recibida]"),
+        "mensaje_del_cliente": (texto or "").replace(agente.RED_APROBADA, "[ya revisaste su Instagram y está bien; no mandó fotos]")
+                                            .replace("[фото одобрено]", "[foto recibida]"),
         "resumen_anterior": resumen,
         "historial": historial if historial is not None else agente._historial(mem, texto)[-HISTORIAL:],
         "estado_lead": estado(lead, mem, texto, ruta),
@@ -1249,8 +1250,8 @@ def anketa_bloqueada(t: "Turno") -> str | None:
 
 
 def foto_llego(t: "Turno") -> bool:
-    """Фото пришло в этом сообщении лида или в прошлом (по вложению, не по словам)."""
-    if "[фото" in (t.texto or ""):
+    """Фото пришло в этом сообщении лида или в прошлом (по вложению, не по словам). Одобренная Аней соцсеть — не фото."""
+    if "[фото" in (t.texto or "") and agente.RED_APROBADA not in (t.texto or ""):
         return True
     previos = [m for m in t.mem.get("prior") or [] if memory.autor(m) == "lead"]
     lineas = {x.strip() for x in (t.texto or "").split("\n") if x.strip()}
@@ -2118,15 +2119,12 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         if saludo:
             meta["fuentes"].append("descripcion_evento")
     t = Turno(lead_turno, mem, texto, ruta, settings, recs, cost)
-    red = agente.red_social(texto)
-    if red and re.search(r"matchmatch|rusaencdmx|xooooooma|milahenderson", red, re.IGNORECASE):
-        red = None                               # наш аккаунт, не его (ревью 2026-11-26)
-    pidio_foto = any("photo" in antirepeticion.slots_preguntados(x) for x in (_turnos_bot(mem) or [[]])[0])
-    if red and pidio_foto and not lead_turno.get("photo_received"):
-        # @ или ссылка на соцсеть вместо фото — шаг фото пройден, Ане алерт с ником; кодом, как было в agente.py
-        # (решение 2026-10-31), не только через guardar_dato instagram (аудит 2026-11-26: регресс агентного режима)
-        t.red = red
-        t.datos["photo_received"] = True
+    # его @ или ссылка на соцсеть вместо фото засчитывает только человек (решение 2026-11-27; с 2026-10-31 бот засчитывал
+    # сам): бот молчит, Ане ник и кнопки «подходит / попросить фото» — кодом до модели (модель не тратим)
+    ultimo_bot = (_turnos_bot(mem) or [[]])[0]
+    red = agente.red_propia(texto)
+    if red and agente.toca_revision_red(lead_turno, ultimo_bot):
+        return agente.revision_red(red, rag.con_datos({}, mem), meta)
     t.escribe_otro = situaciones.asistente(texto) or _lead_dijo_antes(mem, situaciones.asistente)
     if saludo and t.escribe_otro:
         saludo = [b for b in saludo if not _pide_datos(b, set(_DATOS))]   # её анкета — про клиента, не ассистенту
@@ -2149,6 +2147,9 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     if t.silencio:
         return rag._silent(f"агент: {t.silencio[:200]} — ответь сама", kind=rag.FUERA_DE_BASE,
                            extracted=extracted, rag_meta=meta)
+    if t.red and agente.toca_revision_red({**lead_turno, **extracted}, ultimo_bot):
+        # ник без «@», который код не узнал, а модель сохранила (guardar_dato instagram): тоже на проверку человеку
+        return agente.revision_red(t.red, extracted, meta)
 
     # ── фильтры по данным (решения владелицы) ──
     lead_fin = {**lead_turno, **{k: v for k, v in extracted.items() if v not in (None, "")}}
@@ -2213,8 +2214,6 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     if t.link:
         extra.update(llamada_lista=True, llamada_datos={"nombre": t.link.get("nombre"), "email": t.link.get("email")},
                      llamada_evento=bool(t.link.get("evento")), meet_link=t.link.get("meet"))
-    if t.red:
-        extra["aviso_red_social"] = t.red
     if getattr(t, "tercero", False):
         extra["aviso_tercero"] = True                      # Ане: пишет ассистент или родственник клиента
     if t.separado and lead.get("is_single") is not True:

@@ -65,7 +65,7 @@ export function formatDay(iso: string, now: Date = new Date()): string {
   return d.toLocaleDateString(locale(), { day: "numeric", month: "long" });
 }
 
-/** Превью в списке: кто написал — «Бот:», имя из команды или «Менеджер:»; сообщение лида без префикса.
+/** Превью в списке: кто написал — «Бот:», имя из команды или «Человек:»; сообщение лида без префикса.
  *  («Мы:» было непонятно, кто именно — бот или человек, 2026-11-27.) */
 export function senderPrefix(direction: string | null, sender?: string | null, author?: string | null): string {
   if (direction !== "outbound") return "";
@@ -122,6 +122,14 @@ const ESCALATE: Record<string, Key> = {
 export function escalateLabel(reason: string | null): string | null {
   if (!reason) return null;
   return ESCALATE[reason] ? tr(ESCALATE[reason]) : reason;
+}
+
+/** Ссылка на профиль, присланный вместо фото: «@ник» — Instagram, ссылка — как есть (как escalation.red_url). */
+export function socialUrl(red: string | null | undefined): string | null {
+  const r = (red || "").trim();
+  if (/^@[A-Za-z0-9_.]{2,30}$/.test(r)) return `https://instagram.com/${r.slice(1)}`;
+  if (/^(https?:\/\/)?(www\.)?(instagram\.com|facebook\.com|fb\.com|tiktok\.com)\/\S+$/i.test(r)) return /^https?:/i.test(r) ? r : `https://${r}`;
+  return null;
 }
 
 /** Срок задачи «через N дней, 18:00 по Мехико» — без пояса: сервер (_parse_when) читает его как Мехико.

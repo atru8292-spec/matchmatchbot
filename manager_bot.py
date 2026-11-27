@@ -245,7 +245,7 @@ def format_leads_list(leads: list[dict], stage: str | None) -> str:
     for ld in leads:
         name = ld.get("whatsapp_name") or ld.get("name") or "без имени"
         mode = ld.get("mode") or "auto"
-        mode_mark = " ✋ отвечает менеджер" if mode == "manual" else ""
+        mode_mark = " ✋ отвечает человек" if mode == "manual" else ""
         lines.append(f"• {name} — {funnel.stage_label(ld.get('funnel_stage'))}{mode_mark}")
         lines.append(f"    {_digits(ld.get('phone', ''))}")
     lines.append("\n👉 Подробнее: /lead и номер")
@@ -266,9 +266,12 @@ def format_lead_card(lead: dict, history: list[dict], whitelisted: bool) -> tupl
     if lead.get("do_not_contact"):
         lines.append("🔕 Бот больше не пишет")
     elif mode == "manual" or whitelisted:
-        lines.append("Отвечает менеджер, бот молчит ✋")
+        lines.append("Отвечает человек, бот молчит ✋")
     else:
         lines.append("Отвечает бот 🤖")
+    red = actions.red_pendiente(lead)
+    if red:
+        lines.append(f"⏳ Ждет одобрения: вместо фото прислал {red}")
     # Необязательные поля — показываем только заполненные.
     extras = []
     if lead.get("age"):
@@ -795,6 +798,8 @@ async def _handle_callback(cq: dict) -> None:
         "photo_ok": _cb_photo_ok,
         "photo_retry": _cb_photo_retry,
         "photo_reject": _cb_photo_reject,
+        "red_ok": _cb_red_ok,
+        "red_foto": _cb_red_foto,
         "payment_ok": _cb_payment_ok,
         "payment_event": _cb_payment_event,
         "payment_client": _cb_payment_client,
@@ -931,6 +936,68 @@ async def _cb_photo_reject(chat_id, cb_id, phone, message_id=None) -> None:
     await _reply(chat_id, f"🔕 Фото не подошло, бот больше не пишет {_digits(phone)}.")
     import main
     await main._send_scenario(phone, 12)
+
+
+# ===== Соцсеть вместо фото: бот ждёт одобрения (решение 2026-11-27, логика — actions) =====
+
+_RED_STATUS = {
+    "no_lead": ("Не нашла", "Не нашла такого человека: {d}"),
+    "stop": ("Бот не пишет", "⚠️ Бот не пишет {d} (стоп или клиент агентства), действие отменено."),
+    "ya": ("Уже решено", "По {d} уже решили, бот ведет переписку сам."),
+}
+
+
+async def _log_red(phone: str, action: str) -> None:
+    """В ленту карточки CRM: кто решил по соцсети (кнопка в Telegram). Сбой записи — только лог."""
+    try:
+        await db.log_manager_action(phone, action, "telegram")
+    except Exception:
+        logger.exception("не записала %s в историю [%s]", action, phone)
+
+
+async def _cb_red_ok(chat_id, cb_id, phone, message_id=None) -> None:
+    """«Подходит»: как одобренное фото, бот продолжает переписку."""
+    res = await actions.aprobar_red(phone)
+    if res in ("ok", "manual"):
+        await _log_red(phone, "red_social_ok")
+    if res == "ok":
+        await _answer_callback(cb_id, "Подходит")
+        await _reply(chat_id, f"✅ Профиль подходит. Бот продолжает переписку с {_digits(phone)}.")
+        return
+    if res == "manual":
+        await _answer_callback(cb_id, "Одобрено")
+        await _reply(chat_id, f"✅ Профиль одобрен. Чат с {_digits(phone)} ведет человек, поэтому бот не пишет. "
+                              "Чтобы бот продолжил, нажми «Вернуть боту».")
+        return
+    if res == "error":
+        await _answer_callback(cb_id, "Ошибка")
+        await _reply(chat_id, f"⚠️ Профиль одобрен, но бот не смог написать {_digits(phone)}. Напиши ему сама.")
+        return
+    corto, largo = _RED_STATUS[res]
+    await _answer_callback(cb_id, corto)
+    await _reply(chat_id, largo.format(d=_digits(phone)))
+
+
+async def _cb_red_foto(chat_id, cb_id, phone, message_id=None) -> None:
+    """«Попросить фото»: бот просит фото её фразой и дальше ведёт сам."""
+    res = await actions.pedir_foto_tras_red(phone)
+    if res in ("ok", "manual"):
+        await _log_red(phone, "red_social_foto")
+    if res == "manual":
+        await _answer_callback(cb_id, "Чат ведет человек")
+        await _reply(chat_id, f"Чат с {_digits(phone)} ведет человек, бот не пишет. Попроси фото сама.")
+        return
+    if res == "ok":
+        await _answer_callback(cb_id, "Просим фото")
+        await _reply(chat_id, f"📸 Бот попросил у {_digits(phone)} фото.")
+        return
+    if res == "error":
+        await _answer_callback(cb_id, "Ошибка")
+        await _reply(chat_id, f"⚠️ Не получилось попросить фото у {_digits(phone)}. Напиши ему сама.")
+        return
+    corto, largo = _RED_STATUS[res]
+    await _answer_callback(cb_id, corto)
+    await _reply(chat_id, largo.format(d=_digits(phone)))
 
 
 # ===== Подтверждение оплаты (блок 13) =====

@@ -406,6 +406,8 @@ async def due_followups(no_followup_stages: list[str], max_followups: int,
             f"FROM leads l LEFT JOIN bot_whitelist w ON {_WL_JOIN} "
             "WHERE l.next_followup_at IS NOT NULL AND l.next_followup_at <= now() "
             "  AND l.mode = 'auto' AND COALESCE(l.do_not_contact, false) = false "
+            # ждёт одобрения своей соцсети вместо фото — бот молчит и не догоняет (2026-11-27)
+            "  AND (l.extra_data->'red_pendiente' IS NULL OR l.photo_received IS TRUE) "
             "  AND l.funnel_stage <> ALL($1::text[]) "
             "  AND COALESCE(l.followup_sent_count, 0) < $2 "
             "  AND (l.last_inbound_at IS NULL OR l.last_inbound_at <= now() - make_interval(hours => $3)) "
@@ -646,6 +648,8 @@ async def event_recipients(exclude_stages: list[str], kind: str, event_date: str
             f"FROM leads l LEFT JOIN bot_whitelist w ON {_WL_JOIN} "
             "WHERE l.selected_service = 'event' "
             "  AND l.mode = 'auto' "
+            # ждёт одобрения своей соцсети вместо фото — ни напоминаний, ни ссылки на билет (2026-11-27)
+            "  AND (l.extra_data->'red_pendiente' IS NULL OR l.photo_received IS TRUE) "
             "  AND COALESCE(l.do_not_contact, false) = false "
             "  AND l.funnel_stage <> ALL($1::text[]) "
             "  AND w.phone IS NULL "
@@ -1227,6 +1231,45 @@ async def mark_photo_received(phone: str, received: bool) -> None:
         raise
 
 
+async def claim_photo_received(phone: str) -> bool:
+    """Отметить фото одобренным, только если ещё не было. True — отметили сейчас; False — уже было
+    (второе нажатие «Подходит» под соцсетью — бот не продолжает второй раз). 2026-11-27."""
+    try:
+        row = await _get_pool().fetchval(
+            "UPDATE leads SET photo_received = true, updated_at = now() "
+            "WHERE phone = $1 AND photo_received IS NOT TRUE RETURNING phone", phone)
+        return row is not None
+    except Exception:
+        logger.exception("claim_photo_received failed: phone=%s", phone)
+        raise
+
+
+async def set_red_pendiente(phone: str, red: str) -> None:
+    """Вместо фото прислал соцсеть — бот ждёт одобрения (extra_data.red_pendiente, 2026-11-27, actions.red_pendiente)."""
+    try:
+        await _get_pool().execute(
+            "UPDATE leads SET extra_data = COALESCE(extra_data, '{}'::jsonb) "
+            "|| jsonb_build_object('red_pendiente', jsonb_build_object('red', $2::text, 'at', now())), "
+            "updated_at = now() WHERE phone = $1", phone, red)
+    except Exception:
+        logger.exception("set_red_pendiente failed: phone=%s", phone)
+        raise
+
+
+async def clear_red_pendiente(phone: str) -> bool:
+    """Снять ожидание одобрения соцсети. True — лид ждал (отметка есть, фото ещё нет) и это нажатие сняло ожидание;
+    False — уже решили (другая кнопка, второй админ, дабл-клик или фото тем временем одобрено). Один атомарный шаг для
+    «Подходит» и «Попросить фото»: сработает только одна из них."""
+    try:
+        row = await _get_pool().fetchval(
+            "UPDATE leads SET extra_data = extra_data - 'red_pendiente', updated_at = now() "
+            "WHERE phone = $1 AND extra_data ? 'red_pendiente' AND photo_received IS NOT TRUE RETURNING phone", phone)
+        return row is not None
+    except Exception:
+        logger.exception("clear_red_pendiente failed: phone=%s", phone)
+        raise
+
+
 async def count_recent_photos(phone: str, hours: int = 1) -> int:
     """Сколько фото прислал лид за последние N часов (флуд-защита)."""
     try:
@@ -1767,7 +1810,9 @@ async def set_auto(phone: str) -> bool:
     """Release: mode='auto', manual_until=NULL — бот снова отвечает. Возврат — найден ли лид."""
     try:
         row = await _get_pool().fetchrow(
-            "UPDATE leads SET mode = 'auto', manual_until = NULL, updated_at = now() "
+            "UPDATE leads SET mode = 'auto', manual_until = NULL, updated_at = now(), "
+            # «Вернуть боту» снимает и ожидание одобрения соцсети (иначе лид завис бы в тишине, 2026-11-27)
+            "extra_data = COALESCE(extra_data, '{}'::jsonb) - 'red_pendiente' "
             "WHERE phone = $1 RETURNING phone",
             phone,
         )
@@ -1925,6 +1970,7 @@ _LEADS_SELECT = (
     "l.age, l.profession, l.city, l.last_message_at, l.last_inbound_at, "
     "l.is_single, l.marital_status, l.manual_until, l.videocall_at, l.do_not_contact, "
     "l.extra_data->>'videocall_assignee' AS videocall_assignee, l.extra_data->'handoff' AS handoff, "
+    "l.extra_data->'red_pendiente' AS red_pendiente, l.photo_received, "
     "l.extra_data->>'owner' AS owner, l.extra_data->>'contact_phone' AS contact_phone, "
     # EXISTS, а не LEFT JOIN: номер бывает в whitelist в двух формах (wa_52… и wa_521…) —
     # JOIN задваивал лида в выгрузке и поиске (1412 строк на 1320 лидов, 2026-11-27)
@@ -2352,7 +2398,8 @@ async def resume_lead(phone: str) -> bool:
     try:
         row = await _get_pool().fetchrow(
             "UPDATE leads SET do_not_contact = false, mode = 'auto', "
-            "manual_until = NULL, updated_at = now() WHERE phone = $1 RETURNING phone",
+            "manual_until = NULL, updated_at = now(), "
+            "extra_data = COALESCE(extra_data, '{}'::jsonb) - 'red_pendiente' WHERE phone = $1 RETURNING phone",
             phone,
         )
     except Exception:

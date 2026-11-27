@@ -143,6 +143,9 @@ export const leadActions = {
   addNote: (phone: string, text: string) => post(`/lead/${enc(phone)}/notes`, { text }),
   addWhitelist: (phone: string, reason?: string) => post(`/lead/${enc(phone)}/whitelist`, { reason }),
   removeWhitelist: (phone: string) => del(`/lead/${enc(phone)}/whitelist`),
+  // вместо фото прислал Instagram, бот ждёт одобрения: «Подходит» / «Попросить фото» (2026-11-27)
+  redSocial: (phone: string, accion: "ok" | "foto") =>
+    post(`/lead/${enc(phone)}/red-social/${accion}`) as Promise<{ status?: string }>,
 };
 
 function post(path: string, body?: unknown) {

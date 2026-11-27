@@ -462,15 +462,15 @@ class TestFormatters:
         out = mb.format_leads_list(
             [{"whatsapp_name": "Juan", "phone": "wa_521234567890",
               "funnel_stage": "new", "mode": "manual"}], None)
-        assert "Juan" in out and "521234567890" in out and "отвечает менеджер" in out
+        assert "Juan" in out and "521234567890" in out and "отвечает человек" in out
 
     def test_lead_card_fields_and_kb(self):
         lead = {"phone": "wa_1", "whatsapp_name": "Juan", "funnel_stage": "qualified",
                 "mode": "auto", "age": 40, "is_single": True, "city": "CDMX"}
         text, kb = mb.format_lead_card(lead, [], whitelisted=True)
         assert "Juan" in text and "40" in text and "CDMX" in text
-        # Клиент из списка → единая формулировка «Отвечает менеджер, бот молчит», без личного обращения.
-        assert "отвечает менеджер, бот молчит" in text.lower()
+        # Клиент из списка → единая формулировка «Отвечает человек, бот молчит», без личного обращения.
+        assert "отвечает человек, бот молчит" in text.lower()
         assert "whitelist" not in text.lower()
         assert "твой" not in text.lower() and "сама" not in text.lower()
         assert kb["inline_keyboard"]
@@ -483,7 +483,7 @@ class TestFormatters:
     def test_lead_card_manual_shows_manual_state(self):
         lead = {"phone": "wa_1", "mode": "manual", "funnel_stage": "new"}
         text, _ = mb.format_lead_card(lead, [], whitelisted=False)
-        assert "Отвечает менеджер, бот молчит" in text
+        assert "Отвечает человек, бот молчит" in text
         assert "ты" not in text.lower()
 
     def test_lead_card_history_arrows(self):

@@ -1097,6 +1097,33 @@ def red_social(texto: str) -> str | None:
     return None
 
 
+_NUESTRAS_REDES_RE = re.compile(r"matchmatch|rusaencdmx|xooooooma|milahenderson", re.IGNORECASE)
+# Аня нажала «Подходит» под его соцсетью (manager_bot): как одобренное фото, но фото не было — «gracias por las fotos» нельзя
+RED_APROBADA = "[фото одобрено: соцсеть]"
+
+
+def red_propia(texto: str) -> str | None:
+    """Его ник или ссылка на соцсеть; наш аккаунт (пишет, что видел нас там) — не его (ревью 2026-11-26)."""
+    red = red_social(texto)
+    return None if red and _NUESTRAS_REDES_RE.search(red) else red
+
+
+def toca_revision_red(lead: dict, ultimo_bot: list[str]) -> bool:
+    """Соцсеть вместо фото: фото ещё нет, и бот только что просил фото (любой её фразой, rag.pide_foto) или анкета уже
+    собрана (фото — следующий шаг). Звонок уже записан — не на проверку: он пишет про звонок, ник попутно (ревью)."""
+    if lead.get("photo_received") or lead.get("videocall_event_id"):
+        return False
+    return any(rag.pide_foto(x) for x in ultimo_bot) or not faltan_datos(lead)
+
+
+def revision_red(red: str, extracted: dict, meta: dict) -> dict:
+    """Решение 2026-11-27 («инст надо подтвердить сначала человеку, чтобы продолжать»; с 2026-10-31 бот засчитывал
+    фото сам): бот молчит, main ставит «отвечает человек» и шлёт Ане ник с кнопками «подходит» (= фото одобрено, бот
+    продолжает) / «попросить фото». Данные этого сообщения сохраняются."""
+    return rag._result([], extracted=extracted, rag_meta={**meta, "fuentes": ["red_social_revision"]},
+                       revision_red_social=red)
+
+
 def promete_llamada(x: str) -> bool:
     x = x or ""
     return bool(_PROMETE_RE.search(x) or rag._aplaza_llamada(x) or (_HORA_RE.search(x) and _CHARLA_RE.search(x))
@@ -1267,10 +1294,10 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     lead_turno = {**lead, **(mem.get("datos_turno") or {})}
     if "[фото одобрено" in texto:
         lead_turno["photo_received"] = True     # фото этого хода — для проверки квалификации перед звонком (agenda)
-    # её @ или ссылка на Instagram и другие сети вместо фото — шаг фото пройден, Ане алерт с ником (решение 2026-10-31)
-    red = red_social(texto)
-    if red and not lead_turno.get("photo_received"):
-        lead_turno["photo_received"] = True
+    # его @ или ссылка на Instagram вместо фото: засчитывает только человек (решение 2026-11-27, revision_red)
+    red = red_propia(texto)
+    if red and toca_revision_red(lead_turno, [turno_bot(mem)]):
+        return revision_red(red, rag.con_datos({}, mem), meta)
     if any(agenda.ofrecido(t, agenda.ahora()) is not None or _oferta_evento(t) for t in rag._salientes(mem, 6)):
         # время или звонок перед ивентом уже предлагали (бот — только после квалификации, Аня — сама решила):
         # анкету и фото перед звонком не переспрашиваем
@@ -1711,10 +1738,11 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         # фото лида: коротко спасибо перед её приглашением (2026-10-26)
         if not burbujas and servicio.INVITACION in suyos + cita_msgs and not saludo:
             burbujas = [GRACIAS_FOTOS]
-    if ("[фото одобрено" in texto or red) and ruta != "evento" and not saludo:
+    red_ok = RED_APROBADA in texto
+    if "[фото одобрено" in texto and ruta != "evento" and not saludo:
         # (3) фото лида в агентстве: «¡Gracias por las fotos! 😊» и её приглашение дословно (решение 2026-10-26);
-        # вместо фото — его Instagram: спасибо пишет модель (не «por las fotos»), дальше так же
-        if not red:
+        # вместо фото — его соцсеть, которую одобрила Аня: спасибо пишет модель (не «por las fotos»), дальше так же
+        if not red_ok:
             pregunta = has_q(re.sub(r"\[фото[^\]]*\]", " ", texto))
             resto = [b for b in (rag._drop_sentences(b, lambda x: bool(re.search(r"gracias|foto", x, re.IGNORECASE)))
                                  for b in burbujas) if b.strip() and not re.fullmatch(r"[\W_]*", b)] if pregunta else []
@@ -1723,7 +1751,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
                                                servicio.INVITACION_CORTA) and not servicio.es_invitacion(x)]
         if not cita_msgs and not lead.get("videocall_event_id") and not rag.lead_rechazo_llamada(mem) \
                 and agenda.falta_calificacion(lead_fin) is None and (quiere_llamada or quiso_llamada(mem, texto)) \
-                and not red:      # вместо фото — ник: дальше её приглашение на звонок (решение владелицы 2026-10-31)
+                and not red_ok:   # вместо фото — ник: дальше её приглашение на звонок (решение владелицы 2026-10-31)
             # уже просил звонок (или согласился раньше) — после фото сразу время, без её приглашения (прогон 2026-10-29, L039)
             cita = await _agenda(agenda.slot_para_modelo(lead_fin, texto_hora(texto, mem), agenda.HORA_MIN_LEAD))
             cita_msgs = list((cita or {}).get("messages") or []) if not _bloqueo(cita) else []
@@ -1925,9 +1953,6 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     extra = {k: v for k, v in (cita or {}).items() if k != "messages"}
     if estado:
         extra["rag_estado"] = estado          # (12) ждёт следующего ивента
-    if red and not lead.get("photo_received"):
-        extracted = {**extracted, "photo_received": True}
-        extra["aviso_red_social"] = red          # Ане: вместо фото прислал соцсеть (main → escalation)
     result = rag._result(mensajes, extracted=extracted, rag_meta=meta, **extra)
     if sin_dato:
         result["sin_respuesta"] = sin_dato

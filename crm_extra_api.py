@@ -5,6 +5,7 @@ GET  /api/mini/event/guests            — ивент + кто идёт (ста�
 PUT  /api/mini/lead/{phone}/event-guest — статус гостя текущего ивента (null — убрать из списка)
 PUT  /api/mini/event/capacity          — сколько мест (мест не всегда 30; пусто — не считаем)
 GET  /api/mini/calls/past              — прошедшие созвоны: запись, итог, кто вёл
+POST /api/mini/lead/{phone}/red-social/{ok|foto} — соцсеть вместо фото: «Подходит» / «Попросить фото» (как в Telegram)
 """
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
+import actions
 import db
 import event_guests
 import funnel
@@ -228,3 +230,30 @@ async def past_calls(offset: int = Query(0, ge=0, le=100000), _: dict = Depends(
     except Exception as e:
         await _alert_500("past_calls", e)
     return {"calls": [_past_out(r) for r in rows], "hasMore": more}
+
+
+@router.post("/lead/{phone}/red-social/{accion}")
+async def red_social_decision(phone: str, accion: str, user: dict = Depends(require_admin)) -> dict:
+    """Вместо фото прислал соцсеть, бот ждёт одобрения (2026-11-27). ok — подходит, бот продолжает переписку;
+    foto — бот просит фото. Итог — status из actions: ok | manual | ya | stop | error (лид не найден — 404)."""
+    if accion not in ("ok", "foto"):
+        raise HTTPException(status_code=404, detail="Unknown action")
+    _require_db()
+    p = _norm_phone(phone)
+    try:
+        lead = await db.get_lead_by_phone(p)
+        if not lead:
+            raise HTTPException(status_code=404, detail="Lead not found")
+        res = await (actions.aprobar_red if accion == "ok" else actions.pedir_foto_tras_red)(lead["phone"])
+    except HTTPException:
+        raise
+    except Exception as e:
+        await _alert_500("red_social_decision", e)
+    if res == "no_lead":
+        raise HTTPException(status_code=404, detail="Lead not found")
+    if res in ("ok", "manual"):
+        try:                                       # в ленту карточки; сбой записи не отменяет решения
+            await db.log_manager_action(lead["phone"], f"red_social_{accion}", _team_name(user) or "crm")
+        except Exception:
+            logger.exception("red_social_decision: не записала в историю [%s]", lead["phone"])
+    return {"status": res}

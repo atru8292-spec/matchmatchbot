@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from datetime import datetime, timezone
 
 import httpx
@@ -442,13 +443,49 @@ async def notify_reembolso(lead: dict, last_msg: str) -> None:
     await _send_business_alert(text, lead_action_kb(phone) if phone else None, phone=phone, also_dev=True)
 
 
-async def notify_red_social(lead: dict, red: str) -> None:
-    """Лид прислал свою соцсеть вместо фото (2026-10-31): бот засчитал шаг фото, Ане — посмотреть профиль."""
+def red_url(red: str) -> str | None:
+    """Ссылка на профиль: «@ник» — Instagram (его и предлагают вместо фото), ссылка — как есть."""
+    r = (red or "").strip()
+    if re.fullmatch(r"@[A-Za-z0-9_.]{2,30}", r):
+        return f"https://instagram.com/{r[1:]}"
+    if re.match(r"(?:https?://)?(?:www\.)?(?:instagram\.com|facebook\.com|fb\.com|tiktok\.com)/\S+$", r, re.IGNORECASE):
+        return r if r.lower().startswith("http") else "https://" + r
+    return None
+
+
+def red_social_kb(phone: str, red: str) -> dict:
+    """Кнопки под «вместо фото прислал соцсеть»: открыть профиль / подходит / попросить фото / не писать / карточка."""
+    url = red_url(red)
+    return {"inline_keyboard": [
+        *([[{"text": "🔗 Открыть профиль", "url": url}]] if url else []),
+        [_btn("✅ Подходит, бот продолжает", "red_ok", phone)],
+        [_btn("📸 Попросить фото", "red_foto", phone)],
+        [_btn("🚫 Бот больше не пишет", "block", phone)],
+        [_btn("📇 Карточка", "card", phone)],
+    ]}
+
+
+async def notify_red_social(lead: dict, red: str, espera: bool = True) -> None:
+    """Лид прислал свою соцсеть вместо фото. С 2026-11-27 бот её сам не засчитывает («инст надо подтвердить сначала
+    человеку, чтобы продолжать»): бот ждёт одобрения, решает Аня кнопками (actions.aprobar_red / pedir_foto_tras_red).
+    espera=False — отметка ожидания не записалась (сбой БД): ожидание не обещаем, кнопок решения нет."""
     phone = (lead or {}).get("phone", "")
-    lines = [f"📸 Вместо фото прислал соцсеть: {red}", _lead_name(lead)]
+    perfil = " · ".join(str(x) for x in ((lead or {}).get("age"), (lead or {}).get("profession"),
+                                         (lead or {}).get("city")) if x)
+    lines = [f"📸 Вместо фото прислал соцсеть: {red}", _lead_name(lead) + (f" · {perfil}" if perfil else "")]
+    if espera:
+        lines.append("Бот ждет одобрения. Посмотри профиль: если подходит, нажми «Подходит», и бот продолжит "
+                     "переписку. Если нет, «Попросить фото».")
+        kb = red_social_kb(phone, red) if phone else None
+    else:
+        lines.append("⚠️ Сбой: бот не смог встать на ожидание и на следующее сообщение ответит сам, фото не засчитано. "
+                     "Если профиль подходит, напиши ему сама.")
+        url = red_url(red)
+        kb = {"inline_keyboard": [*([[{"text": "🔗 Открыть профиль", "url": url}]] if url else []),
+                                  [_btn("📇 Карточка", "card", phone)]]} if phone else None
     if phone:
         lines.append(f"👉 {_wa_link(phone, lead)}")
-    await _send_business_alert("\n".join(lines), lead_action_kb(phone) if phone else None, phone=phone)
+    await _send_business_alert("\n".join(lines), kb, phone=phone)
 
 
 async def notify_separado(lead: dict, estado: str) -> None:

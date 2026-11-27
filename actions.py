@@ -267,3 +267,86 @@ async def _add_to_guest_list(phone: str) -> None:
             await escalation.notify_guest_list_issue(lead or {"phone": phone}, "", "error")
         except Exception:
             logger.exception("гостевой список: не смог отправить алерт [%s]", phone)
+
+
+# ===== Соцсеть вместо фото: бот ждёт одобрения (решение владелицы 2026-11-27) =====
+# «инст надо подтвердить сначала человеку, чтобы продолжать»; «не человек включается, а просто бот ждёт одобрения:
+# если админ нажмёт ок, потом дальше ведёт переписку». Бот остаётся главным (mode не трогаем), на текст лида молчит,
+# догоны не шлёт, пока в extra_data.red_pendiente его ник. Фото по-прежнему проверяется: одобренное фото снимает ожидание.
+# Кнопки: Telegram (manager_bot) и CRM (crm_extra_api) — обе сюда.
+
+# этапы до «Подходит»: только с них ставим «Подходит» (назад этап не откатываем)
+_ANTES_DE_FOTO = (None, "new", "qualifying", "photo_pending")
+
+
+def red_pendiente(lead: dict | None) -> str | None:
+    """Ник/ссылка, которую ждут одобрить; None — не ждём (нет отметки или фото уже одобрено).
+    Понимает и строку лида целиком (extra_data), и строку списка CRM (red_pendiente отдельной колонкой)."""
+    lead = lead or {}
+    if lead.get("photo_received"):
+        return None
+    p = lead.get("red_pendiente")
+    if p is None:
+        extra = lead.get("extra_data") if isinstance(lead.get("extra_data"), dict) else {}
+        p = extra.get("red_pendiente")
+    if isinstance(p, str):
+        try:
+            p = json.loads(p)
+        except ValueError:
+            return None
+    return str(p.get("red")) if isinstance(p, dict) and p.get("red") else None
+
+
+async def aprobar_red(phone: str) -> str:
+    """«Подходит»: как одобренное фото — бот продолжает переписку (обычно приглашение на звонок).
+    Итог: ok | manual (одобрено, но чат сейчас ведёт человек — бот не вклинивается) | ya (уже решили: другая кнопка,
+    второй админ, дабл-клик или фото тем временем одобрено) | stop (стоп или клиент агентства) | error (одобрено, но бот
+    не ответил — повтор не поможет, Аня пишет сама) | no_lead. Режим не трогаем: бот и так главный (ждал одобрения)."""
+    import filters
+    lead = await db.get_lead_by_phone(phone)
+    if not lead:
+        return "no_lead"
+    if lead.get("do_not_contact") or await db.is_whitelisted(phone):
+        return "stop"
+    # один атомарный шаг на обе кнопки: снять ожидание (если лид ещё ждёт); сработает только одна
+    if not red_pendiente(lead) or not await db.clear_red_pendiente(phone):
+        return "ya"
+    try:
+        await db.claim_photo_received(phone)
+        if lead.get("funnel_stage") in _ANTES_DE_FOTO:
+            await db.set_funnel_stage(phone, "qualified", meta={"photo": "red_social_ok"})
+        if filters._manual_active(lead):
+            return "manual"
+        lead = await db.get_lead_by_phone(phone) or lead
+        import agente  # ленивый импорт: тяжёлый модуль агента и main нужны только здесь (без циклов импорта)
+        import main
+        await main._run_ai(phone, lead, agente.RED_APROBADA)
+    except Exception as e:
+        logger.exception("соцсеть одобрена, но бот не продолжил [%s]", phone)
+        await escalation.notify_error("actions.aprobar_red", repr(e), phone)
+        return "error"
+    return "ok"
+
+
+async def pedir_foto_tras_red(phone: str) -> str:
+    """«Попросить фото»: ожидание снимаем, бот пишет её фразу и дальше ведёт сам (следующее фото — обычная проверка).
+    Итог: ok | manual (чат ведёт человек — бот не пишет, фото просит человек) | ya | stop | error | no_lead."""
+    import filters
+    lead = await db.get_lead_by_phone(phone)
+    if not lead:
+        return "no_lead"
+    if lead.get("do_not_contact") or await db.is_whitelisted(phone):
+        return "stop"
+    if not red_pendiente(lead) or not await db.clear_red_pendiente(phone):
+        return "ya"
+    if filters._manual_active(lead):
+        return "manual"
+    try:
+        import agente
+        if not await sender.send(phone, [agente.FOTOS_CORTA]):
+            raise RuntimeError("sender.send: 0 сообщений ушло")
+    except Exception as e:
+        logger.exception("просьба о фото после соцсети не ушла [%s]", phone)
+        await escalation.notify_error("actions.pedir_foto_tras_red", repr(e), phone)
+        return "error"
+    return "ok"

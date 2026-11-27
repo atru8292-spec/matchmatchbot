@@ -1,4 +1,4 @@
-import { CalendarClock, Hand, Star } from "lucide-react";
+import { CalendarClock, Hand, Hourglass, Star } from "lucide-react";
 import { StageBadge } from "@/components/ui/StageBadge";
 import { cn } from "@/lib/cn";
 import {
@@ -68,6 +68,9 @@ export function LeadRow({ lead, onOpen, selected }: Props) {
         <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
           <StageBadge stage={lead.funnelStage} label={lead.funnelStageLabel} />
           {reason && <span className="font-medium text-danger">{reason}</span>}
+          {lead.redPendiente && (
+            <span className="inline-flex items-center gap-1 font-medium text-accent-ink"><Hourglass size={12} /> {t("leads.redWait")}</span>
+          )}
           {lead.mode === "manual" && !reason && (
             <span className="inline-flex items-center gap-1 text-muted"><Hand size={12} /> {t("leads.manual")}</span>
           )}

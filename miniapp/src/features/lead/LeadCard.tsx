@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { StageBadge } from "@/components/ui/StageBadge";
 import { cn } from "@/lib/cn";
 import { ApiError, fetchLeadDetail, leadActions, sendMessage } from "@/lib/api";
-import { escalateLabel, initials, isTelegramLead, profileLine } from "@/lib/format";
+import { escalateLabel, initials, isTelegramLead, profileLine, socialUrl } from "@/lib/format";
 import { useMediaQuery, WIDE } from "@/lib/useMediaQuery";
 import { useT } from "@/lib/i18n";
 import type { LeadDetail, LeadMode, LeadPhoto, TimelineItem } from "@/lib/types";
@@ -163,7 +163,7 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
   const reason = escalateLabel(detail.escalateReason);
   const isTg = isTelegramLead(phone);
   const chatLink = isTg ? detail.telegramUrl ?? null : `https://wa.me/${phone.replace(/\D/g, "")}`;
-  // «Отвечает бот / Отвечает менеджер» длинное: на телефоне и в узкой панели — отдельной строкой под именем
+  // «Отвечает бот / Отвечает человек» длинное: на телефоне и в узкой панели — отдельной строкой под именем
   const switchRow = !embedded || Boolean(compact);
 
   const chat = (
@@ -218,6 +218,7 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
       ) : reason ? (
         <Notice tone="danger" icon={<Hand size={15} />} text={t("card.handed", { reason })} />
       ) : null}
+      {detail.redPendiente && !detail.doNotContact && <RedSocialNotice phone={phone} red={detail.redPendiente} />}
       {detail.pendingOutcome && !wide && tab === "chat" && (
         <Notice tone="danger" text={t("card.pendingOutcome")}
                 action={<Button size="sm" onClick={() => setOutcomeOpen(true)}>{t("common.outcome")}</Button>} />
@@ -272,6 +273,39 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
   );
 }
 
+// Вместо фото прислал Instagram — бот ждёт одобрения (решение 2026-11-27): «Подходит» — бот продолжает переписку,
+// «Попросить фото» — бот просит фото. Те же действия, что кнопки в Telegram.
+function RedSocialNotice({ phone, red }: { phone: string; red: string }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const url = socialUrl(red);
+  const m = useMutation({
+    mutationFn: (accion: "ok" | "foto") => leadActions.redSocial(phone, accion),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["lead", phone] });
+      qc.invalidateQueries({ queryKey: ["leads"] });
+    },
+  });
+  const failed = m.isError || m.data?.status === "error";
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-accent-bg px-4 py-2 text-[14px] font-medium text-accent-ink">
+      <span className="min-w-0 basis-full break-words sm:basis-0 sm:flex-1">{failed ? t("card.redError") : t("card.redWait", { red })}</span>
+      <div className="flex w-full items-center gap-2 sm:w-auto">
+        {url && (
+          <a href={url} target="_blank" rel="noreferrer" className="mr-auto text-[13px] font-medium underline underline-offset-2 sm:mr-1">
+            {t("card.redProfile")}
+          </a>
+        )}
+        <Button size="sm" variant="secondary" disabled={m.isPending} onClick={() => m.mutate("foto")}
+                className={url ? undefined : "ml-auto sm:ml-0"}>{t("card.redFoto")}</Button>
+        <Button size="sm" disabled={m.isPending} onClick={() => m.mutate("ok")}>
+          {m.isPending ? <Loader2 size={15} className="animate-spin" /> : t("card.redOk")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function Notice({ tone, text, icon, action }: { tone: "danger"; text: string; icon?: React.ReactNode; action?: React.ReactNode }) {
   return (
     <div className={cn("flex items-center gap-2 border-b border-line px-4 py-2 text-[14px] font-medium",
@@ -283,7 +317,7 @@ function Notice({ tone, text, icon, action }: { tone: "danger"; text: string; ic
   );
 }
 
-// Кто отвечает лиду: бот или менеджер (бот в этом чате молчит). Словами — «Бот / Вручную» было непонятно (2026-11-27).
+// Кто отвечает лиду: бот или человек (бот в этом чате молчит). Словами — «Бот / Вручную» было непонятно (2026-11-27).
 function ModeSwitch({ mode, disabled, onChange, full }: { mode: LeadMode; disabled?: boolean; onChange: (m: LeadMode) => void; full?: boolean }) {
   const t = useT();
   return (
