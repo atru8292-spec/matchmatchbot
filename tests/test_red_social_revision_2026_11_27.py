@@ -398,3 +398,51 @@ async def test_crm_endpoint_unknown_action_404():
     with pytest.raises(HTTPException) as e:
         await crm_extra_api.red_social_decision("5215512345678", "borrar", user={})
     assert e.value.status_code == 404
+
+
+# ── напоминание Ане, если не нажала за 3 часа (только днём по Мехико) ──
+
+import scheduler  # noqa: E402
+from datetime import datetime, timezone  # noqa: E402
+
+DIA = datetime(2026, 11, 27, 18, 0, tzinfo=timezone.utc)       # 12:00 в Мехико
+NOCHE = datetime(2026, 11, 28, 8, 0, tzinfo=timezone.utc)      # 02:00 в Мехико
+
+
+@pytest.mark.asyncio
+async def test_reminder_once_with_buttons_in_daytime(monkeypatch):
+    lead = {"phone": "wa_1", "name": "Juan", "extra_data": {"red_pendiente": {"red": "@juan.perez",
+                                                                              "at": "2026-11-27T13:00:00+00:00"}}}
+    monkeypatch.setattr(db, "red_pendientes_para_recordar", AsyncMock(return_value=[lead]))
+    mark = AsyncMock(); monkeypatch.setattr(db, "mark_red_recordado", mark)
+    send = AsyncMock(); monkeypatch.setattr(escalation, "_send_business_alert", send)
+    assert await scheduler.run_red_social_reminders(DIA) == 1
+    text, kb = send.await_args.args[0], send.await_args.args[1]
+    assert text.startswith("⏰ Уже 5 ч ждет одобрения") and "@juan.perez" in text and "—" not in text
+    assert any("red_ok" in (b.get("callback_data") or "") for row in kb["inline_keyboard"] for b in row)
+    mark.assert_awaited_once_with("wa_1")
+
+
+@pytest.mark.asyncio
+async def test_reminder_not_at_night(monkeypatch):
+    q = AsyncMock(return_value=[]); monkeypatch.setattr(db, "red_pendientes_para_recordar", q)
+    assert await scheduler.run_red_social_reminders(NOCHE) == 0
+    q.assert_not_awaited()
+
+
+def test_reminder_query_once_not_clients_and_manual_invites_skip_waiting():
+    import inspect
+    src = inspect.getsource(db.red_pendientes_para_recordar)
+    assert "recordado" in src and "bot_whitelist" in src and "photo_received IS NOT TRUE" in src
+    assert "red_pendiente" in inspect.getsource(db.event_lead_candidates)
+
+
+@pytest.mark.asyncio
+async def test_tick_reminds_even_when_paused(monkeypatch):
+    rem = AsyncMock(return_value=0); monkeypatch.setattr(scheduler, "run_red_social_reminders", rem)
+    monkeypatch.setattr(scheduler, "_bot_paused", AsyncMock(return_value=True))
+    monkeypatch.setattr(scheduler, "run_pause_digest", AsyncMock())
+    import tech_report
+    monkeypatch.setattr(tech_report, "run", AsyncMock())
+    await scheduler.tick()
+    rem.assert_awaited_once()

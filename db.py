@@ -791,6 +791,8 @@ async def event_lead_candidates(limit: int = 200) -> list[dict]:
             f"LEFT JOIN bot_whitelist w ON {_WL_JOIN} "
             "WHERE l.selected_service = 'event' AND COALESCE(l.do_not_contact, false) = false "
             "  AND w.phone IS NULL "
+            # ждёт одобрения своей соцсети вместо фото — ссылку на билет не шлём и руками (2026-11-27)
+            "  AND (l.extra_data->'red_pendiente' IS NULL OR l.photo_received IS TRUE) "
             "ORDER BY l.funnel_stage, l.name LIMIT $1",
             limit,
         )
@@ -1267,6 +1269,34 @@ async def clear_red_pendiente(phone: str) -> bool:
         return row is not None
     except Exception:
         logger.exception("clear_red_pendiente failed: phone=%s", phone)
+        raise
+
+
+async def red_pendientes_para_recordar(hours: int, limit: int = 20) -> list[dict]:
+    """Ждут одобрения соцсети дольше hours часов, напоминания Ане ещё не было (2026-11-27). Не стоп, не клиенты."""
+    try:
+        rows = await _get_pool().fetch(
+            "SELECT l.phone, l.whatsapp_name, l.name, l.age, l.profession, l.city, l.extra_data "
+            f"FROM leads l WHERE l.extra_data ? 'red_pendiente' AND l.photo_received IS NOT TRUE "
+            "  AND COALESCE(l.do_not_contact, false) = false "
+            "  AND l.extra_data->'red_pendiente'->>'recordado' IS NULL "
+            "  AND (l.extra_data->'red_pendiente'->>'at')::timestamptz <= now() - make_interval(hours => $1) "
+            f"  AND NOT EXISTS (SELECT 1 FROM bot_whitelist w WHERE {_WL_JOIN}) "
+            "ORDER BY l.extra_data->'red_pendiente'->>'at' LIMIT $2", hours, limit)
+    except Exception:
+        logger.exception("red_pendientes_para_recordar failed")
+        raise
+    return [dict(r) for r in rows]
+
+
+async def mark_red_recordado(phone: str) -> None:
+    """Напоминание Ане про ожидание соцсети отправлено — второй раз не шлём."""
+    try:
+        await _get_pool().execute(
+            "UPDATE leads SET extra_data = jsonb_set(extra_data, '{red_pendiente,recordado}', to_jsonb(now())) "
+            "WHERE phone = $1 AND extra_data ? 'red_pendiente'", phone)
+    except Exception:
+        logger.exception("mark_red_recordado failed: phone=%s", phone)
         raise
 
 

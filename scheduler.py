@@ -523,6 +523,37 @@ async def run_memory_summaries(limit: int = 5) -> int:
     return await ai_conversation.refresh_stale_summaries(limit=limit)
 
 
+# ===== Соцсеть вместо фото: напоминание Ане (2026-11-27) =====
+# Бот ждёт её «Подходит» / «Попросить фото» и лиду не пишет. Не нажала за RED_RECORDAR_HORAS — одно напоминание
+# с теми же кнопками, только днём по Мехико (ночью не будим: напомним утром). Лиду ничего — поэтому и на паузе.
+RED_RECORDAR_HORAS = 3
+RED_RECORDAR_DESDE, RED_RECORDAR_HASTA = 9, 21
+
+
+async def run_red_social_reminders(now: datetime | None = None) -> int:
+    """Напомнить Ане про лидов, которые ждут одобрения соцсети. Вернуть число напоминаний."""
+    now = now or datetime.now(timezone.utc)
+    if not (RED_RECORDAR_DESDE <= now.astimezone(CDMX_TZ).hour < RED_RECORDAR_HASTA):
+        return 0
+    n = 0
+    for lead in await db.red_pendientes_para_recordar(RED_RECORDAR_HORAS):
+        red = actions.red_pendiente(lead)
+        if not red:
+            continue
+        p = (lead.get("extra_data") or {}).get("red_pendiente") or {}
+        try:
+            at = datetime.fromisoformat(str(p.get("at")).replace("Z", "+00:00"))
+            horas = max(RED_RECORDAR_HORAS, int((now - at).total_seconds() // 3600))
+        except (TypeError, ValueError):
+            horas = RED_RECORDAR_HORAS
+        await escalation.notify_red_social(lead, red, horas=horas)
+        await db.mark_red_recordado(lead["phone"])
+        n += 1
+    if n:
+        logger.info("напоминание про соцсеть вместо фото: %d лидов", n)
+    return n
+
+
 async def tick() -> None:
     """Один проход планировщика. Сбой любой части → лог + technical-алерт, не роняет цикл."""
     # Техсводка админам (расход OpenAI, сроки фактов, описание ивента) — и на паузе: лидам ничего не уходит
@@ -532,6 +563,12 @@ async def tick() -> None:
     except Exception as e:
         logger.exception("tech_report.run упал")
         await escalation.notify_error("scheduler.tech_report", repr(e))
+    # Напоминание Ане про соцсеть вместо фото — лиду ничего, поэтому и на паузе
+    try:
+        await run_red_social_reminders()
+    except Exception as e:
+        logger.exception("run_red_social_reminders упал")
+        await escalation.notify_error("scheduler.red_social", repr(e))
     # Глобальная пауза (тех. режим): не шлём НИЧЕГО проактивно (догоны/напоминания) всем лидам.
     # Только сводка админам о том, кто писал на паузе (лидам ничего не уходит).
     if await _bot_paused():

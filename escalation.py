@@ -465,14 +465,17 @@ def red_social_kb(phone: str, red: str) -> dict:
     ]}
 
 
-async def notify_red_social(lead: dict, red: str, espera: bool = True) -> None:
+async def notify_red_social(lead: dict, red: str, espera: bool = True, horas: int | None = None) -> None:
     """Лид прислал свою соцсеть вместо фото. С 2026-11-27 бот её сам не засчитывает («инст надо подтвердить сначала
     человеку, чтобы продолжать»): бот ждёт одобрения, решает Аня кнопками (actions.aprobar_red / pedir_foto_tras_red).
-    espera=False — отметка ожидания не записалась (сбой БД): ожидание не обещаем, кнопок решения нет."""
+    espera=False — отметка ожидания не записалась (сбой БД): ожидание не обещаем, кнопок решения нет.
+    horas — напоминание планировщика: лид ждёт уже столько часов, кнопки те же."""
     phone = (lead or {}).get("phone", "")
     perfil = " · ".join(str(x) for x in ((lead or {}).get("age"), (lead or {}).get("profession"),
                                          (lead or {}).get("city")) if x)
-    lines = [f"📸 Вместо фото прислал соцсеть: {red}", _lead_name(lead) + (f" · {perfil}" if perfil else "")]
+    head = (f"⏰ Уже {horas} ч ждет одобрения. Вместо фото прислал соцсеть: {red}" if horas
+            else f"📸 Вместо фото прислал соцсеть: {red}")
+    lines = [head, _lead_name(lead) + (f" · {perfil}" if perfil else "")]
     if espera:
         lines.append("Бот ждет одобрения. Посмотри профиль: если подходит, нажми «Подходит», и бот продолжит "
                      "переписку. Если нет, «Попросить фото».")
