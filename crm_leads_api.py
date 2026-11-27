@@ -25,12 +25,12 @@ router = APIRouter(prefix="/api/mini", tags=["crm-leads"])
 # Колонки воронки: ключ, подпись, этап при переносе сюда, какие этапы показываем
 PIPELINE = (
     ("new", "Новые", "qualifying", ("new", "qualifying")),
-    ("photo", "Жду фото", "photo_pending", ("photo_pending",)),
-    ("qualified", "Прошёл проверку", "qualified", ("qualified",)),
-    ("pitched", "Показала цену", "pitched", ("pitched",)),
-    ("call", "Созвон", "videocall_set", ("videocall_set",)),
-    ("bought", "Купил", "client_agency", ("client_agency", "event_attended")),
-    ("lost", "Не купил", "lost", ("lost",)),
+    ("photo", "Ждём фото", "photo_pending", ("photo_pending",)),
+    ("qualified", "Подходят", "qualified", ("qualified",)),
+    ("pitched", "Узнали цену", "pitched", ("pitched",)),
+    ("call", "Созвон назначен", "videocall_set", ("videocall_set",)),
+    ("bought", "Купили", "client_agency", ("client_agency", "event_attended")),
+    ("lost", "Не купили", "lost", ("lost",)),
 )
 
 # is_single ставим только по ясному слову и без отрицания («sin pareja», «no casado» — не трогаем)

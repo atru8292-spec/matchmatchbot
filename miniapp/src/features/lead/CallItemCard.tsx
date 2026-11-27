@@ -4,7 +4,7 @@ import { addTask } from "@/lib/api";
 import { Loader2, Phone } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
-import { formatClock } from "@/lib/format";
+import { formatClock, dueInDaysCdmx } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import type { CallOutcome, TimelineItem } from "@/lib/types";
 import { CallSummaryView, OUTCOME_TONE, OutcomeDialog, TranscriptButton, outcomeLabel } from "@/features/calls/callUi";
@@ -22,8 +22,7 @@ export function CallItemCard({ item, phone }: { item: CallItem; phone: string })
   const taskM = useMutation({
     mutationFn: () => {
       const f = item.summary!.followUp!;
-      const due = new Date(); due.setDate(due.getDate() + f.inDays); due.setHours(18, 0, 0, 0);
-      return addTask(phone, { title: f.text, dueAt: due.toISOString() });
+      return addTask(phone, { title: f.text, dueAt: dueInDaysCdmx(f.inDays) });
     },
     onSuccess: () => { setFollowUpDone(true); qc.invalidateQueries({ queryKey: ["lead", phone] }); qc.invalidateQueries({ queryKey: ["tasks"] }); },
   });
@@ -81,7 +80,8 @@ export function CallItemCard({ item, phone }: { item: CallItem; phone: string })
           )}
         </div>
       )}
-      <OutcomeDialog phone={phone} callId={id} open={outcome} onOpenChange={setOutcome} preset={preset} />
+      <OutcomeDialog phone={phone} callId={id} open={outcome} onOpenChange={setOutcome} preset={preset}
+                     followUp={followUpDone ? null : item.summary?.followUp ?? null} onTask={() => setFollowUpDone(true)} />
     </div>
   );
 }

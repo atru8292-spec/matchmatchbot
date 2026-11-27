@@ -6,10 +6,11 @@ import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { fetchBrief, fetchCallItem, fetchLeadDetail, leadActions, setCallOutcome, uploadCallRecording } from "@/lib/api";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { callWhen, formatClock, profileLine } from "@/lib/format";
+import { callWhen, dueInDaysCdmx, formatClock, profileLine } from "@/lib/format";
 import { tr, useT, type Key } from "@/lib/i18n";
 import { stageName } from "@/lib/stages";
 import type { CallOutcome, CallSummary, LeadDetail } from "@/lib/types";
+import { HANDLERS } from "@/lib/team";
 
 // Итоги созвона в порядке показа → ключ подписи (словарь i18n).
 const OUTCOME_KEY: Record<CallOutcome, Key> = {
@@ -104,26 +105,67 @@ function isClientCached(qc: ReturnType<typeof useQueryClient>, phone: string): b
 }
 
 // ===== Итог созвона =====
-export function OutcomeDialog({ phone, callId, open, onOpenChange, preset }: {
+// «Что дальше» по итогу (шаг 7, 2026-11-27): задача по умолчанию и через сколько дней.
+// «Не купил» → предложить ивент (лестница сервис → ивент → курсы). Купил — задача выключена.
+const NEXT: Record<CallOutcome, { key: Key; days: number; on: boolean }> = {
+  thinking: { key: "next.thinking", days: 3, on: true },
+  no_show: { key: "next.no_show", days: 1, on: true },
+  rescheduled: { key: "next.rescheduled", days: 1, on: true },
+  not_bought: { key: "next.not_bought", days: 7, on: true },
+  bought: { key: "next.bought", days: 1, on: false },
+};
+const DAYS = [1, 3, 7] as const;
+const REASONS: Key[] = ["why.expensive", "why.notNow", "why.far", "why.other"];
+
+const dueIn = dueInDaysCdmx;
+
+export function OutcomeDialog({ phone, callId, open, onOpenChange, preset, followUp, onTask, callAssignee }: {
   phone: string; callId?: number | null; open: boolean; onOpenChange: (o: boolean) => void;
   preset?: CallOutcome | null;    // уже выбранный итог (из разбора «Похоже: думает» → «Отметить»)
+  followUp?: { text: string; inDays: number } | null;   // задача из разбора записи — подставляем её
+  onTask?: () => void;            // задача создана (разбор прячет свою кнопку «Создать»)
+  callAssignee?: string | null;   // кто вёл созвон (из списка созвонов, когда карточки лида нет в кэше)
 }) {
   const t = useT();
   const qc = useQueryClient();
   const refresh = useRefreshCalls(phone);
+  const lead = qc.getQueryData<LeadDetail>(["lead", phone]);
   const [askClient, setAskClient] = useState(false);
   const [outcome, setOutcome] = useState<CallOutcome | null>(preset ?? null);
-  useEffect(() => { if (open) setOutcome(preset ?? null); }, [open, preset]);
   const [reason, setReason] = useState("");
   const [amount, setAmount] = useState("");
+  const [taskOn, setTaskOn] = useState(false);
+  const [taskTitle, setTaskTitle] = useState("");
+  const [taskDays, setTaskDays] = useState<number>(3);
+  const [assignee, setAssignee] = useState<string | null>(null);
+  // выбрали итог → подставить задачу по умолчанию (из разбора записи — если есть)
+  const pick = (o: CallOutcome | null) => {
+    setOutcome(o);
+    if (!o) return;
+    const n = NEXT[o];
+    const fromCall = followUp && o !== "bought" ? followUp : null;
+    setTaskOn(n.on);
+    setTaskTitle(fromCall ? fromCall.text : t(n.key));
+    setTaskDays(fromCall ? fromCall.inDays : n.days);
+  };
+  useEffect(() => {
+    if (!open) return;
+    pick(preset ?? null);
+    const team = HANDLERS as readonly string[];
+    const who = [callAssignee, lead?.videocallAssignee, lead?.owner].find((x) => x && team.includes(x)) ?? null;
+    setAssignee(who);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, preset]);
   const m = useMutation({
     mutationFn: () => setCallOutcome(phone, {
       outcome: outcome!, callId,
       reason: reason.trim() || undefined,
       amount: parseAmount(amount),
+      task: taskOn && taskTitle.trim() ? { title: taskTitle.trim(), dueAt: dueIn(taskDays), assignee } : null,
     }),
     onSuccess: () => {
       refresh();
+      if (taskOn && taskTitle.trim()) { qc.invalidateQueries({ queryKey: ["tasks"] }); onTask?.(); }
       const ask = outcome === "bought" && !isClientCached(qc, phone);
       setOutcome(null); setReason(""); setAmount("");
       if (ask) setAskClient(true);          // окно закроем после ответа про клиентов
@@ -137,7 +179,7 @@ export function OutcomeDialog({ phone, callId, open, onOpenChange, preset }: {
     <Modal open={open} onOpenChange={onOpenChange} title={t("outcome.title")}>
       <div className="grid grid-cols-2 gap-2">
         {OUTCOMES.map((o) => (
-          <button key={o} onClick={() => setOutcome(o)} aria-pressed={outcome === o}
+          <button key={o} onClick={() => pick(o)} aria-pressed={outcome === o}
                   className={cn("h-11 rounded-control border text-[15px] font-medium transition-colors duration-150 ease-standard",
                                 o === "bought" && "col-span-2",
                                 outcome === o ? "border-primary bg-primary text-on-primary" : "border-line bg-surface text-ink hover:bg-elevated")}>
@@ -159,6 +201,49 @@ export function OutcomeDialog({ phone, callId, open, onOpenChange, preset }: {
                  placeholder={outcome === "not_bought" ? t("common.whyPh") : ""}
                  className="h-11 w-full rounded-control border border-line bg-paper px-3 text-[15px] outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/20" />
         </label>
+      )}
+      {outcome === "not_bought" && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {REASONS.map((k) => (
+            <button key={k} type="button" onClick={() => setReason(t(k))} aria-pressed={reason === t(k)}
+                    className={cn("h-7 rounded-full border px-2.5 text-[13px]", reason === t(k) ? "border-ink bg-ink text-paper" : "border-line text-ink hover:border-ink/40")}>
+              {t(k)}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* что дальше: задача сразу с итогом */}
+      {outcome && (
+        <section className="mt-5 rounded-control border border-line bg-paper p-3">
+          <label className="flex items-center gap-2 text-[14px] font-medium text-ink">
+            <input type="checkbox" checked={taskOn} onChange={(e) => setTaskOn(e.target.checked)} className="h-4 w-4 accent-[oklch(var(--color-primary))]" />
+            {t("next.title")}
+          </label>
+          {taskOn && (
+            <div className="mt-2.5 space-y-2.5">
+              <input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} aria-label={t("next.task")}
+                     className="h-10 w-full rounded-control border border-line bg-surface px-3 text-[15px] outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/20" />
+              <div className="flex flex-wrap items-center gap-1.5">
+                {Array.from(new Set([...DAYS, taskDays])).sort((a, b) => a - b).map((d) => (
+                  <button key={d} type="button" onClick={() => setTaskDays(d)} aria-pressed={taskDays === d}
+                          className={cn("h-7 rounded-full border px-2.5 text-[13px]", taskDays === d ? "border-ink bg-ink text-paper" : "border-line text-ink hover:border-ink/40")}>
+                    {d === 1 ? t("time.tomorrow") : t("next.inDays", { n: d })}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-[13px] text-muted">{t("next.who")}</span>
+                {HANDLERS.map((n) => (
+                  <button key={n} type="button" onClick={() => setAssignee(assignee === n ? null : n)} aria-pressed={assignee === n}
+                          className={cn("h-7 rounded-full border px-2.5 text-[13px]", assignee === n ? "border-primary bg-primary/10 text-primary" : "border-line text-muted hover:text-ink")}>
+                    {n}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
       )}
       {m.isError && <p role="alert" className="mt-3 text-sm text-danger">{t("outcome.saveFailed")}</p>}
       <div className="mt-5 flex justify-end gap-2">

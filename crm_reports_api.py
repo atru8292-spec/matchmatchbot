@@ -53,9 +53,9 @@ def build_report(raw: dict, trend: list[dict], month: str) -> dict:
         "leads": {"total": total, "whatsapp": total - tg, "telegram": tg},
         "funnel": [
             {"key": "leads", "label": "Новые лиды", "value": total},
-            {"key": "qualified", "label": "Прошли анкету", "value": int(reached.get("qualified", 0))},
+            {"key": "qualified", "label": "Подходят", "value": int(reached.get("qualified", 0))},
             {"key": "pitched", "label": "Узнали цену", "value": int(reached.get("pitched", 0))},
-            {"key": "call", "label": "Записались на созвон", "value": int(reached.get("videocall_set", 0))},
+            {"key": "call", "label": "Созвон назначен", "value": int(reached.get("videocall_set", 0))},
             {"key": "held", "label": "Созвон прошёл", "value": held},
             {"key": "bought", "label": "Купили", "value": bought},
         ],

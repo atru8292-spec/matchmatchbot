@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { cn } from "@/lib/cn";
+import { PageHeader } from "@/components/PageHeader";
 import { useT } from "@/lib/i18n";
 import { LeadCard } from "@/features/lead/LeadCard";
 import { LeadsScreen } from "./LeadsScreen";
@@ -21,22 +21,17 @@ export function LeadsWorkspace({ openPhone, onOpen, onClose, userName }: {
   const [mode, setModeState] = useState<Mode>(readMode);
   const setMode = (m: Mode) => { setModeState(m); try { localStorage.setItem(KEY, m); } catch { /* приватный режим */ } };
 
-  const switcher = (
-    <div role="tablist" className="flex gap-1 rounded-control bg-elevated p-1">
-      {([["inbox", "ws.inbox"], ["table", "ws.table"], ["board", "ws.board"]] as const).map(([m, labelKey]) => (
-        <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)}
-                className={cn("h-8 rounded-[0.5rem] px-3.5 text-[13px] font-medium transition-colors duration-150 ease-standard",
-                              mode === m ? "bg-surface text-ink shadow-soft" : "text-muted hover:text-ink")}>
-          {t(labelKey)}
-        </button>
-      ))}
-    </div>
+  // шапка как на других страницах: «Лиды» и вкладки-виды (2026-11-27)
+  const header = (
+    <PageHeader<Mode> bleed title={t("nav.leads")}
+                      tabs={[{ id: "inbox", label: t("ws.inbox") }, { id: "table", label: t("ws.table") }, { id: "board", label: t("ws.board") }]}
+                      tab={mode} onTab={setMode} />
   );
 
   if (mode === "inbox") {
     return (
       <div className="flex h-full flex-col">
-        <div className="flex items-center gap-4 border-b border-line px-5 py-2.5">{switcher}</div>
+        {header}
         <div className="flex min-h-0 flex-1">
           <div className="w-[360px] shrink-0 overflow-y-auto border-r border-line 2xl:w-[400px]">
             <LeadsScreen onOpenLead={onOpen} selected={openPhone} hideTitle />
@@ -52,10 +47,7 @@ export function LeadsWorkspace({ openPhone, onOpen, onClose, userName }: {
 
   return (
     <div className="relative flex h-full flex-col">
-      <div className="flex items-center gap-4 border-b border-line px-5 py-2.5">
-        <h1 className="text-xl text-ink">{t("nav.leads")}</h1>
-        {switcher}
-      </div>
+      {header}
       <div className="min-h-0 flex-1">
         {mode === "table" ? <LeadsTable onOpen={onOpen} selected={openPhone} userName={userName} />
           : <PipelineBoard onOpen={onOpen} selected={openPhone} />}

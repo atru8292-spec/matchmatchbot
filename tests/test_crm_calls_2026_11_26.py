@@ -1029,3 +1029,63 @@ class TestTimeline:
         tl = client.get(f"/api/mini/lead/{PHONE}/history").json()["timeline"]
         assert [i["kind"] for i in tl] == ["task", "call"]
         assert lc.await_args.args == (PHONE,) and lt.await_args.args == (PHONE,)
+
+
+# ───────────────────────── шаг 7: «что дальше» вместе с итогом (2026-11-27) ─────────────────────────
+
+class TestOutcomeFollowUp:
+    _mocks = TestOutcome._mocks
+
+    def _task(self, monkeypatch):
+        mk = AsyncMock(side_effect=lambda phone, title, **kw: _task_row(title=title, assignee=kw.get("assignee"),
+                                                                        due_at=kw.get("due_at"), source=kw.get("source")))
+        monkeypatch.setattr(db, "create_lead_task", mk)
+        return mk
+
+    def test_task_on_call_assignee(self, client, monkeypatch):
+        self._mocks(monkeypatch, _lead(extra_data={"videocall_assignee": "Рита", "owner": "Аня"}))
+        mk = self._task(monkeypatch)
+        r = client.post(f"/api/mini/lead/{PHONE}/calls/outcome", json={
+            "outcome": "thinking", "task": {"title": " Узнать, что решил ", "dueAt": "2026-11-30T18:00:00"}})
+        assert r.status_code == 200, r.text
+        assert mk.await_args.args == (PHONE, "Узнать, что решил")
+        kw = mk.await_args.kwargs
+        assert kw["assignee"] == "Рита" and kw["source"] == "call" and kw["created_by"] == "Аня"
+        assert kw["due_at"].isoformat().startswith("2026-11-30T18:00:00")    # без пояса — Мехико
+        assert r.json()["task"]["title"] == "Узнать, что решил"
+
+    def test_task_falls_back_to_owner_and_skips_unknown(self, client, monkeypatch):
+        self._mocks(monkeypatch, _lead(extra_data={"videocall_assignee": "Мила", "owner": "Аня"}))
+        mk = self._task(monkeypatch)
+        client.post(f"/api/mini/lead/{PHONE}/calls/outcome", json={"outcome": "no_show", "task": {"title": "Перенести"}})
+        assert mk.await_args.kwargs["assignee"] == "Аня"      # Милы в команде больше нет → кто ведёт лида
+
+    def test_without_task_nothing_created(self, client, monkeypatch):
+        self._mocks(monkeypatch, _lead())
+        mk = self._task(monkeypatch)
+        r = client.post(f"/api/mini/lead/{PHONE}/calls/outcome", json={"outcome": "bought"})
+        assert r.status_code == 200 and r.json()["task"] is None
+        mk.assert_not_awaited()
+
+    @pytest.mark.parametrize("task", [{"title": "  "}, {"title": "x", "dueAt": "вчера"}, {"title": "x", "assignee": "Арина"}])
+    def test_bad_task_422_before_writes(self, client, monkeypatch, task):
+        m = self._mocks(monkeypatch, _lead())
+        mk = self._task(monkeypatch)
+        r = client.post(f"/api/mini/lead/{PHONE}/calls/outcome", json={"outcome": "thinking", "task": task})
+        assert r.status_code == 422
+        mk.assert_not_awaited()
+        m["create"].assert_not_awaited()
+        m["update"].assert_not_awaited()
+
+
+def test_follow_up_task_failure_keeps_outcome(client, monkeypatch):
+    """Задача не создалась — итог уже сохранён: 200, taskFailed, техалерт (ревью 2026-11-27)."""
+    TestOutcome._mocks(None, monkeypatch, _lead())
+    monkeypatch.setattr(db, "create_lead_task", AsyncMock(side_effect=RuntimeError("db down")))
+    alert = AsyncMock()
+    import escalation
+    monkeypatch.setattr(escalation, "notify_error", alert)
+    r = client.post(f"/api/mini/lead/{PHONE}/calls/outcome", json={"outcome": "thinking", "task": {"title": "Узнать"}})
+    assert r.status_code == 200
+    assert r.json()["task"] is None and r.json()["taskFailed"] is True
+    assert alert.await_args.args[0] == "crm_calls_api.follow_up_task"

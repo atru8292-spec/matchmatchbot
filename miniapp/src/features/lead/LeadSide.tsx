@@ -5,7 +5,7 @@ import { CalendarClock, Check, ClipboardList, Plus } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { addTask, doneTask, setOwner } from "@/lib/api";
-import { callWhen } from "@/lib/format";
+import { callWhen, dueInDaysCdmx } from "@/lib/format";
 import { locale, useT, type Key } from "@/lib/i18n";
 import type { LeadDetail, TimelineItem } from "@/lib/types";
 import { OutcomeDialog, PrepDialog, UploadRecording } from "@/features/calls/callUi";
@@ -107,12 +107,7 @@ const DUE: { labelKey: Key; days: number }[] = [
   { labelKey: "time.today", days: 0 }, { labelKey: "time.tomorrow", days: 1 }, { labelKey: "due.in3", days: 3 }, { labelKey: "due.week", days: 7 },
 ];
 
-function dueAt(days: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  d.setHours(18, 0, 0, 0);
-  return d.toISOString();
-}
+const dueAt = dueInDaysCdmx;   // 18:00 по Мехико
 
 function TasksBlock({ lead }: { lead: LeadDetail }) {
   const t = useT();

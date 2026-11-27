@@ -194,7 +194,7 @@ class TestNotifyEscalation:
         text = send_mock.call_args.args[2]
         assert "🤍 Клиент готов к следующему шагу" in text
         assert "Carlos" in text
-        assert "Показала цену" in text   # stage_label("pitched")
+        assert "Узнал цену" in text   # stage_label("pitched")
         assert "Хочет записаться" in text
         assert "Quiero agendar" in text
         assert "https://wa.me/79635378880" in text
@@ -209,7 +209,7 @@ class TestNotifyEscalation:
         await escalation.notify_escalation(_lead(funnel_stage="pitched"), "", "last msg")
 
         text = send_mock.call_args.args[2]
-        assert "Стадия: Показала цену" in text
+        assert "Стадия: Узнал цену" in text
         assert " → " not in text
 
     async def test_no_throttle_two_calls_sends_twice(self, monkeypatch):

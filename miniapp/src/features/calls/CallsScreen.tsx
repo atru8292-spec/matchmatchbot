@@ -36,7 +36,7 @@ export function CallsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
   const t = useT();
   const { data, isPending, isError, refetch } = useQuery({ queryKey: ["calls"], queryFn: fetchCalls, refetchInterval: 30_000 });
   const [prep, setPrep] = useState<string | null>(null);
-  const [outcome, setOutcome] = useState<{ phone: string; callId?: number | null } | null>(null);
+  const [outcome, setOutcome] = useState<{ phone: string; callId?: number | null; assignee?: string | null } | null>(null);
   const [tabState, setTab] = useState<CallsTab | null>(null);
 
   const groups: { title: string; items: CallItem[] }[] = [];
@@ -65,7 +65,7 @@ export function CallsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
       />
       <div className="px-4 lg:px-0">
         {tab === "past" ? (
-          <PastCalls onOpenLead={onOpenLead} onOutcome={(phone, callId) => setOutcome({ phone, callId })} />
+          <PastCalls onOpenLead={onOpenLead} onOutcome={(phone, callId, assignee) => setOutcome({ phone, callId, assignee })} />
         ) : isPending ? (
           <div className="mt-4 space-y-2">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-16 w-full rounded-card" />)}</div>
         ) : isError ? (
@@ -77,7 +77,7 @@ export function CallsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
                 <li key={c.phone + c.at} className="px-4 py-3">
                   <Row c={c} onOpen={() => onOpenLead(c.phone)} timeLabel={time(c.at)} dayLabel={dayTitle(c.at)} />
                   <div className="mt-2.5 flex flex-wrap items-center gap-2 pl-[72px]">
-                    <Button size="sm" onClick={() => setOutcome({ phone: c.phone, callId: c.callId })}>{t("common.outcome")}</Button>
+                    <Button size="sm" onClick={() => setOutcome({ phone: c.phone, callId: c.callId, assignee: c.assignee })}>{t("common.outcome")}</Button>
                     {c.recordingStatus === "done" ? (
                       <span className="text-[13px] text-success">{t("calls.recDone")}</span>
                     ) : c.recordingStatus === "processing" ? (
@@ -112,7 +112,7 @@ export function CallsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
       </div>
       {prep && <PrepDialog phone={prep} open onOpenChange={(o) => !o && setPrep(null)} />}
       {outcome && (
-        <OutcomeDialog phone={outcome.phone} callId={outcome.callId} open onOpenChange={(o) => !o && setOutcome(null)} />
+        <OutcomeDialog phone={outcome.phone} callId={outcome.callId} callAssignee={outcome.assignee} open onOpenChange={(o) => !o && setOutcome(null)} />
       )}
     </div>
   );
@@ -121,7 +121,7 @@ export function CallsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
 const dateShort = (iso: string) => new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short", timeZone: CDMX });
 
 // «Прошедшие»: таблица на компьютере, список на телефоне. Без итога — кнопка «Итог» прямо в строке.
-function PastCalls({ onOpenLead, onOutcome }: { onOpenLead: (phone: string) => void; onOutcome: (phone: string, callId: number | null) => void }) {
+function PastCalls({ onOpenLead, onOutcome }: { onOpenLead: (phone: string) => void; onOutcome: (phone: string, callId: number | null, assignee: string | null) => void }) {
   const t = useT();
   const desktop = useMediaQuery(DESKTOP);
   const [pages, setPages] = useState(1);
@@ -147,7 +147,7 @@ function PastCalls({ onOpenLead, onOutcome }: { onOpenLead: (phone: string) => v
   const result = (c: PastCall) => c.outcome ? (
     <span className={cn("inline-flex rounded-full px-2 py-0.5 text-[12px] font-medium", OUTCOME_TONE[c.outcome])}>{outcomeLabel(c.outcome)}</span>
   ) : (
-    <Button size="sm" variant="secondary" onClick={(e) => { e.stopPropagation(); onOutcome(c.phone, c.callId); }}>{t("common.outcome")}</Button>
+    <Button size="sm" variant="secondary" onClick={(e) => { e.stopPropagation(); onOutcome(c.phone, c.callId, c.assignee); }}>{t("common.outcome")}</Button>
   );
   const rec = (c: PastCall) => c.recordingStatus === "done"
     ? <span className="inline-flex items-center gap-1 text-[13px] text-ink"><FileAudio size={14} className="text-muted" />{c.durationSec ? t("calls.min", { n: Math.max(1, Math.round(c.durationSec / 60)) }) : t("calls.recShort")}</span>

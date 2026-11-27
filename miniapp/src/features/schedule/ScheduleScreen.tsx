@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/PageHeader";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Clock, CloudOff } from "lucide-react";
@@ -22,9 +23,7 @@ export function ScheduleScreen() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="sticky top-0 z-10 border-b border-line bg-paper/90 px-4 py-3 backdrop-blur">
-        <h1 className="text-xl text-ink">{t("sched.title")}</h1>
-      </header>
+      <PageHeader title={t("nav.schedule")} />
       {isPending ? (
         <FormSkeleton />
       ) : isError || !data ? (

@@ -153,7 +153,7 @@ async def test_main_english_from_paid_guest_no_paid_alert(monkeypatch):
 def test_alert_text_format():
     import inspect
     src = inspect.getsource(escalation.notify_guest_paid)
-    assert "ℹ️ Гость ивента (оплатил) написал, бот молчит. Ответь ему сам(а)" in src
+    assert "ℹ️ Купил билет на ивент и написал, бот молчит. Ответь ему сам(а)" in src   # этап «Купил билет», 2026-11-27
     assert "lead_action_kb" in src and "also_dev=True" in src and "[:200]" in src
 
 

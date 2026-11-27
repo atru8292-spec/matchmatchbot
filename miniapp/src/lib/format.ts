@@ -120,3 +120,12 @@ export function escalateLabel(reason: string | null): string | null {
   if (!reason) return null;
   return ESCALATE[reason] ? tr(ESCALATE[reason]) : reason;
 }
+
+/** Срок задачи «через N дней, 18:00 по Мехико» — без пояса: сервер (_parse_when) читает его как Мехико.
+ *  Не по часам устройства: у Ани и Риты телефон может стоять в другом поясе. */
+export function dueInDaysCdmx(days: number): string {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });   // ГГГГ-ММ-ДД
+  const d = new Date(`${today}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return `${d.toISOString().slice(0, 10)}T18:00:00`;
+}

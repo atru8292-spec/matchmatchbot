@@ -456,7 +456,7 @@ class TestFormatters:
 
     def test_leads_list_with_stage_header(self):
         out = mb.format_leads_list([], "qualifying")
-        assert "Первичное общение" in out
+        assert "Общаемся" in out
 
     def test_leads_list_rows(self):
         out = mb.format_leads_list(

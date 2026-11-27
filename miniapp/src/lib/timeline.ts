@@ -11,7 +11,7 @@ export function messageAuthor(sender: MessageSender, author?: string | null): st
   return null; // lead
 }
 
-// Текст системной строки смены стадии: «Стадия: Первичное общение → Показала цену».
+// Текст системной строки смены стадии: «Стадия: Общаемся → Узнал цену».
 export function stageChangeText(from: FunnelStage | null, to: FunnelStage): string {
   const toLabel = stageMeta(to).label;
   if (!from) return tr("tl.stage", { to: toLabel });

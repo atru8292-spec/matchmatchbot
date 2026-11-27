@@ -72,7 +72,7 @@ class TestLeadsEndpoint:
         lead = data["leads"][0]
         # camelCase + человекочитаемый лейбл стадии + ISO-дата
         assert lead["funnelStage"] == "qualifying"
-        assert lead["funnelStageLabel"] == "Первичное общение"
+        assert lead["funnelStageLabel"] == "Общаемся"
         assert lead["lastMessagePreview"] == "Hola!"
         assert lead["lastMessageAt"].startswith("2026-07-01")
         assert data["leads"][1]["isClient"] is True
@@ -281,7 +281,7 @@ class TestLeadDetailEndpoint:
         r = client.get("/api/mini/lead/wa_5215512345678")
         assert r.status_code == 200
         d = r.json()
-        assert d["funnelStageLabel"] == "Показала цену"
+        assert d["funnelStageLabel"] == "Узнал цену"
         assert d["isClient"] is False and d["doNotContact"] is False
         assert d["firstMessageAt"].startswith("2026-07-01")
         # CRM 2026-11-26: ответственного нет, созвона не было, 2 открытые задачи
@@ -793,7 +793,7 @@ class TestExport:
         text = r.content.decode("utf-8-sig")
         assert text.startswith("Имя;Телефон;Стадия")  # ';' разделитель + кириллица
         assert "Carlos Mendoza" in text
-        assert "Показала цену" in text  # стадия pitched → лейбл
+        assert "Узнал цену" in text  # стадия pitched → лейбл
         assert "Агентство" in text      # interest → RU
         assert "Да" in text             # is_client
         assert "+5215512345678" in text

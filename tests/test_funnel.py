@@ -57,25 +57,25 @@ class TestStageLabel:
         assert stage_label("new") == "Новый"
 
     def test_qualifying(self):
-        assert stage_label("qualifying") == "Первичное общение"
+        assert stage_label("qualifying") == "Общаемся"
 
     def test_photo_pending(self):
-        assert stage_label("photo_pending") == "Жду фото"
+        assert stage_label("photo_pending") == "Ждём фото"
 
     def test_qualified(self):
-        assert stage_label("qualified") == "Прошёл проверку"
+        assert stage_label("qualified") == "Подходит"
 
     def test_pitched(self):
-        assert stage_label("pitched") == "Показала цену"
+        assert stage_label("pitched") == "Узнал цену"
 
     def test_videocall_set(self):
-        assert stage_label("videocall_set") == "Записан на звонок"
+        assert stage_label("videocall_set") == "Созвон назначен"
 
     def test_client_agency(self):
         assert stage_label("client_agency") == "Клиент агентства"
 
     def test_event_attended(self):
-        assert stage_label("event_attended") == "Гость ивента"
+        assert stage_label("event_attended") == "Купил билет"
 
     def test_rejected(self):
         assert stage_label("rejected") == "Не подошёл"

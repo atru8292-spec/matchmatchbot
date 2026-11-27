@@ -401,11 +401,11 @@ export async function fetchCalls(): Promise<CallsResponse> {
     const t = (d: number, h: number) => { const x = new Date(); x.setDate(x.getDate() + d); x.setHours(h, 0, 0, 0); return x.toISOString(); };
     return {
       awaitingOutcome: [
-        { phone: "wa_5215512345678", name: "Carlos Mendoza", age: 42, profession: "Abogado", city: "CDMX", funnelStage: "videocall_set", funnelStageLabel: "Записан на звонок", at: t(0, 10), assignee: "Аня", hasPhoto: true, callId: 1, recordingStatus: "done" },
+        { phone: "wa_5215512345678", name: "Carlos Mendoza", age: 42, profession: "Abogado", city: "CDMX", funnelStage: "videocall_set", funnelStageLabel: "Созвон назначен", at: t(0, 10), assignee: "Аня", hasPhoto: true, callId: 1, recordingStatus: "done" },
       ],
       upcoming: [
-        { phone: "wa_5218187654321", name: "Miguel Ángel Torres", age: 38, profession: "Arquitecto", city: "Monterrey", funnelStage: "videocall_set", funnelStageLabel: "Записан на звонок", at: t(1, 10), assignee: "Рита", hasPhoto: false },
-        { phone: "wa_5213322110099", name: "Ricardo Salinas", age: 51, profession: "Empresario", city: "Guadalajara", funnelStage: "videocall_set", funnelStageLabel: "Записан на звонок", at: t(3, 12), assignee: "Аня", hasPhoto: true },
+        { phone: "wa_5218187654321", name: "Miguel Ángel Torres", age: 38, profession: "Arquitecto", city: "Monterrey", funnelStage: "videocall_set", funnelStageLabel: "Созвон назначен", at: t(1, 10), assignee: "Рита", hasPhoto: false },
+        { phone: "wa_5213322110099", name: "Ricardo Salinas", age: 51, profession: "Empresario", city: "Guadalajara", funnelStage: "videocall_set", funnelStageLabel: "Созвон назначен", at: t(3, 12), assignee: "Аня", hasPhoto: true },
       ],
     };
   }
@@ -454,14 +454,17 @@ export async function fetchCallItem(id: number): Promise<CallRecord> {
   return apiFetch<CallRecord>(`/calls/item/${id}`);
 }
 
-export async function setCallOutcome(phone: string, body: { outcome: CallOutcome; reason?: string; amount?: number; callId?: number | null }): Promise<CallRecord> {
+export async function setCallOutcome(phone: string, body: {
+  outcome: CallOutcome; reason?: string; amount?: number; callId?: number | null;
+  task?: { title: string; dueAt?: string; assignee?: string | null } | null;   // «что дальше» (шаг 7)
+}): Promise<CallRecord> {
   if (USE_MOCKS) {
     return { id: body.callId ?? 1, phone, callAt: new Date().toISOString(), status: "none", durationSec: null, summary: null,
       error: null, outcome: body.outcome, outcomeReason: body.reason ?? null, amount: body.amount ?? null, currency: null,
       createdBy: "Dev", createdAt: new Date().toISOString() };
   }
   return (await apiSend<{ call: CallRecord }>(`/lead/${encodeURIComponent(phone)}/calls/outcome`, "POST",
-    { ...body, callId: body.callId ?? undefined })).call;
+    { ...body, callId: body.callId ?? undefined, task: body.task ?? undefined })).call;
 }
 
 export async function fetchBrief(phone: string): Promise<string> {
@@ -502,12 +505,12 @@ export async function fetchPipeline(old = false): Promise<PipelineColumn[]> {
     };
     return [
       col("new", "Новые", "qualifying", ["new", "qualifying"]),
-      col("photo", "Жду фото", "photo_pending", ["photo_pending"]),
-      col("qualified", "Прошёл проверку", "qualified", ["qualified"]),
-      col("pitched", "Показала цену", "pitched", ["pitched"]),
-      col("call", "Созвон", "videocall_set", ["videocall_set"]),
-      col("bought", "Купил", "client_agency", ["client_agency", "event_attended"]),
-      col("lost", "Не купил", "lost", ["lost"]),
+      col("photo", "Ждём фото", "photo_pending", ["photo_pending"]),
+      col("qualified", "Подходят", "qualified", ["qualified"]),
+      col("pitched", "Узнали цену", "pitched", ["pitched"]),
+      col("call", "Созвон назначен", "videocall_set", ["videocall_set"]),
+      col("bought", "Купили", "client_agency", ["client_agency", "event_attended"]),
+      col("lost", "Не купили", "lost", ["lost"]),
     ];
   }
   return (await apiFetch<{ columns: PipelineColumn[] }>("/pipeline", old ? { old: 1 } : undefined)).columns;
@@ -532,8 +535,8 @@ export async function fetchReport(month: string): Promise<MonthReport> {
     return {
       month, leads: { total: 129, whatsapp: 120, telegram: 9 },
       funnel: [
-        { key: "leads", label: "Новые лиды", value: 129 }, { key: "qualified", label: "Прошли анкету", value: 31 },
-        { key: "pitched", label: "Узнали цену", value: 22 }, { key: "call", label: "Записались на созвон", value: 11 },
+        { key: "leads", label: "Новые лиды", value: 129 }, { key: "qualified", label: "Подходят", value: 31 },
+        { key: "pitched", label: "Узнали цену", value: 22 }, { key: "call", label: "Созвон назначен", value: 11 },
         { key: "held", label: "Созвон прошёл", value: 8 }, { key: "bought", label: "Купили", value: 3 },
       ],
       calls: { bought: 3, not_bought: 4, thinking: 1, no_show: 2, rescheduled: 1 }, notBought: 6, amount: 30000,

@@ -3,6 +3,7 @@ import { LoaderCircle, LogOut } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { PageHeader } from "@/components/PageHeader";
 import { Input } from "@/components/ui/Input";
 import { changePassword, logout, MIN_PASSWORD } from "@/lib/auth";
 import { useT } from "@/lib/i18n";
@@ -40,16 +41,11 @@ export function AccountScreen({ name }: { name: string }) {
   }
 
   return (
-    <div className="space-y-4 px-4 py-4">
-      <header className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl text-ink">{t("nav.account")}</h1>
-          <p className="text-sm text-muted">{t("acc.signedInAs", { name })}</p>
-        </div>
-        <Button variant="secondary" size="sm" icon={<LogOut size={16} />} onClick={onLogout}>{t("acc.logout")}</Button>
-      </header>
+    <div className="space-y-4 pb-6">
+      <PageHeader title={t("nav.account")} sub={t("acc.signedInAs", { name })}
+                  actions={<Button variant="secondary" size="sm" icon={<LogOut size={16} />} onClick={onLogout}>{t("acc.logout")}</Button>} />
 
-      <Card className="p-4">
+      <Card className="mx-4 p-4 lg:mx-0">
         <h2 className="text-base text-ink">{t("acc.changePassword")}</h2>
         <form onSubmit={submit} noValidate className="mt-3 space-y-3">
           <label className="block">

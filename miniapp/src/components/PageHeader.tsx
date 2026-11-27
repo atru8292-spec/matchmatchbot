@@ -5,7 +5,7 @@ export interface PageTab<T extends string> { id: T; label: string; count?: numbe
 
 // Шапка страницы, одна на всех: заголовок (+ число), справа кнопки, ниже вкладки-виды.
 // Как в HubSpot/Pipedrive: «что это за страница, сколько тут, что можно сделать» — одной строкой.
-export function PageHeader<T extends string>({ title, count, sub, actions, tabs, tab, onTab, className }: {
+export function PageHeader<T extends string>({ title, count, sub, actions, tabs, tab, onTab, className, bleed }: {
   title: string;
   count?: number | null;
   sub?: ReactNode;
@@ -14,9 +14,10 @@ export function PageHeader<T extends string>({ title, count, sub, actions, tabs,
   tab?: T;
   onTab?: (t: T) => void;
   className?: string;
+  bleed?: boolean;   // экран во всю ширину (лиды на компьютере) — свой отступ слева
 }) {
   return (
-    <header className={cn("border-b border-line bg-paper px-4 lg:px-0", tabs ? "pt-4" : "py-4", className)}>
+    <header className={cn("border-b border-line bg-paper px-4", bleed ? "lg:px-5" : "lg:px-0", tabs ? "pt-4" : "py-4", className)}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h1 className="font-display text-[22px] font-semibold leading-tight text-ink">{title}</h1>
         {count != null && <span className="text-[15px] text-muted tabnums">{count}</span>}

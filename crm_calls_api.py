@@ -192,12 +192,32 @@ async def get_call(call_id: int, _: dict = Depends(require_admin)) -> dict:
     return calls.call_record(row, with_transcript=True)
 
 
+class FollowUpIn(BaseModel):
+    title: str
+    dueAt: Optional[str] = None
+    assignee: Optional[str] = None
+
+
 class OutcomeIn(BaseModel):
     outcome: str
     reason: Optional[str] = None
     amount: Optional[float] = None
     currency: Optional[str] = None
     callId: Optional[int] = None
+    # «Что дальше» (шаг 7, 2026-11-27): задача сразу с итогом — «написать через 3 дня», «предложить ивент»
+    task: Optional[FollowUpIn] = None
+
+
+def _follow_up_assignee(lead: dict, wanted: str | None) -> str | None:
+    """Кому задача после созвона: кого выбрали; иначе кто вёл созвон; иначе кто ведёт лида (только Аня/Рита)."""
+    if wanted:
+        return _check_team_name(wanted, "task.assignee")
+    team = team_names()
+    extra = lead.get("extra_data") if isinstance(lead.get("extra_data"), dict) else {}
+    for name in (lead.get("videocall_assignee") or extra.get("videocall_assignee"), extra.get("owner")):
+        if name in team:
+            return name
+    return None
 
 
 @router.post("/lead/{phone}/calls/outcome")
@@ -220,8 +240,18 @@ async def set_call_outcome(phone: str, body: OutcomeIn, user: dict = Depends(req
         raise HTTPException(status_code=422, detail="currency: expected 3 letters (USD, MXN…)")
     fields = {"outcome": body.outcome, "outcome_reason": (body.reason or "").strip() or None,
               "amount": amount, "currency": currency}
+    task_title, task_due = None, None
+    if body.task is not None:
+        task_title = (body.task.title or "").strip()
+        if not task_title:
+            raise HTTPException(status_code=422, detail="task.title required")
+        if len(task_title) > TITLE_MAX:
+            raise HTTPException(status_code=422, detail=f"task.title: max {TITLE_MAX} characters")
+        task_due = _parse_when(body.task.dueAt, "task.dueAt")
     lead = await _lead_or_404(phone)
     stored = lead["phone"]
+    task_assignee = _follow_up_assignee(lead, body.task.assignee if body.task else None) if body.task else None
+    task_row = None
     try:
         if body.callId is not None:
             row = await db.get_lead_call(body.callId, with_transcript=False)
@@ -244,7 +274,18 @@ async def set_call_outcome(phone: str, body: OutcomeIn, user: dict = Depends(req
         raise
     except Exception as e:
         await _alert_500("set_call_outcome", e)
-    return {"call": calls.call_record(row)}
+    # задача — отдельно: итог уже сохранён, сбой задачи не должен выглядеть как «не сохранилось» (ревью)
+    task_failed = False
+    if task_title:
+        try:
+            task_row = await db.create_lead_task(stored, task_title, due_at=task_due, assignee=task_assignee,
+                                                 source="call", created_by=_team_name(user))
+        except Exception as e:
+            logger.exception("follow-up task failed: %s", stored)
+            await escalation.notify_error("crm_calls_api.follow_up_task", repr(e), stored)
+            task_failed = True
+    return {"call": calls.call_record(row), "task": task_item(task_row) if task_row else None,
+            "taskFailed": task_failed}
 
 
 @router.post("/lead/{phone}/brief")

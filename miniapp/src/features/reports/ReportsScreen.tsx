@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { DownloadButton } from "@/components/DownloadButton";
+import { PageHeader } from "@/components/PageHeader";
 import { downloads } from "@/lib/api";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -50,16 +51,16 @@ export function ReportsScreen() {
   const top = data?.funnel[0]?.value || 0;
 
   return (
-    <div className="px-4 py-4">
-      <div className="flex items-center gap-2">
-        <h1 className="mr-auto text-xl text-ink">{t("rep.title")}</h1>
+    <div className="pb-6">
+      <PageHeader title={t("rep.title")} actions={<>
         <button onClick={() => setMonth((m) => shift(m, -1))} aria-label={t("rep.prev")}
                 className="grid h-9 w-9 place-items-center rounded-control text-muted hover:bg-elevated hover:text-ink"><ChevronLeft size={18} /></button>
         <span className="min-w-[132px] text-center text-[15px] font-medium text-ink">{monthName(month)}</span>
         <button onClick={() => setMonth((m) => shift(m, 1))} disabled={isCurrent} aria-label={t("rep.next")}
                 className="grid h-9 w-9 place-items-center rounded-control text-muted hover:bg-elevated hover:text-ink disabled:opacity-30"><ChevronRight size={18} /></button>
         <DownloadButton onDownload={() => downloads.report(month)} compact />
-      </div>
+      </>} />
+      <div className="px-4 lg:px-0">
 
       {isPending ? (
         <div className="mt-5 space-y-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-28 w-full rounded-card" />)}</div>
@@ -158,6 +159,7 @@ export function ReportsScreen() {
         </div>
         </>
       )}
+      </div>
     </div>
   );
 }

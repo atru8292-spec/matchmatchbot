@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/PageHeader";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -29,8 +30,9 @@ export function BotScreen() {
   });
 
   return (
-    <div className="px-4 py-4">
-      <h1 className="text-xl text-ink">{t("nav.bot")}</h1>
+    <div className="pb-6">
+      <PageHeader title={t("nav.bot")} />
+      <div className="px-4 lg:px-0">
       {/* состояние крупно и одна кнопка: «выключенный тумблер паузы» читался как «бот выключен» (ревью 2026-11-27) */}
       <section className="mt-4 flex flex-wrap items-center gap-4 rounded-card border border-line bg-surface px-4 py-4">
         <span className={cn("h-3 w-3 shrink-0 rounded-full", paused.data ? "bg-danger" : "bg-success")} aria-hidden />
@@ -68,6 +70,7 @@ export function BotScreen() {
         title={t("bot.autoOnTitle")} description={t("bot.autoOnDesc")}
         confirmLabel={t("bot.autoOnConfirm")} onConfirm={() => { setAsk(null); schedM.mutate(true); }}
       />
+      </div>
     </div>
   );
 }

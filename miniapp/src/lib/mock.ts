@@ -18,7 +18,7 @@ const ago = (min: number) => new Date(now - min * 60_000).toISOString();
 const LEADS_RAW = [
   {
     phone: "wa_5215512345678", name: "Carlos Mendoza", whatsappName: "Carlos",
-    funnelStage: "pitched", funnelStageLabel: "Показала цену", mode: "auto",
+    funnelStage: "pitched", funnelStageLabel: "Узнал цену", mode: "auto",
     interest: "agency", age: 42, profession: "Abogado", city: "CDMX",
     isClient: false, lastMessageAt: ago(4), lastInboundAt: ago(4),
     lastMessagePreview: "¿Y eso incluye las presentaciones en persona?",
@@ -26,7 +26,7 @@ const LEADS_RAW = [
   },
   {
     phone: "wa_5218187654321", name: "Miguel Ángel Torres", whatsappName: "Miguel",
-    funnelStage: "videocall_set", funnelStageLabel: "Записан на звонок", mode: "manual",
+    funnelStage: "videocall_set", funnelStageLabel: "Созвон назначен", mode: "manual",
     interest: "agency", age: 47, profession: "Empresario", city: "Monterrey",
     isClient: false, lastMessageAt: ago(52), lastInboundAt: ago(90),
     lastMessagePreview: "Perfecto, nos vemos el jueves a las 6",
@@ -34,7 +34,7 @@ const LEADS_RAW = [
   },
   {
     phone: "wa_5215599887766", name: "Fernando Lozano", whatsappName: "Fer",
-    funnelStage: "photo_pending", funnelStageLabel: "Жду фото", mode: "auto",
+    funnelStage: "photo_pending", funnelStageLabel: "Ждём фото", mode: "auto",
     interest: "both", age: 44, profession: "Ingeniero", city: "CDMX",
     isClient: false, lastMessageAt: ago(180), lastInboundAt: ago(180),
     lastMessagePreview: "Ahorita te mando una foto guapa 📸",
@@ -42,7 +42,7 @@ const LEADS_RAW = [
   },
   {
     phone: "wa_5213322110099", name: "Ricardo Salinas", whatsappName: "Ricardo",
-    funnelStage: "qualifying", funnelStageLabel: "Первичное общение", mode: "auto",
+    funnelStage: "qualifying", funnelStageLabel: "Общаемся", mode: "auto",
     interest: "event", age: 39, profession: "Director financiero", city: "Guadalajara",
     isClient: false, lastMessageAt: ago(320), lastInboundAt: ago(320),
     lastMessagePreview: "Hola, vi su página, quiero información",
@@ -66,7 +66,7 @@ const LEADS_RAW = [
   },
   {
     phone: "wa_5215500112233", name: "Diego Herrera", whatsappName: "Diego",
-    funnelStage: "qualified", funnelStageLabel: "Прошёл проверку", mode: "auto",
+    funnelStage: "qualified", funnelStageLabel: "Подходит", mode: "auto",
     interest: "agency", age: 38, profession: "Médico cirujano", city: "Puebla",
     isClient: false, lastMessageAt: ago(2600), lastInboundAt: ago(2600),
     lastMessagePreview: "Me interesa mucho, ¿cómo seguimos?",
