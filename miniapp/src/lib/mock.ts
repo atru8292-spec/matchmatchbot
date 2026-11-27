@@ -93,7 +93,7 @@ const LEADS: Lead[] = (LEADS_RAW as Omit<Lead, "waitingSince" | "escalateReason"
     ? l.lastInboundAt : null,
   escalateReason: l.phone === "wa_5215599887766" ? "call_request" : null,
   redPendiente: l.phone === "wa_5213322110099" ? "@ricardo.salinas" : null,
-  videocallAt: l.funnelStage === "videocall_set" ? new Date(now + 26 * 3_600_000).toISOString() : null,
+  videocallAt: l.funnelStage === "videocall_set" ? (() => { const x = new Date(); x.setHours(Math.min(x.getHours() + 2, 23), 30, 0, 0); return x.toISOString(); })() : null,
   videocallAssignee: l.funnelStage === "videocall_set" ? "Рита" : null,
   maritalStatus: l.age ? "soltero" : null,
 }));

@@ -1,28 +1,38 @@
-import { useQuery } from "@tanstack/react-query";
-import { ChevronRight } from "lucide-react";
-import { StageBadge } from "@/components/ui/StageBadge";
-import { fetchCalls, fetchEventGuests, fetchLeads, fetchTasks } from "@/lib/api";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2, ChevronRight, Loader2, MessageCircle } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { fetchCalls, fetchEventGuests, fetchLeads, fetchTasks, leadActions } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { clockTime, escalateLabel, initials, profileLine, relativeTime, senderPrefix, waitedLabel, waitedTone } from "@/lib/format";
-import type { EventGuests, Lead } from "@/lib/types";
-import { locale, useT } from "@/lib/i18n";
+import { callWhen, clockTime, escalateLabel, isTelegramLead, socialUrl, waitedLabel, waitedTone } from "@/lib/format";
+import type { CallItem, EventGuests, Lead } from "@/lib/types";
+import { locale, useT, type Key } from "@/lib/i18n";
 import type { TabId } from "@/components/nav";
 import { TaskList } from "@/features/tasks/TasksScreen";
+import { OutcomeDialog } from "@/features/calls/callUi";
 
 const CDMX = "America/Mexico_City";
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: CDMX });
 const time = (iso: string) => clockTime(iso, CDMX);
-const WAIT = { calm: "text-muted", warn: "text-accent-ink", late: "text-danger" } as const;
+const WAIT = { calm: "text-muted", warn: "text-ink", late: "text-danger" } as const;
+const nameOf = (l: { name: string | null; whatsappName?: string | null }, fallback: string) => l.name || l.whatsappName || fallback;
 
-// «Сегодня»: что сделать прямо сейчас — кто ждёт ответа, итоги созвонов, созвоны дня, задачи.
-// Сверху строка-сводка (ноль — зелёная галочка, как в HubSpot), ниже списки. Когда срочного нет,
-// экран не пустеет: последние разговоры и ближайший ивент видны всегда (2026-11-27).
+// Ответ лида на утреннее напоминание о звонке (план Риты п.7): цвет только у того, что требует внимания
+const CONFIRM: Record<string, { key: Key; cls: string }> = {
+  confirmado: { key: "conf.confirmado", cls: "text-success" },
+  pendiente: { key: "conf.pendiente", cls: "text-muted" },
+  cambio: { key: "conf.cambio", cls: "text-danger" },
+  cancelado: { key: "conf.cancelado", cls: "text-danger" },
+};
+
+// «Сегодня» по шагам из документа Риты (2026-11-27): слева список дел, сверху самое срочное, у каждой строки
+// своя кнопка; справа созвоны дня с ответом на утреннее напоминание, кому бот отвечает сам, ближайший ивент.
+// Раньше: четыре блока подряд, «Ждут ответа» смешивал лидов бота и лидов, которым нужен человек.
 export function TodayScreen({ onOpenLead, onTab }: {
   onOpenLead: (phone: string) => void; onTab: (t: TabId) => void; userName?: string | null;
 }) {
   const t = useT();
-  const waiting = useQuery({ queryKey: ["leads", "today-waiting"], queryFn: () => fetchLeads({ view: "waiting", limit: 6 }), refetchInterval: 20_000 });
-  const recent = useQuery({ queryKey: ["leads", "today-recent"], queryFn: () => fetchLeads({ limit: 8, sort: "recent" }), refetchInterval: 30_000 });
+  const waiting = useQuery({ queryKey: ["leads", "today-waiting"], queryFn: () => fetchLeads({ view: "waiting", limit: 50 }), refetchInterval: 20_000 });
   const calls = useQuery({ queryKey: ["calls"], queryFn: fetchCalls, refetchInterval: 30_000 });
   const today = useQuery({ queryKey: ["tasks", "today", "all"], queryFn: () => fetchTasks("today"), refetchInterval: 60_000 });
   const overdue = useQuery({ queryKey: ["tasks", "overdue", "all"], queryFn: () => fetchTasks("overdue"), refetchInterval: 60_000 });
@@ -33,9 +43,16 @@ export function TodayScreen({ onOpenLead, onTab }: {
   const awaitingPhones = new Set(awaiting.map((c) => c.phone));
   const callsToday = (calls.data?.upcoming ?? []).filter((c) => day(c.at) === todayKey && !awaitingPhones.has(c.phone));
   const tasks = [...(overdue.data ?? []), ...(today.data ?? [])];
-  const waitingN = waiting.data?.waiting ?? 0;
-  const waitingSet = new Set((waiting.data?.leads ?? []).map((l) => l.phone));
-  const recentLeads = (recent.data?.leads ?? []).filter((l) => !waitingSet.has(l.phone)).slice(0, 6);
+
+  // кто ждет ответа и кто должен ответить: человек (бот передал, Instagram, ведет человек) или бот сам
+  const leads = waiting.data?.leads ?? [];
+  const handoff = leads.filter((l) => l.escalateReason && !l.redPendiente);
+  const insta = leads.filter((l) => l.redPendiente);
+  const reply = leads.filter((l) => !l.escalateReason && !l.redPendiente && l.mode === "manual");
+  const bot = leads.filter((l) => !l.escalateReason && !l.redPendiente && l.mode !== "manual");
+
+  const loaded = waiting.data && calls.data && today.data && overdue.data;
+  const todo = awaiting.length + handoff.length + insta.length + reply.length + tasks.length;
 
   return (
     <div className="px-4 py-4 lg:px-0">
@@ -44,97 +61,93 @@ export function TodayScreen({ onOpenLead, onTab }: {
       </p>
       <h1 className="font-display text-[24px] font-bold tracking-tight text-ink">{t("nav.today")}</h1>
 
-      <div className="grid grid-cols-1 gap-x-8 lg:grid-cols-2">
-        <div>
-          {(waiting.data?.leads.length ?? 0) > 0 && (
-            <Block title={t("today.waiting", { n: waitingN })} danger onMore={() => onTab("leads")}>
-              <ul className="divide-y divide-line">
-                {waiting.data!.leads.map((l) => (
-                  <li key={l.phone}>
-                    <button onClick={() => onOpenLead(l.phone)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-elevated">
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[15px] font-medium text-ink">{l.name || l.whatsappName || t("common.noName")}</span>
-                        <span className="block truncate text-[13px] text-muted">{l.lastMessagePreview}</span>
-                        <WaitReason lead={l} />
-                      </span>
-                      <span className={cn("shrink-0 text-[13px] font-semibold tabnums", WAIT[waitedTone(l.waitingSince)])}>{waitedLabel(l.waitingSince)}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </Block>
+      <div className="grid grid-cols-1 gap-x-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+        <div className="min-w-0">
+          {loaded && todo === 0 && (
+            <div className="mt-6 flex items-center gap-3 rounded-card border border-line bg-surface px-4 py-4">
+              <CheckCircle2 size={20} className="shrink-0 text-success" />
+              <span className="text-[15px] text-ink">{t("today.allDoneTitle")}</span>
+            </div>
           )}
-
-          {recentLeads.length > 0 && (
-            <Block title={t("today.recent")} onMore={() => onTab("leads")}>
-              <ul className="divide-y divide-line">
-                {recentLeads.map((l) => (
-                  <li key={l.phone}>
-                    <button onClick={() => onOpenLead(l.phone)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-elevated">
-                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-elevated text-[12px] font-semibold text-muted">
-                        {initials(l.name || l.whatsappName, l.phone)}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-baseline gap-2">
-                          <span className="truncate text-[15px] font-medium text-ink">{l.name || l.whatsappName || t("common.noName")}</span>
-                          <StageBadge stage={l.funnelStage} label={l.funnelStageLabel} className="shrink-0" />
-                        </span>
-                        <span className="block truncate text-[13px] text-muted">
-                          <span className="text-ink/60">{senderPrefix(l.lastMessageDirection, l.lastMessageSender)}</span>{l.lastMessagePreview || t("leads.noMessages")}
-                        </span>
-                      </span>
-                      <span className="shrink-0 text-[12px] text-muted tabnums">{relativeTime(l.lastMessageAt)}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </Block>
-          )}
-        </div>
-
-        <div>
-          {event.data?.event.date && <EventBlock data={event.data} onOpen={() => onTab("event")} />}
 
           {awaiting.length > 0 && (
-            <Block title={t("today.markOutcome", { n: awaiting.length })} danger onMore={() => onTab("calls")}>
-              <ul className="divide-y divide-line">
-                {awaiting.map((c) => (
-                  <li key={c.phone + c.at}>
-                    <button onClick={() => onOpenLead(c.phone)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-elevated">
-                      <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-ink">{c.name || t("common.noName")}</span>
-                      <span className="shrink-0 text-[13px] text-muted">{c.assignee}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </Block>
+            <Section title={t("today.secOutcome")} n={awaiting.length} onMore={() => onTab("calls")}>
+              {awaiting.map((c) => <OutcomeRow key={c.phone + c.at} c={c} onOpen={() => onOpenLead(c.phone)} />)}
+            </Section>
           )}
 
-          {callsToday.length > 0 && (
-            <Block title={t("today.callsToday", { n: callsToday.length })} onMore={() => onTab("calls")}>
-              <ul className="divide-y divide-line">
-                {callsToday.map((c) => (
-                  <li key={c.phone + c.at}>
-                    <button onClick={() => onOpenLead(c.phone)} className="flex w-full items-center gap-4 px-4 py-2.5 text-left hover:bg-elevated">
-                      <span className="w-12 shrink-0 font-display text-[16px] font-semibold text-ink tabnums">{time(c.at)}</span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[15px] font-medium text-ink">{c.name || t("common.noName")}</span>
-                        <span className="block truncate text-[13px] text-muted">{profileLine(c)}</span>
-                      </span>
-                      <span className="shrink-0 text-[13px] text-muted">{c.assignee}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </Block>
+          {handoff.length > 0 && (
+            <Section title={t("today.secHandoff")} n={handoff.length}>
+              {handoff.map((l) => (
+                <Row key={l.phone} onOpen={() => onOpenLead(l.phone)} name={nameOf(l, t("common.noName"))}
+                     line={<span className="font-medium text-danger">{escalateLabel(l.escalateReason)}</span>}
+                     sub={l.lastMessagePreview} wait={l.waitingSince}
+                     action={!isTelegramLead(l.phone) && (
+                       <a href={`https://wa.me/${l.phone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-control border border-line bg-surface px-3 text-[13px] font-medium text-ink hover:border-ink/25">
+                         <MessageCircle size={14} /> {t("today.write")}
+                       </a>
+                     )} />
+              ))}
+            </Section>
+          )}
+
+          {insta.length > 0 && (
+            <Section title={t("today.secInsta")} n={insta.length}>
+              {insta.map((l) => <InstaRow key={l.phone} l={l} onOpen={() => onOpenLead(l.phone)} />)}
+            </Section>
+          )}
+
+          {reply.length > 0 && (
+            <Section title={t("today.secReply")} n={reply.length} onMore={() => onTab("leads")}>
+              {reply.map((l) => (
+                <Row key={l.phone} onOpen={() => onOpenLead(l.phone)} name={nameOf(l, t("common.noName"))}
+                     sub={l.lastMessagePreview} wait={l.waitingSince} />
+              ))}
+            </Section>
           )}
 
           {tasks.length > 0 && (
             <section className="mt-6">
-              <SectionTitle title={t("today.tasks", { n: tasks.length })} onMore={() => onTab("tasks")} />
+              <Title title={t("today.secTasks")} n={tasks.length} onMore={() => onTab("tasks")} />
               <TaskList tasks={tasks} onOpenLead={onOpenLead} />
             </section>
           )}
+        </div>
+
+        <div className="min-w-0">
+          <Section title={t("today.callsTodayTitle")} n={callsToday.length || undefined} onMore={() => onTab("calls")}>
+            {callsToday.length === 0 ? (
+              <li className="px-4 py-3 text-[14px] text-muted">{calls.data ? t("today.callsNone") : t("common.loading")}</li>
+            ) : callsToday.map((c) => {
+              const conf = c.confirm ? CONFIRM[c.confirm] : undefined;
+              return (
+                <li key={c.phone + c.at}>
+                  <button onClick={() => onOpenLead(c.phone)} className="flex w-full items-center gap-4 px-4 py-2.5 text-left hover:bg-elevated">
+                    <span className="w-12 shrink-0 font-display text-[16px] font-semibold text-ink tabnums">{time(c.at)}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[15px] font-medium text-ink">{c.name || t("common.noName")}</span>
+                      <span className="block truncate text-[13px] text-muted">
+                        {c.assignee ? t("common.handledBy", { name: c.assignee }) : ""}
+                        {conf && <>{c.assignee ? ", " : ""}<span className={cn("font-medium", conf.cls)}>{t(conf.key)}</span></>}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </Section>
+
+          {bot.length > 0 && (
+            <Section title={t("today.botHandles")} n={bot.length} onMore={() => onTab("leads")} hint={t("today.botHint")}>
+              {bot.slice(0, 5).map((l) => (
+                <Row key={l.phone} onOpen={() => onOpenLead(l.phone)} name={nameOf(l, t("common.noName"))}
+                     sub={l.lastMessagePreview} wait={l.waitingSince} quiet />
+              ))}
+            </Section>
+          )}
+
+          {event.data?.event.date && <EventBlock data={event.data} onOpen={() => onTab("event")} />}
         </div>
       </div>
     </div>
@@ -142,6 +155,88 @@ export function TodayScreen({ onOpenLead, onTab }: {
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function Title({ title, n, onMore, hint }: { title: string; n?: number; onMore?: () => void; hint?: string }) {
+  const t = useT();
+  return (
+    <div className="pb-2">
+      <div className="flex items-center justify-between">
+        <h2 className="text-[14px] font-semibold text-ink">
+          {title}{n != null && <span className="ml-1.5 font-semibold text-muted tabnums">{n}</span>}
+        </h2>
+        {onMore && <button onClick={onMore} className="inline-flex items-center text-[13px] text-muted hover:text-ink">{t("common.allLc")} <ChevronRight size={14} /></button>}
+      </div>
+      {hint && <p className="text-[12px] text-muted">{hint}</p>}
+    </div>
+  );
+}
+
+function Section({ title, n, onMore, hint, children }: { title: string; n?: number; onMore?: () => void; hint?: string; children: React.ReactNode }) {
+  return (
+    <section className="mt-6">
+      <Title title={title} n={n} onMore={onMore} hint={hint} />
+      <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">{children}</ul>
+    </section>
+  );
+}
+
+// Строка дела: слева кто и что (нажать — открыть лида), справа сколько ждет и кнопка действия
+function Row({ name, line, sub, wait, action, onOpen, quiet }: {
+  name: string; line?: React.ReactNode; sub?: string | null; wait?: string | null; action?: React.ReactNode;
+  onOpen: () => void; quiet?: boolean;
+}) {
+  return (
+    // кнопки справа; если места мало (телефон), переносятся под текст
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 hover:bg-elevated/60">
+      <button onClick={onOpen} className="min-w-0 flex-1 basis-[12rem] text-left">
+        <span className="flex items-baseline gap-2">
+          <span className={cn("truncate text-[15px] font-medium", quiet ? "text-ink/80" : "text-ink")}>{name}</span>
+          {wait && <span className={cn("shrink-0 text-[12px] tabnums", quiet ? "text-muted" : WAIT[waitedTone(wait)])}>{waitedLabel(wait)}</span>}
+        </span>
+        {line && <span className="line-clamp-2 block text-[13px]">{line}</span>}
+        {sub && <span className="block truncate text-[13px] text-muted">{sub}</span>}
+      </button>
+      {action && <div className="ml-auto flex shrink-0 items-center gap-2">{action}</div>}
+    </li>
+  );
+}
+
+// После созвона: отметить итог прямо отсюда (окно итога, как в карточке)
+function OutcomeRow({ c, onOpen }: { c: CallItem; onOpen: () => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Row name={c.name || t("common.noName")} onOpen={onOpen}
+           line={<span className="text-muted">{t("today.callWas", { when: callWhen(c.at) })}{c.assignee ? `, ${c.assignee}` : ""}</span>}
+           action={<Button size="sm" onClick={() => setOpen(true)}>{t("today.markBtn")}</Button>} />
+      <OutcomeDialog phone={c.phone} callId={c.callId ?? null} open={open} onOpenChange={setOpen} callAssignee={c.assignee} />
+    </>
+  );
+}
+
+// Вместо фото Instagram: одобрить или попросить фото прямо из списка (как кнопки в Telegram)
+function InstaRow({ l, onOpen }: { l: Lead; onOpen: () => void }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const url = socialUrl(l.redPendiente);
+  const m = useMutation({
+    mutationFn: (accion: "ok" | "foto") => leadActions.redSocial(l.phone, accion),
+    onSettled: () => { qc.invalidateQueries({ queryKey: ["leads"] }); qc.invalidateQueries({ queryKey: ["lead", l.phone] }); },
+  });
+  return (
+    <Row name={nameOf(l, t("common.noName"))} onOpen={onOpen} wait={l.waitingSince}
+         line={<span className="text-ink">{t("today.instaSent", { red: l.redPendiente ?? "" })}
+           {url && <> <a href={url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}
+                         className="font-medium text-primary underline underline-offset-2">{t("card.redProfile")}</a></>}</span>}
+         action={<>
+           <Button size="sm" variant="secondary" disabled={m.isPending} onClick={() => m.mutate("foto")}>{t("card.redFoto")}</Button>
+           <Button size="sm" disabled={m.isPending} onClick={() => m.mutate("ok")}>
+             {m.isPending ? <Loader2 size={15} className="animate-spin" /> : t("card.redOk")}
+           </Button>
+         </>} />
+  );
+}
 
 // Ближайший ивент: дата, место, сколько идёт (из N мест, если число задано)
 function EventBlock({ data, onOpen }: { data: EventGuests; onOpen: () => void }) {
@@ -179,7 +274,7 @@ function SectionTitle({ title, danger, onMore }: { title: string; danger?: boole
   const t = useT();
   return (
     <div className="flex items-center justify-between pb-2">
-      <h2 className={cn("text-[13px] font-semibold", danger ? "text-danger" : "text-muted")}>{title}</h2>
+      <h2 className={cn("text-[14px] font-semibold", danger ? "text-danger" : "text-ink")}>{title}</h2>
       {onMore && <button onClick={onMore} className="inline-flex items-center text-[13px] text-muted hover:text-ink">{t("common.allLc")} <ChevronRight size={14} /></button>}
     </div>
   );
@@ -194,11 +289,3 @@ function Block({ title, danger, onMore, children }: { title: string; danger?: bo
   );
 }
 
-// Почему лид ждет: человеку позвонить, одобрить Instagram, ответить самой; бот ответит сам — без подписи
-function WaitReason({ lead }: { lead: Lead }) {
-  const t = useT();
-  const reason = escalateLabel(lead.escalateReason);
-  const text = reason ?? (lead.redPendiente ? t("leads.redWait") : lead.mode === "manual" ? t("leads.manual") : null);
-  if (!text) return null;
-  return <span className={cn("block truncate text-[12px] font-medium", reason ? "text-danger" : "text-ink")}>{text}</span>;
-}

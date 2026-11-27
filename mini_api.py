@@ -13,6 +13,7 @@ import asyncio
 import base64
 import csv
 import io
+import json
 import logging
 import re
 from datetime import datetime, date, timedelta, timezone
@@ -26,6 +27,7 @@ import actions
 import ai
 import booking
 import calls
+import confirmacion
 import db
 import escalation
 import funnel
@@ -1635,7 +1637,22 @@ def _call_list_item(r: dict) -> dict:
         "at": _iso(r.get("videocall_at")),
         "assignee": r.get("videocall_assignee") or None,
         "hasPhoto": bool(r.get("photo_received")),
+        # ответ на утреннее напоминание по этой брони: confirmado / pendiente / cambio / cancelado (2026-11-27)
+        "confirm": _call_confirm(r),
     }
+
+
+def _call_confirm(r: dict) -> str | None:
+    """call_confirm из строки (jsonb может прийти строкой) → статус для CRM по правилу confirmacion.estado_crm."""
+    cc = r.get("call_confirm")
+    if isinstance(cc, str):
+        try:
+            cc = json.loads(cc)
+        except ValueError:
+            cc = None
+    if not isinstance(cc, dict):
+        return None
+    return confirmacion.estado_crm({"extra_data": {"call_confirm": cc}, "videocall_at": r.get("videocall_at")})
 
 
 @router.get("/calls")

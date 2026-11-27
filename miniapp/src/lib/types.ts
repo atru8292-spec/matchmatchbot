@@ -318,6 +318,7 @@ export interface CallItem {
   hasPhoto: boolean;
   callId?: number | null;                 // запись/итог по этому созвону уже есть
   recordingStatus?: CallStatus | null;
+  confirm?: "pendiente" | "confirmado" | "cambio" | "cancelado" | null;   // ответ на утреннее напоминание
 }
 
 export interface CallsResponse {

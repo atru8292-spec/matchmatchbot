@@ -2145,7 +2145,8 @@ async def list_upcoming_calls(since, limit: int = 50) -> list[dict]:
     try:
         rows = await _get_pool().fetch(
             "SELECT phone, name, whatsapp_name, age, profession, city, funnel_stage, videocall_at, "
-            "extra_data->>'videocall_assignee' AS videocall_assignee, interest, photo_received "
+            "extra_data->>'videocall_assignee' AS videocall_assignee, interest, photo_received, "
+            "extra_data->'call_confirm' AS call_confirm "
             "FROM leads WHERE videocall_at >= $1 ORDER BY videocall_at ASC LIMIT $2", since, limit)
     except Exception:
         logger.exception("list_upcoming_calls failed")

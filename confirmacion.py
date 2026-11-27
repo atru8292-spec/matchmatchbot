@@ -110,6 +110,21 @@ def esperando(lead: dict | None, now: datetime) -> bool:
             and abs((call_at - at).total_seconds()) < 60 and now < call_at)
 
 
+def estado_crm(lead: dict | None) -> str | None:
+    """Что ответил лид на утреннее напоминание о ТЕКУЩЕЙ брони (для CRM «Сегодня», план Риты п.7):
+    'pendiente' (ждем ответа) | 'confirmado' | 'cambio' (просит перенести) | 'cancelado'; иначе None
+    (напоминания еще не было, WhatsApp без кнопок, или статус от прошлой брони)."""
+    cc = estado(lead)
+    est = cc.get("estado")
+    if est not in ("pendiente", "confirmado", "cambio", "cancelado"):
+        return None
+    call_at = _as_dt((lead or {}).get("videocall_at"))
+    at = _as_dt(cc.get("at"))
+    if call_at is None or at is None or abs((call_at - at).total_seconds()) >= 60:
+        return None
+    return est
+
+
 def teclado_para(phone: str) -> dict | None:
     """Кнопки к утреннему напоминанию — только Telegram."""
     return TECLADO if is_tg(phone) else None

@@ -412,15 +412,16 @@ export async function fetchMe(): Promise<Me> {
 export async function fetchCalls(): Promise<CallsResponse> {
   if (USE_MOCKS) {
     const t = (d: number, h: number) => { const x = new Date(); x.setDate(x.getDate() + d); x.setHours(h, 0, 0, 0); return x.toISOString(); };
+    const soon = (h: number) => { const x = new Date(); x.setHours(Math.min(x.getHours() + h, 23), 30, 0, 0); return x.toISOString(); };
     return {
       awaitingOutcome: [
         { phone: "wa_5215512345678", name: "Carlos Mendoza", age: 42, profession: "Abogado", city: "CDMX", funnelStage: "videocall_set", funnelStageLabel: "Созвон назначен", at: t(0, 10), assignee: "Аня", hasPhoto: true, callId: 1, recordingStatus: "done" },
       ],
       upcoming: [
-        // сегодня позже: в демо видно «Созвоны сегодня»
-        { phone: "wa_5215599887766", name: "Fernando Lozano", age: 44, profession: "Ingeniero", city: "CDMX", funnelStage: "videocall_set", funnelStageLabel: "Созвон назначен", at: (() => { const x = new Date(); x.setHours(Math.min(x.getHours() + 2, 23), 30, 0, 0); return x.toISOString(); })(), assignee: "Рита", hasPhoto: true },
-        { phone: "wa_5218187654321", name: "Miguel Ángel Torres", age: 38, profession: "Arquitecto", city: "Monterrey", funnelStage: "videocall_set", funnelStageLabel: "Созвон назначен", at: t(1, 10), assignee: "Рита", hasPhoto: false },
-        { phone: "wa_5213322110099", name: "Ricardo Salinas", age: 51, profession: "Empresario", city: "Guadalajara", funnelStage: "videocall_set", funnelStageLabel: "Созвон назначен", at: t(3, 12), assignee: "Аня", hasPhoto: true },
+        // сегодня позже: в демо видно «Созвоны сегодня» и ответ на утреннее напоминание
+        { phone: "wa_5218187654321", name: "Miguel Ángel Torres", age: 47, profession: "Empresario", city: "Monterrey", funnelStage: "videocall_set", funnelStageLabel: "Созвон назначен", at: soon(2), assignee: "Рита", hasPhoto: true, confirm: "confirmado" },
+        { phone: "wa_521552222222", name: "Héctor Vidal", age: 40, profession: "Médico", city: "CDMX", funnelStage: "videocall_set", funnelStageLabel: "Созвон назначен", at: soon(4), assignee: "Аня", hasPhoto: true, confirm: "pendiente" },
+        { phone: "wa_5215500112233", name: "Diego Herrera", age: 38, profession: "Médico cirujano", city: "Puebla", funnelStage: "qualified", funnelStageLabel: "Подходит", at: t(1, 12), assignee: "Аня", hasPhoto: true },
       ],
     };
   }
