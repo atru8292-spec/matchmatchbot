@@ -5,8 +5,10 @@ app_settings post_event_survey_enabled=0; живым гостям — тольк
    кнопками «не пришёл» и «Подтвердить список» (manager_bot: enc_no, enc_ok).
 2. На следующий день после ивента, с 12:00 по Мехико, — одно сообщение (servicio.ENCUESTA_EVENTO) каждому гостю из
    подтверждённого списка; только если ключ = 1 и Аня подтвердила. Не тем, у кого запрет писать, и никому повторно.
-3. Ответ гостя (7 дней после опроса) и отзыв о прошедшем ивенте — бот не отвечает: заметка к лиду (видно в
-   мини-CRM), маркер в events; вопрос, жалоба или просьба — алерт Ане сразу, остальное — сводка раз в день в 19:00.
+3. Ответ гостя (7 дней после опроса) и отзыв о прошедшем ивенте — заметка к лиду (видно в мини-CRM), маркер в
+   events; вопрос, жалоба или просьба — алерт Ане сразу, остальное — сводка раз в день в 19:00. Ответ на опрос явно
+   хороший (всё понравилось, без «pero», жалоб и вопросов) — бот один раз благодарит её словами (GRACIAS, владелица
+   2026-11-28: «если ему всё понравилось — топ, прекрасно, будем ждать тебя в след раз»); иначе не отвечает.
 Планировщик зовёт run() каждый тик (бот не на паузе); main — tomar_opinion() до решений по тексту.
 """
 from __future__ import annotations
@@ -32,6 +34,34 @@ LISTA_KEY = "post_event_survey_list:{fecha}"          # список Ане уш
 OK_KEY = "post_event_survey_confirmed:{fecha}"        # Аня подтвердила список
 DIGEST_KEY = "post_event_feedback_digest_at"          # последняя сводка отзывов (UTC ISO)
 K_EXCLUIDO, K_ENVIADA, K_RESPUESTA = "encuesta_excluido", "encuesta_enviada", "encuesta_respuesta"
+K_GRACIAS = "encuesta_gracias"                        # бот поблагодарил за хороший отзыв (один раз)
+# Её ответ на «всё понравилось». Готовых ответов Ани на отзывы в переписке нет (искали 2026-11-28) — по её словам.
+GRACIAS = "que padre! me da mucho gusto que te haya gustado 🤍 te esperamos en el siguiente evento"
+# Явно хороший отзыв: хвалит ивент. Любое «но», жалоба, совет, вопрос или «не был» — не он (тогда бот молчит,
+# отзыв в сводке или алертом, как раньше).
+_BIEN_RE = re.compile(
+    r"me\s+encant|me\s+gust[oó]|me\s+divert|lo\s+disfrut|disfrut[eé]|excelente|incre[ií]ble|padr[ií]simo|genial|"
+    r"espectacular|maravillos|de\s+lujo|chid[oa]|10\s*/\s*10|todo\s+(?:muy\s+|s[uú]per\s+)?bien|"
+    r"(?:la\s+pas[eé]|estuvo|fue|me\s+pareci[oó])\s+(?:muy\s+|s[uú]per\s+|bien\s+|re\s+)?"
+    r"(?:bien|incre|padr|genial|excelente|buen|chid|bonit|divertid|lo\s+m[aá]ximo|espectacular|hermos|perfect)",
+    re.IGNORECASE)
+# Консервативно (ревью 2026-11-28): любое отрицание («no estuvo bien», «nada me gustó», «no asistí»), любое «но»
+# без «pero» («solo que», «lo único», «ojalá»), просьба или вопрос без «?» — не благодарим, решает человек.
+_PERO_RE = re.compile(
+    r"\?|\b(?:no|nunca|jam[aá]s|tampoco|nada|ni|nadie)\b|\bpero\b|\baunque\b|sin\s+embargo|s[oó]lo\s+que|"
+    r"lo\s+[uú]nico|eso\s+s[ií]|oj[aá]l|\bsalvo\b|excepto|detalle|demasiad|ruido|\btarde\b|lent[oa]|"
+    r"mejor(?:ar|ía|ia|en)\b|\bmal[oa]?\b|aburrid|\bcar[oa]\b|\bpoc[oa]s?\b|falt[oó]|m[aá]s\s+mujeres|"
+    r"muchos\s+hombres|decepci|queja|l[aá]stima|hubiera|deber[ií]an|podr[ií]an|suger|regular|\bmeh\b|"
+    r"asist|alcanc|complic|"
+    r"quiero|quisiera|necesito|p[aá]same|d[aá]me|m[aá]ndame|av[ií]same|\bcu[aá]l\b|cu[aá]ndo|d[oó]nde|"
+    r"\bc[oó]mo\b|n[uú]mero|contacto|tel[eé]fono|whats|\bcita\b|\bpuedes\b|podr[ií]as",
+    re.IGNORECASE)
+
+
+def opinion_buena(text: str) -> bool:
+    """Ответ на опрос явно хороший: хвалит и без «но», отрицаний, жалоб, советов, просьб и вопросов."""
+    t = text or ""
+    return bool(_BIEN_RE.search(t)) and not _PERO_RE.search(t) and not situaciones.contacto_chica(t)
 HORA_LISTA, HORA_ENVIO, HORA_FIN_ENVIO, HORA_DIGEST = 18, 12, 20, 19
 VENTANA = timedelta(days=7)                           # ответы на опрос — отзывы ещё неделю
 POR_TICK = 10                                         # не больше за тик (антибан: порциями; тик раз в час)
@@ -150,7 +180,7 @@ async def resumen_diario(now: datetime, ultimo: str | None) -> int:
     if now - desde < timedelta(hours=20):
         return 0
     items = [{"phone": r["phone"], "nombre": nombre_corto(r) or (r.get("whatsapp_name") or ""),
-              "texto": (r["meta"] or {}).get("texto")}
+              "texto": (r["meta"] or {}).get("texto"), "gracias": bool((r["meta"] or {}).get("gracias"))}
              for r in await db.events_since(K_RESPUESTA, desde) if not (r["meta"] or {}).get("urgente")]
     if items and not await escalation.notify_feedback_digest(items):
         return 0                                         # не дошло — повторим на следующем тике
@@ -185,14 +215,47 @@ async def tomar_opinion(phone: str, lead: dict, text: str, now: datetime | None 
     return True
 
 
+async def _agradecer(phone: str, lead: dict, text: str, encuesta: bool, urgente: bool) -> bool:
+    """Поблагодарить за хороший ответ на опрос: один раз; не в чате, который ведет человек (ручной режим или Аня уже
+    сама написала ему после опроса)."""
+    if not encuesta or urgente or not opinion_buena(text):
+        return False
+    import filters
+    if filters._manual_active(lead or {}):
+        return False
+    now = datetime.now(timezone.utc)
+    ya = await db.last_event_at(phone, K_GRACIAS)
+    if ya and now - ya <= VENTANA:
+        return False
+    enviada = await db.last_event_at(phone, K_ENVIADA)
+    if enviada and await db.manager_wrote_since(phone, enviada):
+        return False                                     # чат уже ведет человек — не встреваем
+    # маркер до отправки: сбой записи после отправки дал бы второе «спасибо» на следующий отзыв
+    await db.log_event_meta(phone, K_GRACIAS, {"fecha": datetime.now(CDMX).date().isoformat()})
+    return bool(await sender.send(phone, [GRACIAS]))
+
+
 async def registrar(phone: str, lead: dict, text: str, *, encuesta: bool) -> None:
-    """Отзыв к лиду: заметка (мини-CRM), маркер для сводки; вопрос, жалоба, просьба или отзыв без опроса — алерт сразу."""
+    """Отзыв к лиду: заметка (мини-CRM), маркер для сводки; вопрос, жалоба, просьба или отзыв без опроса — алерт сразу.
+    Явно хороший ответ на опрос — бот один раз благодарит (GRACIAS)."""
     urgente = situaciones.opinion_urgente(text) or not encuesta
     fecha = datetime.now(CDMX).date().isoformat()
     await db.add_lead_note(phone, f"📝 Отзыв после ивента ({fecha}){' — ответ на опрос' if encuesta else ''}: "
                                   f"{text.strip()[:1500]}")
-    await db.log_event_meta(phone, K_RESPUESTA, {"texto": text.strip()[:1500], "urgente": urgente,
-                                                 "encuesta": encuesta, "fecha": fecha})
+    try:
+        gracias = await _agradecer(phone, lead, text, encuesta, urgente)
+    except Exception as e:                               # спасибо не ушло — отзыв уже записан
+        logger.exception("опрос: благодарность не ушла [%s]", phone)
+        await escalation.notify_error("encuesta.gracias", repr(e), phone)
+        gracias = False
+    try:
+        await db.log_event_meta(phone, K_RESPUESTA, {"texto": text.strip()[:1500], "urgente": urgente,
+                                                     "encuesta": encuesta, "fecha": fecha, "gracias": gracias})
+    except Exception:
+        if not gracias:
+            raise
+        # спасибо уже ушло: не отдаем сообщение в обычный путь (иначе второй ответ от AI), только лог
+        logger.exception("опрос: маркер отзыва не записан после благодарности [%s]", phone)
     logger.info("отзыв после ивента [%s]: записан (опрос=%s, сразу Ане=%s)", phone, encuesta, urgente)
     if urgente:
         await escalation.notify_feedback({**(lead or {}), "phone": phone}, text, encuesta=encuesta)

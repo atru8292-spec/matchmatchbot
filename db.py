@@ -728,6 +728,18 @@ async def phones_with_event(kind: str, event_date: str) -> set[str]:
     return {r["lead_phone"] for r in rows}
 
 
+async def manager_wrote_since(phone: str, since) -> bool:
+    """Человек (Аня/команда) писал лиду после since — бот в такой разговор не встревает."""
+    try:
+        return bool(await _get_pool().fetchval(
+            # ручное из CRM хранится как sender='anna' + meta.manual=true (save_manual_message)
+            "SELECT 1 FROM messages WHERE lead_phone = $1 AND direction = 'outbound' "
+            "AND (sender = 'manager' OR meta->>'manual' = 'true') AND created_at > $2 LIMIT 1", phone, since))
+    except Exception:
+        logger.exception("manager_wrote_since failed: phone=%s", phone)
+        raise
+
+
 async def last_event_at(phone: str, kind: str):
     """Когда последний раз был маркер kind у лида (или None)."""
     try:
