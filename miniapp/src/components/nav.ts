@@ -1,10 +1,10 @@
-import { BarChart3, Bot, CalendarClock, CalendarHeart, CircleUserRound, Clock, Handshake, ListTodo, Menu, Sun, UserCheck, Users } from "lucide-react";
+import { BarChart3, Bot, CalendarClock, CalendarHeart, CircleUserRound, Clock, Handshake, Link2, ListTodo, Menu, Sun, UserCheck, Users } from "lucide-react";
 import type { Key } from "@/lib/i18n";
 
 // Разделы CRM. Главные — каждый день (нижнее меню телефона и верх бокового меню), остальные — в «Ещё».
 export type TabId =
   | "today" | "leads" | "deals" | "calls" | "tasks" | "event" | "more"
-  | "clients" | "stats" | "bot" | "schedule" | "account";
+  | "clients" | "stats" | "links" | "bot" | "schedule" | "account";
 
 // labelKey — ключ словаря i18n; label — готовая подпись поверх ключа (напр. имя в «Аккаунт»).
 export interface NavItem { id: TabId; labelKey: Key; label?: string; icon: typeof Users }
@@ -25,6 +25,7 @@ export const MORE: NavItem = { id: "more", labelKey: "nav.more", icon: Menu };
 export const SECONDARY: NavItem[] = [
   { id: "stats", labelKey: "nav.stats", icon: BarChart3 },
   { id: "clients", labelKey: "nav.clients", icon: UserCheck },
+  { id: "links", labelKey: "nav.links", icon: Link2 },
   { id: "bot", labelKey: "nav.bot", icon: Bot },
   { id: "schedule", labelKey: "nav.schedule", icon: Clock },
 ];

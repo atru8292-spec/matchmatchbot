@@ -24,14 +24,15 @@ logger = logging.getLogger("matchmatch.crm_leads_api")
 router = APIRouter(prefix="/api/mini", tags=["crm-leads"])
 
 # Колонки воронки: ключ, подпись, этап при переносе сюда, какие этапы показываем
+# Две воронки (документ Риты, как в HubSpot, 2026-11-28): доска лидов — до звонка; после звонка продажа (условия,
+# договор, оплата, «Купил/Не купил») — в «Сделках». Лид с открытой сделкой с этой доски уходит.
 PIPELINE = (
     ("new", "Новые", "qualifying", ("new", "qualifying")),
     ("photo", "Ждём фото", "photo_pending", ("photo_pending",)),
     ("qualified", "Подходят", "qualified", ("qualified",)),
     ("pitched", "Узнали цену", "pitched", ("pitched",)),
     ("call", "Созвон назначен", "videocall_set", ("videocall_set",)),
-    ("bought", "Купили", "client_agency", ("client_agency", "event_attended")),
-    ("lost", "Не купили", "lost", ("lost",)),
+    ("rejected", "Не подошли", "rejected", ("rejected",)),
 )
 
 # is_single ставим только по ясному слову и без отрицания («sin pareja», «no casado» — не трогаем)
@@ -69,11 +70,12 @@ async def pipeline(old: bool = False, _: dict = Depends(require_admin)) -> dict:
         for key, label, stage, stages in PIPELINE:
             col: dict = {"key": key, "label": label, "stage": stage}
             if key == "new" and not old:
-                rows, total = await db.pipeline_leads(list(stages), active_days=NEW_ACTIVE_DAYS)
-                _, everyone = await db.pipeline_leads(list(stages), limit=0)
+                rows, total = await db.pipeline_leads(list(stages), active_days=NEW_ACTIVE_DAYS,
+                                                      without_open_deal=True)
+                _, everyone = await db.pipeline_leads(list(stages), limit=0, without_open_deal=True)
                 col["older"] = max(everyone - total, 0)
             else:
-                rows, total = await db.pipeline_leads(list(stages))
+                rows, total = await db.pipeline_leads(list(stages), without_open_deal=True)
             col.update({"count": total, "leads": [mini_api._serialize_lead(r) for r in rows]})
             cols.append(col)
     except Exception as e:
@@ -132,6 +134,7 @@ class FieldsIn(BaseModel):
     city: Optional[str] = None
     maritalStatus: Optional[str] = None
     interest: Optional[str] = None
+    source: Optional[str] = None          # метка ссылки (lead_links); пусто — стереть
 
 
 @router.put("/lead/{phone}/fields")
@@ -151,6 +154,11 @@ async def set_fields(phone: str, body: FieldsIn, user: dict = Depends(require_ad
             if v not in (None, "event", "agency", "both"):
                 raise HTTPException(status_code=422, detail="interest must be event|agency|both")
             fields["interest"] = v
+        elif k == "source":
+            import lead_links
+            if v is not None and lead_links.norm_code(v) != v.strip().lower():
+                raise HTTPException(status_code=422, detail="source: latin letters, digits, _ and -")
+            fields["source_campaign"] = lead_links.norm_code(v) if v else None
         elif k == "maritalStatus":
             fields["marital_status"] = v
             if v and not _NEG_RE.search(v):

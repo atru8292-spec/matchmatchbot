@@ -1,8 +1,8 @@
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, Pencil, X } from "lucide-react";
-import { patchLeadFields, type LeadFieldsPatch } from "@/lib/api";
+import { fetchLinks, patchLeadFields, type LeadFieldsPatch } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { isTelegramLead } from "@/lib/format";
 import { VERDICT } from "@/lib/photoVerdict";
@@ -22,7 +22,7 @@ function Row({ label, value, tone = "text-ink" }: { label: string; value: string
   );
 }
 
-type FieldKey = "age" | "profession" | "city" | "maritalStatus" | "interest";
+type FieldKey = "age" | "profession" | "city" | "maritalStatus" | "interest" | "source";
 
 // Поле анкеты с правкой на месте: нажать, поменять, Enter (Esc отменяет). Пустое тоже можно заполнить.
 // Клетка сетки в две колонки: подпись сверху, значение снизу (2026-11-27: анкета строками была длинной,
@@ -134,6 +134,11 @@ export function LeadAbout({ lead, defaultOpen = false }: { lead: LeadDetail; def
   const about = call?.s.aboutHim ?? [];
   const looking = call?.s.lookingFor ?? [];
   const interest = lead.interest ? (INTEREST_KEY[lead.interest] ? t(INTEREST_KEY[lead.interest]) : lead.interest) : null;
+  // откуда пришел: метка ссылки → название из раздела «Ссылки»; не из списка — сама метка
+  const links = useQuery({ queryKey: ["links"], queryFn: fetchLinks, enabled: open, staleTime: 60_000 });
+  const sourceOptions: [string, string][] = (links.data?.links ?? []).map((l) => [l.code, l.label]);
+  if (lead.source && !sourceOptions.some(([c]) => c === lead.source)) sourceOptions.push([lead.source, lead.source]);
+  const source = lead.source ? (sourceOptions.find(([c]) => c === lead.source)?.[1] ?? lead.source) : null;
   const missing = ([
     [!lead.maritalStatus, "prof.marital"], [!lead.age, "prof.age"], [!lead.profession, "prof.profession"], [!lead.city, "prof.city"],
   ] as [boolean, Key][]).filter(([m]) => m).map(([, k]) => t(k).toLowerCase());
@@ -156,6 +161,8 @@ export function LeadAbout({ lead, defaultOpen = false }: { lead: LeadDetail; def
             <EditField lead={lead} label={t("prof.age")} field="age" value={lead.age ? String(lead.age) : ""} />
             <EditField lead={lead} label={t("prof.profession")} field="profession" value={lead.profession ?? ""} />
             <EditField lead={lead} label={t("prof.city")} field="city" value={lead.city ?? ""} />
+            <EditField lead={lead} label={t("prof.source")} field="source" value={lead.source ?? ""} display={source}
+                       options={sourceOptions} />
             <div className="min-w-0 py-1">
               <dt className="text-[12px] text-muted">{t("common.photos")}</dt>
               <dd className={cn("text-[14px] font-medium leading-snug", photo.tone)}>{t(photo.key)}</dd>

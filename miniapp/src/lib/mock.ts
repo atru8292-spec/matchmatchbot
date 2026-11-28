@@ -4,7 +4,7 @@
 // «eres soltero». Славянки — это НЕ лиды (женщины из базы агентства, отдельная история).
 // USE_MOCKS=false — данные идут с реального /api/mini/*; моки только для оффлайн-разработки.
 import { STAGES, stageMeta } from "./stages";
-import type {
+import type { LeadLink, LeadLinks,
   EventSettings, FunnelStage, Lead, LeadDetail, LeadPhoto, LeadsPage, LeadsQuery, Stats, TimelineItem, WhitelistClient,
   EventGuests, PastCall,
   Deal, DealsBoard, DealProduct,
@@ -452,3 +452,28 @@ export function mockAction(path: string) {
   if (a === "red-social/foto") l.redPendiente = null;
 }
 const STOPPED = new Set<string>();
+
+// ===== ссылки с меткой источника (демо) =====
+const BOT = "thematchmatchagencybot";
+const LINKS: LeadLink[] = [
+  { code: "instagram", label: "Instagram Ани", where: "Ссылка в шапке профиля Instagram Ани и в сторис", who: "Ставит Аня в свой Instagram", leads: 14, leads30: 6, calls: 4, won: 1 },
+  { code: "site", label: "Сайт", where: "Кнопка «Написать» на сайте matchmatchagency.com", who: "Тому, кто ведет сайт", leads: 5, leads30: 2, calls: 1, won: 0 },
+  { code: "ads", label: "Реклама", where: "Кнопка в рекламе. Для каждой кампании лучше завести свою ссылку", who: "Тому, кто запускает рекламу", leads: 9, leads30: 9, calls: 2, won: 0 },
+  { code: "ref", label: "Рекомендация", where: "Пересылают друзьям и знакомым", who: "Клиентам и знакомым, которые советуют агентство", leads: 3, leads30: 1, calls: 2, won: 1 },
+].map((l) => ({ ...l, url: `https://t.me/${BOT}?start=${l.code}` }));
+export function mockLinks(): LeadLinks { return { links: LINKS.map((l) => ({ ...l })), other: [] }; }
+export function mockLinkAdd(b: { label: string; where?: string; who?: string }): LeadLinks {
+  const code = b.label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || `link_${LINKS.length + 1}`;
+  LINKS.push({ code, label: b.label, where: b.where ?? "", who: b.who ?? "", url: `https://t.me/${BOT}?start=${code}`, leads: 0, leads30: 0, calls: 0, won: 0 });
+  return { ...mockLinks(), created: code };
+}
+export function mockLinkPatch(code: string, b: { label?: string; where?: string; who?: string }): LeadLinks {
+  const l = LINKS.find((x) => x.code === code);
+  if (l) Object.assign(l, Object.fromEntries(Object.entries(b).filter(([, v]) => v !== undefined)));
+  return mockLinks();
+}
+export function mockLinkDelete(code: string): LeadLinks {
+  const i = LINKS.findIndex((x) => x.code === code);
+  if (i >= 0) LINKS.splice(i, 1);
+  return mockLinks();
+}

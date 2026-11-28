@@ -31,6 +31,7 @@ import crm_calls_api
 import crm_extra_api
 import crm_export_api
 import crm_deals_api
+import crm_links_api
 import db
 import encuesta
 import escalation
@@ -1331,6 +1332,7 @@ app.include_router(crm_calls_api.router)  # записи созвонов, бр�
 app.include_router(crm_extra_api.router)  # новый лид руками, гости ивента, прошедшие созвоны (2026-11-27)
 app.include_router(crm_export_api.router)  # «Скачать в Excel»: гости, созвоны, клиенты, отчёт (2026-11-27)
 app.include_router(crm_deals_api.router)  # сделки: подбор и ивент отдельно (план Риты, 2026-11-27)
+app.include_router(crm_links_api.router)  # ссылки на бота с меткой источника (2026-11-28)
 app.include_router(google_oauth.router)   # вход Ани в Google (OAuth, 2026-10-28)
 
 # Статика мини-аппа (SPA из miniapp/dist) отдаётся по пути /app — тот же origin, что и
@@ -1683,6 +1685,12 @@ async def _ingest(nm) -> None:
         meta["caption"] = nm.caption
     if nm.media_info and nm.media_info.get("start_param"):
         meta["start_param"] = nm.media_info["start_param"]   # метка из ссылки t.me/…?start=
+        try:
+            import lead_links
+            await lead_links.record_start(nm.phone, nm.media_info["start_param"])   # откуда пришел лид
+        except Exception as e:                                # источник не записался — ответ лиду не ломаем
+            logger.exception("источник лида не записан [%s]", nm.phone)
+            await escalation.notify_error("lead_links.record_start", repr(e), nm.phone)
     channel = getattr(nm, "channel", "whatsapp")
     if channel != "whatsapp":
         meta["channel"] = channel

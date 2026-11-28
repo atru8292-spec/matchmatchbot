@@ -208,7 +208,7 @@ def test_past_calls(client, monkeypatch):
 def test_pipeline_nuevos_activos(client, monkeypatch):
     seen = []
 
-    async def pl(stages, limit=50, active_days=None):
+    async def pl(stages, limit=50, active_days=None, without_open_deal=False):
         seen.append((stages[0], limit, active_days))
         if stages[0] == "new":
             return ([], 1316) if limit == 0 else ([dict(LEAD, funnel_stage="new")], 3)

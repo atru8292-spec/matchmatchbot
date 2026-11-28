@@ -6,10 +6,10 @@
 import { tr } from "./i18n";
 import { initTelegram } from "./telegram";
 import {
-  mockAction, mockAddPayment, mockClients, mockDealsBoard, mockDeletePayment, mockPatchDeal, mockEventGuests, mockGetEvent, mockLeadDeals, mockLeadDetail, mockLeads, mockLeadsCsv, mockPastCalls,
+  mockAction, mockAddPayment, mockLinkAdd, mockLinkDelete, mockLinkPatch, mockLinks, mockClients, mockDealsBoard, mockDeletePayment, mockPatchDeal, mockEventGuests, mockGetEvent, mockLeadDeals, mockLeadDetail, mockLeads, mockLeadsCsv, mockPastCalls,
   mockPatchFields, mockSetEvent, mockSetOwner, mockStats, USE_MOCKS,
 } from "./mock";
-import type {
+import type { LeadLinks,
   FunnelStage, PipelineColumn, MonthReport,
   AssigneesResponse, CallOutcome, CallRecord, CallsResponse, TaskItem, DayOfPreview, DayOfRecipientsResponse, DayOfSendResult,
   EventMediaItem, EventSettings, LeadDetail, LeadsPage, LeadsQuery, Stats,
@@ -533,7 +533,9 @@ export async function fetchPipeline(old = false): Promise<PipelineColumn[]> {
   if (USE_MOCKS) {
     const all = mockLeads({ limit: 100 }).leads;
     const col = (key: string, label: string, stage: FunnelStage, codes: FunnelStage[]): PipelineColumn => {
-      const leads = all.filter((l) => codes.includes(l.funnelStage));
+      // как на сервере: лид с открытой сделкой — уже в «Сделках», не на доске лидов
+      const open = (phone: string) => mockLeadDeals(phone).some((d) => ["open", "proposal", "contract", "deferred"].includes(d.status));
+      const leads = all.filter((l) => codes.includes(l.funnelStage) && !open(l.phone));
       return { key, label, stage, count: leads.length, leads };
     };
     return [
@@ -542,8 +544,7 @@ export async function fetchPipeline(old = false): Promise<PipelineColumn[]> {
       col("qualified", "Подходят", "qualified", ["qualified"]),
       col("pitched", "Узнали цену", "pitched", ["pitched"]),
       col("call", "Созвон назначен", "videocall_set", ["videocall_set"]),
-      col("bought", "Купили", "client_agency", ["client_agency", "event_attended"]),
-      col("lost", "Не купили", "lost", ["lost"]),
+      col("rejected", "Не подошли", "rejected", ["rejected"]),
     ];
   }
   return (await apiFetch<{ columns: PipelineColumn[] }>("/pipeline", old ? { old: 1 } : undefined)).columns;
@@ -556,7 +557,7 @@ export async function setStage(phone: string, stage: FunnelStage, extra?: { reas
 
 export interface LeadFieldsPatch {
   name?: string | null; age?: number | null; profession?: string | null; city?: string | null;
-  maritalStatus?: string | null; interest?: string | null;
+  maritalStatus?: string | null; interest?: string | null; source?: string | null;
 }
 export async function patchLeadFields(phone: string, patch: LeadFieldsPatch): Promise<void> {
   if (USE_MOCKS) { mockPatchFields(phone, patch as Record<string, unknown>); return; }
@@ -655,4 +656,22 @@ export async function deleteDeal(id: string): Promise<void> {
 export async function fetchDealsBoard(product: DealProduct): Promise<DealsBoard> {
   if (USE_MOCKS) return mockDealsBoard(product);
   return apiFetch<DealsBoard>("/deals", { product });
+}
+
+// ===== Ссылки на бота с меткой источника (2026-11-28) =====
+export async function fetchLinks(): Promise<LeadLinks> {
+  if (USE_MOCKS) return mockLinks();
+  return apiFetch<LeadLinks>("/links");
+}
+export async function addLink(body: { label: string; where?: string; who?: string }): Promise<LeadLinks> {
+  if (USE_MOCKS) return mockLinkAdd(body);
+  return apiSend<LeadLinks>("/links", "POST", body);
+}
+export async function patchLink(code: string, body: { label?: string; where?: string; who?: string }): Promise<LeadLinks> {
+  if (USE_MOCKS) return mockLinkPatch(code, body);
+  return apiSend<LeadLinks>(`/links/${encodeURIComponent(code)}`, "PATCH", body);
+}
+export async function deleteLink(code: string): Promise<LeadLinks> {
+  if (USE_MOCKS) return mockLinkDelete(code);
+  return apiSend<LeadLinks>(`/links/${encodeURIComponent(code)}`, "DELETE");
 }

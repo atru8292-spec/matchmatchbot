@@ -1597,13 +1597,47 @@ async def last_message_direction(phone: str) -> str | None:
         raise
 
 
+async def set_source_campaign_if_empty(phone: str, code: str) -> bool:
+    """Источник лида (метка ссылки) — только если еще не записан: первый «Старт» решает (2026-11-28)."""
+    try:
+        row = await _get_pool().fetchrow(
+            "UPDATE leads SET source_campaign = $2, updated_at = now() "
+            "WHERE phone = $1 AND (source_campaign IS NULL OR source_campaign = '') RETURNING phone", phone, code)
+    except Exception:
+        logger.exception("set_source_campaign_if_empty failed: phone=%s", phone)
+        raise
+    return row is not None
+
+
+async def source_counts() -> dict[str, dict]:
+    """По каждой метке источника: лидов всего и за 30 дней, со звонком, купили (раздел «Ссылки» в CRM)."""
+    try:
+        rows = await _get_pool().fetch(
+            "SELECT l.source_campaign AS code, count(*) AS leads, "
+            " count(*) FILTER (WHERE l.created_at > now() - interval '30 days') AS leads30, "
+            " count(*) FILTER (WHERE EXISTS (SELECT 1 FROM lead_calls c WHERE c.lead_phone = l.phone "
+            "   AND c.outcome IS NOT NULL AND c.outcome NOT IN ('no_show', 'rescheduled'))) AS calls, "
+            " count(*) FILTER (WHERE EXISTS (SELECT 1 FROM deals d WHERE d.lead_phone = l.phone "
+            "   AND d.status = 'won')) AS won "
+            "FROM leads l WHERE COALESCE(l.source_campaign, '') <> '' GROUP BY 1")
+    except Exception:
+        logger.exception("source_counts failed")
+        raise
+    return {r["code"]: {k: int(r[k]) for k in ("leads", "leads30", "calls", "won")} for r in rows}
+
+
 async def pipeline_leads(stages: list[str], limit: int = 50,
-                         active_days: int | None = None) -> tuple[list[dict], int]:
+                         active_days: int | None = None, without_open_deal: bool = False) -> tuple[list[dict], int]:
     """Воронка CRM (2026-11-26): лиды этих этапов, свежие сверху (до limit) и сколько их всего.
     Клиентов из списка тоже показываем: «Купил» часто уже в клиентах.
     active_days — только те, у кого было движение за эти дни (для «Новых»: 1300 старых из WhatsApp
     не забивают колонку, 2026-11-27)."""
     sql_where = "WHERE l.funnel_stage = ANY($1::text[])"
+    if without_open_deal:
+        # после звонка продажа ведется в «Сделках»: лид с открытой сделкой с доски лидов уходит
+        # кроме тех, у кого звонок еще впереди (перенесли, не пришел — созвона по сути не было), ревью 2026-11-28
+        sql_where += (" AND (l.videocall_at > now() OR NOT EXISTS (SELECT 1 FROM deals d WHERE d.lead_phone = l.phone "
+                      "AND d.status = ANY('{open,proposal,contract,deferred}'::text[])))")
     if active_days:
         # last_inbound_at — когда лид писал (last_message_at не заполняется); заведённый руками — по созданию
         sql_where += (f" AND GREATEST(l.last_inbound_at, l.created_at) > "
@@ -2026,7 +2060,7 @@ _LEADS_SELECT = (
     "l.is_single, l.marital_status, l.manual_until, l.videocall_at, l.do_not_contact, "
     "l.extra_data->>'videocall_assignee' AS videocall_assignee, l.extra_data->'handoff' AS handoff, "
     "l.extra_data->'red_pendiente' AS red_pendiente, l.photo_received, "
-    "l.extra_data->>'owner' AS owner, l.extra_data->>'contact_phone' AS contact_phone, "
+    "l.extra_data->>'owner' AS owner, l.extra_data->>'contact_phone' AS contact_phone, l.source_campaign, "
     # EXISTS, а не LEFT JOIN: номер бывает в whitelist в двух формах (wa_52… и wa_521…) —
     # JOIN задваивал лида в выгрузке и поиске (1412 строк на 1320 лидов, 2026-11-27)
     f"EXISTS (SELECT 1 FROM bot_whitelist w WHERE {_WL_JOIN}) AS is_client, "

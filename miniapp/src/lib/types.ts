@@ -33,11 +33,12 @@ export interface Lead {
   videocallAssignee: string | null; // кто ведёт созвон
   maritalStatus: string | null;
   owner?: string | null;            // кто ведёт лида
+  source?: string | null;           // метка ссылки, откуда пришел (раздел «Ссылки»)
 }
 
 // ===== Воронка (доска этапов) =====
 export interface PipelineColumn {
-  key: string;            // new | photo | qualified | pitched | call | bought | lost
+  key: string;            // new | photo | qualified | pitched | call | rejected (до звонка; дальше «Сделки»)
   label: string;
   stage: FunnelStage;     // этап, который ставится при переносе карточки сюда
   count: number;
@@ -443,3 +444,10 @@ export interface PastCall {
   amount: number | null;
   durationSec: number | null;
 }
+
+// ===== Ссылки на бота с меткой источника (2026-11-28) =====
+export interface LeadLink {
+  code: string; label: string; where: string; who: string; url: string;
+  leads: number; leads30: number; calls: number; won: number;
+}
+export interface LeadLinks { links: LeadLink[]; other: Omit<LeadLink, "label" | "where" | "who">[]; created?: string }

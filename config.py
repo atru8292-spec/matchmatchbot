@@ -63,6 +63,7 @@ class Settings(BaseSettings):
     # Лиды пишут боту, ответы идут тем же конвейером, что и в WhatsApp (ключ лида 'tg_<user_id>').
     # Пустой токен → канал выключен (вебхук отвечает 403, отправка в tg_ не уходит).
     tg_lead_bot_token: str = ""
+    tg_lead_bot_username: str = "thematchmatchagencybot"   # для ссылок с меткой источника (lead_links)
     # Секрет вебхука: в пути /webhook/tglead/<secret> И в заголовке X-Telegram-Bot-Api-Secret-Token
     # (Telegram шлёт его, если задан в setWebhook). Пусто → эндпоинт отвергает всё.
     tg_lead_webhook_secret: str = ""

@@ -25,17 +25,19 @@ def client(monkeypatch):
 def test_pipeline_columnas(client, monkeypatch):
     calls = []
 
-    async def pl(stages, limit=50, active_days=None):
-        calls.append(stages)
+    async def pl(stages, limit=50, active_days=None, without_open_deal=False):
+        calls.append((stages, without_open_deal))
         return ([{**LEAD, "funnel_stage": stages[0]}] if stages[0] == "pitched" else []), (3 if stages[0] == "pitched" else 0)
     monkeypatch.setattr(db, "pipeline_leads", pl)
     r = client.get("/api/mini/pipeline")
     assert r.status_code == 200
     cols = r.json()["columns"]
-    assert [c["key"] for c in cols] == ["new", "photo", "qualified", "pitched", "call", "bought", "lost"]
+    # две воронки (2026-11-28): доска лидов до звонка, «Купили/Не купили» — в «Сделках»
+    assert [c["key"] for c in cols] == ["new", "photo", "qualified", "pitched", "call", "rejected"]
     pitched = next(c for c in cols if c["key"] == "pitched")
     assert pitched["count"] == 3 and pitched["leads"][0]["phone"] == LEAD["phone"]
-    assert ["client_agency", "event_attended"] in calls
+    assert all(w for _, w in calls)                      # с открытой сделкой — не на доске лидов
+    assert (["rejected"], True) in calls
 
 
 def test_stage_compro_guarda_trato(client, monkeypatch):

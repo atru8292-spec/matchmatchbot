@@ -13,6 +13,7 @@ import { TasksScreen } from "@/features/tasks/TasksScreen";
 import { LeadCard } from "@/features/lead/LeadCard";
 import { ClientsScreen } from "@/features/clients/ClientsScreen";
 import { ReportsScreen } from "@/features/reports/ReportsScreen";
+import { LinksScreen } from "@/features/links/LinksScreen";
 import { EventScreen } from "@/features/event/EventScreen";
 import { ScheduleScreen } from "@/features/schedule/ScheduleScreen";
 import { initTelegram, applyColorScheme } from "@/lib/telegram";
@@ -126,6 +127,7 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
           {tab === "more" && <MoreScreen onOpen={setTab} userName={userName} />}
           {tab === "clients" && <ClientsScreen onOpenLead={openLead} />}
           {tab === "stats" && <ReportsScreen />}
+          {tab === "links" && <LinksScreen />}
           {tab === "bot" && <BotScreen />}
           {tab === "schedule" && <ScheduleScreen />}
           {tab === "account" && userName && <AccountScreen name={userName} />}

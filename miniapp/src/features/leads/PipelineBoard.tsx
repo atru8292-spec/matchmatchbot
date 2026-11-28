@@ -17,7 +17,7 @@ const WAIT = { calm: "text-muted", warn: "text-accent-ink", late: "text-danger" 
 // Подписи колонок приходят с сервера по-русски; для английского — словарь по ключу колонки.
 const COLUMN_KEY: Record<string, Key> = {
   new: "pipe.new", photo: "pipe.photo", qualified: "pipe.qualified", pitched: "pipe.pitched",
-  call: "pipe.call", bought: "pipe.bought", lost: "pipe.lost",
+  call: "pipe.call", bought: "pipe.bought", lost: "pipe.lost", rejected: "pipe.rejected",
 };
 function columnLabel(col: PipelineColumn, t: (k: Key) => string): string {
   if (getLang() === "ru") return col.label;

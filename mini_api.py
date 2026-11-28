@@ -75,6 +75,7 @@ def _serialize_lead(row: dict) -> dict:
         "lastMessageSender": row.get("last_message_sender"),
         "lastMessageDirection": row.get("last_message_direction"),
         "owner": row.get("owner") or None,
+        "source": row.get("source_campaign") or None,     # метка ссылки, откуда пришел (lead_links)
         **_lead_status(row),
     }
 
@@ -520,6 +521,7 @@ def _serialize_lead_detail(lead: dict, wl: Optional[dict], photos: list, last_di
         "openTasks": int(open_tasks or 0),
         # фото одобрено (или одобрен Instagram вместо фото) — для строки «Фото» в анкете (2026-11-27)
         "photoReceived": bool(lead.get("photo_received")),
+        "source": lead.get("source_campaign") or None,    # метка ссылки, откуда пришел (lead_links)
     }
 
 
