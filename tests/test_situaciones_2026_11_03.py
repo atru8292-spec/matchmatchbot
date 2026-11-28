@@ -143,10 +143,10 @@ async def test_instagram_unclear_gets_preference_hint(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_inverted_marks_removed_from_bot_bubbles_not_hers(monkeypatch):
-    d, g = dialogo(monkeypatch, {**CALIF, "photo_received": False}, {"dónde": [fin(["¡Claro! Viven en sus países, ¿y tú?"])]})
+    d, g = dialogo(monkeypatch, {**CALIF, "photo_received": False}, {"países": [fin(["¡Claro! Son de Rusia, ¿y tú?"])]})
     agencia(d)
-    res = await d.say("¿y dónde viven?")
-    assert all_text(res)[0] == "Claro! Viven en sus países, y tú?"
+    res = await d.say("¿y de qué países son?")      # «где живут» — теперь её факт кодом (2026-11-28), берем другой вопрос
+    assert all_text(res)[0] == "Claro! Son de Rusia, y tú?"
     t = at.Turno({"interest": "agency"}, {"prior": []}, "x", "servicio", {}, [], None)
     con = [b for ts in at._textos().values() for b in ts if "¿" in b or "¡" in b]
     assert con and at.sin_invertidos(t, con[:3]) == con[:3]          # её тексты — как есть

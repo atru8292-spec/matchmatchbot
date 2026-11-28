@@ -46,7 +46,8 @@ async def test_no_step_after_two_data_asks_in_a_row(monkeypatch):
     d._add("lead", "De qué países son las chicas?")
     d._add("anna", "son de rusia, ucrania y bielorrusia. eres soltero?")
     res = await d.say("Y dónde viven, aquí en México?")
-    assert res["messages"] == ["algunas ya viven fuera y otras en sus países 😊"] and not g.correcciones
+    # 2026-11-28: её факт целиком вместо пересказа; шага-вопроса о данных по-прежнему нет
+    assert len(res["messages"]) == 1 and res["messages"][0].startswith("Muchas viven en México") and not g.correcciones
 
 
 def test_generalization_and_find_phrase_frequency():

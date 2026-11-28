@@ -682,6 +682,30 @@ _DONDE_VIVEN_RE = re.compile(r"d[oó]nde\s+viven|viven\s+(?:en|aqu[ií]|ac[aá])
 _EDADES_RE = re.compile(r"qu[eé]\s+edad(?:es)?|cu[aá]ntos\s+años\s+tienen|de\s+qu[eé]\s+edad", re.IGNORECASE)
 
 
+_DETALLES_LLAMADA_RE = re.compile(r"[^.!?]*\b(?:detalles|m[aá]s)\b[^.!?]*\bllamada\b[^.!?]*[.!?]?\s*|"
+                                  r"[^.!?]*\bllamada\b[^.!?]*\b(?:detalles|m[aá]s)\b[^.!?]*[.!?]?\s*", re.IGNORECASE)
+
+
+def con_hecho_literal(t: "Turno", burbujas: list) -> list:
+    """«Где живут»: модель обрезала факт (10,000 и подбор) и отсылала «детали на звонке» — тогда кодом ее факт целиком
+    вместо пузыря про то, где живут; отсылку к звонку убираем (вопрос шага остается)."""
+    hecho = (t.listos.get("agency_women_location") or [None])[0]
+    if not hecho or any(isinstance(b, str) and "10,000" in b for b in burbujas):
+        return burbujas
+    out, puesto = [], False
+    for b in burbujas:
+        if isinstance(b, str) and not puesto and re.search(r"\bviven\b|pa[ií]ses|m[eé]xico", b, re.IGNORECASE):
+            resto = _DETALLES_LLAMADA_RE.sub(" ", re.sub(r"^.*?(?:mudarse|pa[ií]ses)[^.!?]*[.!?]?\s*", "", b,
+                                                          flags=re.IGNORECASE)).strip()
+            out.append(hecho)
+            if resto and resto.lower() not in hecho.lower():
+                out.append(resto)
+            puesto = True
+            continue
+        out.append(b)
+    return out
+
+
 async def textos_de_base(texto: str, tipo: str) -> dict:
     """Факты агентства дословно на «где живут» и «сколько лет» (не в ветке ивента: там свои факты)."""
     if tipo == "evento":
@@ -2405,6 +2429,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         burb = sin_redoblar_datos(t, burb)             # на болтовню — без лёгкого вопроса (владелица: не продавать)
     burb = sin_ligera_repetida(t, sin_para_que_fuera(t, burb))
     burb = await con_valor_evento(t, burb)
+    burb = con_hecho_literal(t, burb)
     if "precio_generico" in t.listos and any(re.search(r"6[,.]?000|boleto", b) for b in burb if isinstance(b, str)):
         # «сколько стоит» без контекста — как Аня, только ивент: цену подбора и «что интереснее» модель не добавляет
         # (живая проверка 2026-11-26: снова вышли обе цены)

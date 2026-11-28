@@ -84,3 +84,14 @@ async def test_event_value_added_after_date(monkeypatch):
     assert out[1].startswith("Es una noche para conocer") and "30 mujeres" in out[1] and out[2] == "como te llamas?"
     t2 = SimpleNamespace(ruta="agencia", settings={}, texto="¿cuándo es?", mem={})
     assert await at.con_valor_evento(t2, ["x"]) == ["x"]
+
+
+def test_where_they_live_uses_full_fact():
+    hecho = ("Muchas viven en México y otras siguen en sus países, abiertas a mudarse. En nuestra base hay más de "
+             "10,000 mujeres y te presento a las que van con tus preferencias.")
+    t = SimpleNamespace(listos={"agency_women_location": [hecho]})
+    out = at.con_hecho_literal(t, ["muchas viven en mexico y otras siguen en sus paises, abiertas a mudarse. en la "
+                                   "llamada te platico los detalles. eres soltero?"])
+    assert out[0] == hecho and out[1] == "eres soltero?" and not any("llamada" in x for x in out)
+    assert at.con_hecho_literal(t, [hecho]) == [hecho]                      # уже целиком — не трогаем
+    assert at.con_hecho_literal(SimpleNamespace(listos={}), ["x"]) == ["x"]

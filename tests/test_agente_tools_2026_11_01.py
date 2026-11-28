@@ -162,7 +162,9 @@ async def test_anketa_not_repeated_right_after_greeting(monkeypatch):
     # решение владелицы 2026-11-03: один короткий вопрос о недостающем — следующий шаг, не повтор анкеты
     # 2026-11-26 (владелица: «не дожимать»): анкета была в приветствии, он спросил своё — вместо повторной анкеты
     # её лёгкий вопрос о нём
-    assert all_text(res) == ["Algunas viven en sus países 😊", at.PREGUNTA_LIGERA]
+    # 2026-11-28 (владелица): на «где живут» — её факт целиком (10,000 и подбор), а не пересказ модели
+    assert all_text(res)[0].startswith("Muchas viven en México") and "10,000" in all_text(res)[0]
+    assert at.PREGUNTA_LIGERA in all_text(res) and not any("cuántos años" in b for b in all_text(res))
     assert not g.correcciones
 
 
