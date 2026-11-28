@@ -759,6 +759,11 @@ async def notify_admins(text: str, exclude_id: int | None = None) -> None:
         await _send_telegram(settings.tg_manager_bot_token, str(admin_id), text)
 
 
+async def send_personal(tg_id: int, text: str) -> bool:
+    """В личный чат человека из команды ботом «Лиды» (утренняя сводка, digest.py). True — дошло."""
+    return await _send_telegram(settings.tg_manager_bot_token, str(tg_id), text)
+
+
 async def send_dev(text: str, reply_markup: dict | None = None) -> bool:
     """В личный чат разработки (TG_ALERTS_CHAT_ID) ботом «Лиды», с кнопками; Ане — нет. True — дошло."""
     chat_id = (settings.tg_alerts_chat_id or "").strip()

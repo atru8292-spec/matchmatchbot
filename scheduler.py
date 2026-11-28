@@ -602,6 +602,13 @@ async def tick() -> None:
     except Exception as e:
         logger.exception("tech_report.run упал")
         await escalation.notify_error("scheduler.tech_report", repr(e))
+    # Утренние сводки команде (2026-11-28): лидам ничего не уходит, поэтому и на паузе
+    try:
+        import digest
+        await digest.run()
+    except Exception as e:
+        logger.exception("digest.run упал")
+        await escalation.notify_error("scheduler.digest", repr(e))
     # Напоминание Ане про соцсеть вместо фото — лиду ничего, поэтому и на паузе
     try:
         await run_red_social_reminders()

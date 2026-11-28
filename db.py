@@ -3203,3 +3203,58 @@ async def list_deal_payments(deal_ids: list[str]) -> dict[str, list[dict]]:
     for r in rows:
         out.setdefault(str(r["deal_id"]), []).append(dict(r))
     return out
+
+
+# ===== Утренние сводки в Telegram (digest.py, документ Риты, 2026-11-28) =====
+
+async def digest_calls(start, end) -> list[dict]:
+    """Звонки в промежутке [start, end): кто, когда, кто ведет."""
+    try:
+        rows = await _get_pool().fetch(
+            "SELECT phone, COALESCE(name, whatsapp_name) AS name, videocall_at, "
+            "extra_data->>'videocall_assignee' AS assignee, extra_data->>'owner' AS owner "
+            "FROM leads WHERE videocall_at >= $1 AND videocall_at < $2 ORDER BY videocall_at", start, end)
+    except Exception:
+        logger.exception("digest_calls failed")
+        raise
+    return [dict(r) for r in rows]
+
+
+async def photo_review_count() -> int:
+    """Сколько лидов ждут проверки фото человеком (Vision «manual») или одобрения Instagram вместо фото."""
+    try:
+        return int(await _get_pool().fetchval(
+            "SELECT count(*) FROM leads l WHERE l.photo_received IS NOT TRUE "
+            "AND COALESCE(l.do_not_contact, false) = false AND (l.extra_data->'red_pendiente' IS NOT NULL "
+            "OR EXISTS (SELECT 1 FROM lead_photos p WHERE p.lead_phone = l.phone AND p.vision_verdict = 'manual' "
+            "AND p.received_at > now() - interval '14 days'))") or 0)
+    except Exception:
+        logger.exception("photo_review_count failed")
+        raise
+
+
+async def digest_totals(start, end, exclude_phones: list[str] | None = None) -> dict:
+    """Итоги за [start, end): новые лиды, проведенные звонки, покупки, пришедшие деньги (по валютам), источники."""
+    ex = list(exclude_phones or [])
+    pool = _get_pool()
+    try:
+        new = int(await pool.fetchval(
+            "SELECT count(*) FROM leads WHERE created_at >= $1 AND created_at < $2 AND NOT (phone = ANY($3::text[]))",
+            start, end, ex) or 0)
+        calls = int(await pool.fetchval(
+            "SELECT count(*) FROM lead_calls WHERE call_at >= $1 AND call_at < $2 AND outcome IS NOT NULL "
+            "AND outcome NOT IN ('no_show', 'rescheduled')", start, end) or 0)
+        won = [dict(r) for r in await pool.fetch(
+            "SELECT product, count(*) AS n FROM deals WHERE status = 'won' AND closed_at >= $1 AND closed_at < $2 "
+            "GROUP BY 1", start, end)]
+        money = [dict(r) for r in await pool.fetch(
+            "SELECT COALESCE(d.currency, '') AS currency, sum(p.amount) AS amount FROM deal_payments p "
+            "JOIN deals d ON d.id = p.deal_id WHERE p.paid_at >= $1 AND p.paid_at < $2 GROUP BY 1", start, end)]
+        sources = [dict(r) for r in await pool.fetch(
+            "SELECT COALESCE(NULLIF(source_campaign, ''), '') AS code, count(*) AS n FROM leads "
+            "WHERE created_at >= $1 AND created_at < $2 AND NOT (phone = ANY($3::text[])) GROUP BY 1 ORDER BY 2 DESC",
+            start, end, ex)]
+    except Exception:
+        logger.exception("digest_totals failed")
+        raise
+    return {"new": new, "calls": calls, "won": won, "money": money, "sources": sources}
