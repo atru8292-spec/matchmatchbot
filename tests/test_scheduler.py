@@ -150,23 +150,29 @@ class TestRunFollowups:
         assert n == 1
 
     async def test_daily_cap_blocks_when_exhausted(self, monkeypatch):
-        """Суточный лимит холодных исчерпан → вообще не выбираем лидов, не шлём."""
+        """Суточный лимит исчерпан → WhatsApp-лидам не шлём (лимит — антибан WhatsApp)."""
         monkeypatch.setattr(db, "get_daily_counter",
                             AsyncMock(return_value=scheduler.settings.cold_followup_daily_cap))
-        due = AsyncMock(); monkeypatch.setattr(db, "due_followups", due)
+        lead = {"phone": "wa_1", "funnel_stage": "qualified", "followup_sent_count": 0,
+                "whatsapp_name": "X", "name": None}
+        monkeypatch.setattr(db, "due_followups", AsyncMock(return_value=[lead]))
         send = AsyncMock(); monkeypatch.setattr(sender, "send", send)
         n = await scheduler.run_followups()
         assert n == 0
-        due.assert_not_called()   # даже не запрашиваем лидов
         send.assert_not_called()
 
-    async def test_remaining_cap_limits_batch(self, monkeypatch):
-        """Осталось 2 до лимита → limit в запросе = 2 (не весь FOLLOWUP_BATCH)."""
+    async def test_remaining_cap_limits_whatsapp_only(self, monkeypatch):
+        """Осталось 2 до лимита → WhatsApp-лидам уйдут только 2; запрос берёт весь FOLLOWUP_BATCH."""
         cap = scheduler.settings.cold_followup_daily_cap
         monkeypatch.setattr(db, "get_daily_counter", AsyncMock(return_value=cap - 2))
-        due = AsyncMock(return_value=[]); monkeypatch.setattr(db, "due_followups", due)
-        await scheduler.run_followups()
-        assert due.call_args.kwargs["limit"] == 2
+        leads = [{"phone": f"wa_{i}", "funnel_stage": "qualified", "followup_sent_count": 0,
+                  "whatsapp_name": "X", "name": None} for i in range(4)]
+        due = AsyncMock(return_value=leads); monkeypatch.setattr(db, "due_followups", due)
+        monkeypatch.setattr(db, "get_scenario_template", AsyncMock(return_value="Hola"))
+        monkeypatch.setattr(sender, "send", AsyncMock(return_value=1))
+        monkeypatch.setattr(db, "mark_followup_sent", AsyncMock())
+        assert await scheduler.run_followups() == 2
+        assert due.call_args.kwargs["limit"] == scheduler.FOLLOWUP_BATCH
 
     async def test_increments_counter_and_pauses(self, monkeypatch):
         """Успешная отправка засчитывается в суточный счётчик + пауза между лидами."""

@@ -35,7 +35,7 @@ from phones import canonical_phone
 logger = logging.getLogger("matchmatch.scheduler")
 
 TICK_INTERVAL_SEC = 3600  # раз в час
-FOLLOWUP_BATCH = 30       # холодных догонов за тик (≤ суточному лимиту; остаток — след. тик)
+FOLLOWUP_BATCH = 100      # лидов на догон за тик (лимит в день — только для WhatsApp, см. run_followups)
 EVENT_REMINDER_BATCH = 30 # получателей напоминаний за тик (антибан порциями)
 
 # Антибан: пауза между ЛИДАМИ внутри тика (не путать с compute_delay между бабблами одного
@@ -122,27 +122,25 @@ def _canal_activo(phone: str) -> bool:
 async def run_followups() -> int:
     """Разослать очередные ХОЛОДНЫЕ фоллоу-апы (#33/#36/#38). Вернуть число отправленных.
 
-    Антибан: суточный лимит cold_followup_daily_cap (персистентный счётчик по номеру) +
-    пауза между лидами. Тихое окно (не слать активному лиду) — в db.due_followups."""
+    Антибан WhatsApp: суточный лимит cold_followup_daily_cap (счётчик в app_settings) + пауза между лидами.
+    В Telegram ни лимита, ни пауз (владелица 2026-11-28: «в тг похер скок»). Тихое окно — в db.due_followups."""
     # не пишем ночью: с 10 до 20 по Мехико, как напоминания об ивенте (2026-11-28)
     if not _followup_window_open():
         logger.info("followups: вне окна %d–%d по Мехико — позже", EVENT_SEND_HOUR_FROM, EVENT_SEND_HOUR_TO)
         return 0
     cap = settings.cold_followup_daily_cap
     sent_today = await db.get_daily_counter(COLD_COUNTER)
-    remaining = cap - sent_today
-    if remaining <= 0:
-        logger.info("followups: суточный лимит %d исчерпан (сегодня %d) — стоп", cap, sent_today)
-        return 0
+    wa_left = cap - sent_today          # остаток дневного лимита WhatsApp
     leads = await db.due_followups(list(funnel.NO_FOLLOWUP_STAGES), funnel.MAX_FOLLOWUPS,
                                    settings.followup_quiet_hours,
-                                   limit=min(FOLLOWUP_BATCH, remaining),
+                                   limit=FOLLOWUP_BATCH,
                                    max_silence_days=settings.followup_max_silence_days)
     done = 0
     for ld in leads:
-        if done >= remaining:
-            break  # добили дневной лимит на этот тик
         phone = ld["phone"]
+        wa = not phone.startswith("tg_")
+        if wa and wa_left <= 0:
+            continue  # WhatsApp: дневной лимит исчерпан, остальным завтра; Telegram — без лимита
         try:
             if not _canal_activo(phone):
                 await db.clear_followup(phone)   # WhatsApp без ключа — не догоняем
@@ -172,9 +170,11 @@ async def run_followups() -> int:
                     logger.warning("followup: send=0 для %s — не помечаю, повтор позже", phone)
                     continue
                 await db.mark_followup_sent(phone, None)
-                await db.incr_daily_counter(COLD_COUNTER)
                 done += 1
-                await _lead_pause(COLD_LEAD_PAUSE)
+                if wa:
+                    wa_left -= 1
+                    await db.incr_daily_counter(COLD_COUNTER)
+                    await _lead_pause(COLD_LEAD_PAUSE)
                 continue
             # готовый текст (Telegram) или сценарий из базы
             tmpl = scenario_id if isinstance(scenario_id, str) else await db.get_scenario_template(scenario_id)
@@ -193,14 +193,16 @@ async def run_followups() -> int:
             next_at = (None if next_days is None
                        else datetime.now(timezone.utc) + timedelta(days=next_days))
             await db.mark_followup_sent(phone, next_at)
-            await db.incr_daily_counter(COLD_COUNTER)  # засчитываем в суточный лимит
             done += 1
-            await _lead_pause(COLD_LEAD_PAUSE)  # антибан-пауза между лидами
+            if wa:
+                wa_left -= 1
+                await db.incr_daily_counter(COLD_COUNTER)  # суточный лимит WhatsApp
+                await _lead_pause(COLD_LEAD_PAUSE)  # антибан-пауза между лидами WhatsApp
         except Exception as e:
             logger.exception("followup упал для %s", phone)
             await escalation.notify_error("scheduler.followup", repr(e), phone)
     if done:
-        logger.info("followups: отправлено %d (сегодня %d/%d)", done, sent_today + done, cap)
+        logger.info("followups: отправлено %d", done)
     return done
 
 

@@ -244,3 +244,17 @@ def test_canal_activo():
         assert scheduler._canal_activo("wa_1")
     finally:
         config.settings.wazzup_token = old
+
+
+@pytest.mark.asyncio
+async def test_telegram_no_daily_cap_no_pause(monkeypatch):
+    """В Telegram лимита в день и пауз между лидами нет (владелица 2026-11-28: «в тг похер скок»)."""
+    leads = [{"phone": f"tg_{i}", "funnel_stage": "new", "followup_sent_count": 0, "interest": None,
+              "whatsapp_name": "Leo", "name": None} for i in range(3)]
+    send, tmpl, mark = _stub(monkeypatch, leads[0])
+    monkeypatch.setattr(db, "due_followups", AsyncMock(return_value=leads))
+    monkeypatch.setattr(db, "get_daily_counter", AsyncMock(return_value=10_000))   # лимит давно исчерпан
+    incr = AsyncMock(); monkeypatch.setattr(db, "incr_daily_counter", incr)
+    pause = AsyncMock(); monkeypatch.setattr(scheduler, "_lead_pause", pause)
+    assert await scheduler.run_followups() == 3
+    incr.assert_not_awaited(); pause.assert_not_awaited()
