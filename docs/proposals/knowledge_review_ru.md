@@ -525,7 +525,7 @@
 **Перевод:** Ищем под возраст, который ему нравится: подбор только для него. В базе около 6000 девушек, а если там нет подходящей, ищем и за её пределами.
 
 - **Когда:** ¿qué edad tienen las mujeres?, ¿de qué edades son?, ¿tienen mujeres de mi edad?, busco una mujer de 30 a 40, ¿son jóvenes las chicas?, ¿cuántos años tienen?
-- **Как отвечать (для модели):** Solo si pregunta por la edad de las mujeres en la agencia. Con tus palabras, corto, sin empezar con «La búsqueda es…»: buscamos según la edad que él prefiere; en la base hay unas 6,000 y, si ahí no está quien busca, buscamos también fuera. Sin prometer resultado.
+- **Как отвечать (для модели):** Solo si pregunta por la edad de las mujeres en la agencia. Con tus palabras, corto, sin empezar con «La búsqueda es…»: buscamos según la edad que él prefiere; en la base hay más de 10,000 y, si ahí no está quien busca, buscamos también fuera. Sin prometer resultado.
 - **Флаги:** действие: ответить
 - **Источник:** подтверждено владелицей 2026-10-27 (около 6000 — как в agency_about); текст переписан без канцелярита 2026-10-29 (смысл тот же)
 

@@ -44,6 +44,8 @@ PREVIO = {("knowledge", "agency_women_location"):
           "La mayoría vive en México y otras siguen en sus países, abiertas a mudarse. En la base tenemos más de "
           "10,000 mujeres y buscamos según tus preferencias."}
 COL = {"knowledge": "contenido_es", "scenarios": "template_es"}
+# подсказка модели в факте о возрасте тоже называла «unas 6,000» — модель брала цифру оттуда (живая проверка 2026-11-28)
+COMO = {("knowledge", "agency_women_ages"): ("en la base hay unas 6,000", "en la base hay más de 10,000")}
 
 
 def plan(current: dict, revert: bool) -> tuple[dict, list[str]]:
@@ -83,14 +85,25 @@ async def main() -> int:
                                               ids):
                         current[(tabla, r["id"])] = r["t"] or ""
                 changes, errors = plan(current, args.revert)
+                como_cur = {k: (await conn.fetchval("SELECT como_responder FROM knowledge WHERE id = $1 FOR UPDATE", k[1]))
+                            or "" for k in COMO}
+                como_ch = {}
+                for k, (old, new) in COMO.items():
+                    src, dst = (new, old) if args.revert else (old, new)
+                    if src in como_cur[k]:
+                        como_ch[k] = como_cur[k].replace(src, dst)
+                    elif dst not in como_cur[k]:
+                        errors.append(f"{k} como_responder: нет фразы {src!r}")
                 for e in errors:
                     print("ОШИБКА:", e)
                 if errors:
                     print("Ничего не записано.")
                     return 1
-                if not changes:
+                if not changes and not como_ch:
                     print("Уже применено — менять нечего.")
                     return 0
+                for k in como_ch:
+                    print(f"{k} como_responder: {COMO[k][0]!r} → {COMO[k][1]!r}")
                 for k, new in changes.items():
                     old, nw = CAMBIOS[k] if not args.revert else CAMBIOS[k][::-1]
                     print(f"{k}: {old!r} → {nw!r}")
@@ -100,11 +113,14 @@ async def main() -> int:
                 stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
                 backup = ROOT / "docs" / "backups" / f"women_count_before_{stamp}.json"
                 backup.parent.mkdir(parents=True, exist_ok=True)
-                backup.write_text(json.dumps([{"table": k[0], "id": k[1], "text": v} for k, v in current.items()],
-                                             ensure_ascii=False, indent=1))
+                backup.write_text(json.dumps([{"table": k[0], "id": k[1], "text": v} for k, v in current.items()]
+                                             + [{"table": "knowledge.como_responder", "id": k[1], "text": v}
+                                                for k, v in como_cur.items()], ensure_ascii=False, indent=1))
                 print("Бэкап:", backup)
                 for (tabla, rid), new in changes.items():
                     await conn.execute(f"UPDATE {tabla} SET {COL[tabla]} = $2, updated_at = now() WHERE id = $1", rid, new)
+                for (_, rid), new in como_ch.items():
+                    await conn.execute("UPDATE knowledge SET como_responder = $2, updated_at = now() WHERE id = $1", rid, new)
                 print("Записано.")
                 return 0
     finally:
