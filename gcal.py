@@ -324,6 +324,20 @@ def _add_attendee_sync(event_id: str, email: str, calendar_id: str | None = None
     return res
 
 
+def get_event_sync(event_id: str, calendar_id: str | None = None) -> dict | None:
+    """Событие брони (status, start…) — в календаре брони или прежних; нет нигде — None. Сбой — исключение
+    (calsync: сверка CRM с календарем, 2026-11-28)."""
+    _ensure_clients()
+    for cal in _candidates(calendar_id):
+        try:
+            return _calendar.events().get(calendarId=cal, eventId=event_id).execute()
+        except Exception as e:
+            if _not_found(e):
+                continue
+            raise
+    return None
+
+
 async def event_active(event_id: str, calendar_id: str | None = None) -> bool:
     """Событие есть и не отменено (для напоминания в день звонка) — в календаре брони; бронь без сохранённого
     календаря — в текущем или прежнем (смена календаря не делает старую бронь «удалённой»). Сбой — исключение."""

@@ -953,6 +953,49 @@ async def clear_videocall_booking(phone: str) -> None:
         raise
 
 
+async def upcoming_booked_calls(since) -> list[dict]:
+    """Звонки с событием в календаре от since (calsync — сверка с Google Календарем)."""
+    try:
+        rows = await _get_pool().fetch(
+            "SELECT phone, COALESCE(name, whatsapp_name) AS name, videocall_at, videocall_event_id, funnel_stage, "
+            "extra_data->>'videocall_calendar' AS videocall_calendar, extra_data->>'videocall_assignee' AS assignee "
+            "FROM leads WHERE videocall_at >= $1 AND videocall_event_id IS NOT NULL ORDER BY videocall_at LIMIT 200",
+            since)
+    except Exception:
+        logger.exception("upcoming_booked_calls failed")
+        raise
+    return [dict(r) for r in rows]
+
+
+async def move_videocall(phone: str, start, event_id: str, old_at) -> bool:
+    """Звонок передвинули в календаре: новое время; утреннее напоминание и подтверждение — заново.
+    Только если бронь та же, что видела сверка (бот мог ее только что поменять). True — обновили."""
+    try:
+        row = await _get_pool().fetchrow(
+            "UPDATE leads SET videocall_at = $2, videocall_reminded_at = NULL, "
+            "extra_data = COALESCE(extra_data, '{}'::jsonb) - 'call_confirm', updated_at = now() "
+            "WHERE phone = $1 AND videocall_event_id = $3 AND videocall_at = $4 RETURNING phone",
+            phone, start, event_id, old_at)
+    except Exception:
+        logger.exception("move_videocall failed: phone=%s", phone)
+        raise
+    return row is not None
+
+
+async def drop_videocall_if_same(phone: str, event_id: str, old_at) -> bool:
+    """Событие пропало из календаря: снять бронь, только если она та же, что видела сверка. True — сняли."""
+    try:
+        row = await _get_pool().fetchrow(
+            "UPDATE leads SET videocall_at = NULL, videocall_event_id = NULL, calendar_link = NULL, "
+            "videocall_reminded_at = NULL, extra_data = COALESCE(extra_data, '{}'::jsonb) - 'videocall_meet', "
+            "updated_at = now() WHERE phone = $1 AND videocall_event_id = $2 AND videocall_at = $3 RETURNING phone",
+            phone, event_id, old_at)
+    except Exception:
+        logger.exception("drop_videocall_if_same failed: phone=%s", phone)
+        raise
+    return row is not None
+
+
 async def due_call_confirm_alerts(now, until, limit: int = 30) -> list[dict]:
     """Ждут подтверждения звонка, который начнётся в (now, until] — для алерта «не подтвердил»."""
     try:

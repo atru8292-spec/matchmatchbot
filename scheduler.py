@@ -477,6 +477,12 @@ async def run_call_reminder_loop() -> None:
             logger.exception("run_call_reminders упал")
             await escalation.notify_error("scheduler.call_reminder", repr(e))
         try:
+            import calsync
+            await calsync.run()                             # звонок двигали в Google Календаре — CRM узнает
+        except Exception as e:
+            logger.exception("calsync упал")
+            await escalation.notify_error("scheduler.calsync", repr(e))
+        try:
             await confirmacion.alertar_sin_respuesta()      # «не подтвердил» за час до звонка
         except Exception as e:
             logger.exception("alertar_sin_respuesta упал")

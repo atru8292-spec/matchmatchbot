@@ -759,6 +759,18 @@ async def notify_admins(text: str, exclude_id: int | None = None) -> None:
         await _send_telegram(settings.tg_manager_bot_token, str(admin_id), text)
 
 
+async def notify_calendar_change(lead: dict, new_start) -> None:
+    """Звонок изменили прямо в Google Календаре (calsync): CRM уже обновлена, лиду бот ничего не писал."""
+    from agenda import CDMX
+    phone = (lead or {}).get("phone", "")
+    if new_start is None:
+        head = "🗓 Событие звонка не нашлось в календаре, в CRM звонок снят"
+    else:
+        head = f"🗓 Звонок перенесли в календаре на {new_start.astimezone(CDMX).strftime('%d.%m %H:%M')} (Мехико), в CRM обновлено"
+    lines = [head, _lead_name(lead), "Лиду бот ничего не писал: предупреди его сама"]
+    await _send_business_alert("\n".join(lines), lead_action_kb(phone) if phone else None, phone=phone)
+
+
 async def send_personal(tg_id: int, text: str) -> bool:
     """В личный чат человека из команды ботом «Лиды» (утренняя сводка, digest.py). True — дошло."""
     return await _send_telegram(settings.tg_manager_bot_token, str(tg_id), text)
