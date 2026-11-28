@@ -95,6 +95,10 @@ def _fill_event(template: str, settings_map: dict) -> str:
     if not hora:
         # ивент без объявленного времени (Канкун 2026-12-09): «Te espero a las [hora]» → «Te espero»
         template = re.sub(r"\s*a las \[hora\]", "", template, flags=re.IGNORECASE)
+        # тексты из базы ставят [event_time] (№47/№50/№54): пустое время иначе выкидывало сообщение целиком
+        # (sender не шлёт пузырь с пустой меткой) — «y empieza a las [event_time],» → «,», «a las [event_time]» → «»
+        template = re.sub(r"\s+y\s+empieza\s+a\s+las\s+\[event_time\]", "", template, flags=re.IGNORECASE)
+        template = re.sub(r"\s*a\s+las\s+\[event_time\]", "", template, flags=re.IGNORECASE)
     return (template
             .replace("[hora]", hora)
             .replace("[dirección, lugar, parking]", addr)
@@ -103,11 +107,27 @@ def _fill_event(template: str, settings_map: dict) -> str:
 
 # ===== A) Follow-up =====
 
+def _followup_window_open(now: datetime | None = None) -> bool:
+    """Догоны — только днём по Мехико (окно напоминаний об ивенте)."""
+    local = (now or datetime.now(timezone.utc)).astimezone(CDMX_TZ)
+    return EVENT_SEND_HOUR_FROM <= local.hour < EVENT_SEND_HOUR_TO
+
+
+def _canal_activo(phone: str) -> bool:
+    """Бот сейчас только в Telegram (2026-11-28): без ключа Wazzup писать в WhatsApp нечем. Иначе авто-рассылка
+    каждый час пробовала бы отправить такому лиду и падала."""
+    return phone.startswith("tg_") or bool(settings.wazzup_token)
+
+
 async def run_followups() -> int:
     """Разослать очередные ХОЛОДНЫЕ фоллоу-апы (#33/#36/#38). Вернуть число отправленных.
 
     Антибан: суточный лимит cold_followup_daily_cap (персистентный счётчик по номеру) +
     пауза между лидами. Тихое окно (не слать активному лиду) — в db.due_followups."""
+    # не пишем ночью: с 10 до 20 по Мехико, как напоминания об ивенте (2026-11-28)
+    if not _followup_window_open():
+        logger.info("followups: вне окна %d–%d по Мехико — позже", EVENT_SEND_HOUR_FROM, EVENT_SEND_HOUR_TO)
+        return 0
     cap = settings.cold_followup_daily_cap
     sent_today = await db.get_daily_counter(COLD_COUNTER)
     remaining = cap - sent_today
@@ -124,13 +144,21 @@ async def run_followups() -> int:
             break  # добили дневной лимит на этот тик
         phone = ld["phone"]
         try:
+            if not _canal_activo(phone):
+                await db.clear_followup(phone)   # WhatsApp без ключа — не догоняем
+                continue
             count = ld["followup_sent_count"]
             if count >= funnel.MAX_FOLLOWUPS:
                 continue  # подстраховка (query и так фильтрует < MAX)
             # Стадийный выбор: какой догон слать зависит от состояния лида (анкета/звонок/
             # холодный), а не от позиции в лестнице. None → не догоняем (звонок назначен).
-            scenario_id = funnel.followup_scenario_for(ld)
+            # Telegram (режим agent): выбор по данным, фото и звонку; не агентство — её догон агентства ниже
+            tg = phone.startswith("tg_") and ld.get("interest") != "agency"
+            scenario_id = funnel.followup_tg(ld) if tg else funnel.followup_scenario_for(ld)
             if scenario_id is None:
+                # не догоняем — снимаем таймер (иначе лид вечно в выборке и забивает батч из 30);
+                # новое сообщение лида взведет таймер заново
+                await db.clear_followup(phone)
                 continue
             next_days = funnel.FOLLOWUP_INTERVALS[count]
             if ld.get("interest") == "agency":
@@ -148,7 +176,8 @@ async def run_followups() -> int:
                 done += 1
                 await _lead_pause(COLD_LEAD_PAUSE)
                 continue
-            tmpl = await db.get_scenario_template(scenario_id)
+            # готовый текст (Telegram) или сценарий из базы
+            tmpl = scenario_id if isinstance(scenario_id, str) else await db.get_scenario_template(scenario_id)
             if not tmpl:
                 logger.error("followup: нет template сценария %s", scenario_id)
                 await escalation.notify_error("scheduler.followup", f"нет сценария {scenario_id}")
@@ -239,6 +268,8 @@ async def _send_event_batch(kind: str, scenario_id: int, settings_map: dict,
     for ld in recipients:
         phone = ld["phone"]
         try:
+            if not _canal_activo(phone):
+                continue  # WhatsApp без ключа — писать нечем
             if await db.event_reminder_sent(phone, kind, date_str):
                 continue  # уже слали это напоминание на эту дату — идемпотентность
             ok = await sender.send(phone, bubbles)
@@ -286,6 +317,8 @@ async def _send_event_daytime(settings_map: dict, date_str: str) -> int:
     for ld in recipients:
         phone = ld["phone"]
         try:
+            if not _canal_activo(phone):
+                continue  # WhatsApp без ключа — писать нечем
             if await db.event_reminder_sent(phone, kind, date_str):
                 continue  # один day-of на лида на эту дату (идемпотентность), любой шаблон
             paid = ld.get("funnel_stage") in PAID_STAGES

@@ -5,6 +5,8 @@ funnel_stage в БД хранит КОД. Здесь маппинг код→н�
 """
 from __future__ import annotations
 
+from filters import MAX_AGE, MIN_AGE
+
 # Код стадии → человекочитаемое название (RU).
 FUNNEL_STAGES: dict[str, str] = {
     # активные
@@ -109,6 +111,48 @@ def followup_scenario_for(lead: dict) -> int | None:
     if lead.get("funnel_stage") in ("qualified", "pitched"):
         return 59
     return 36
+
+# ── Догоны для лидов из Telegram (режим agent, 2026-11-28) ──
+# Старый выбор (followup_scenario_for) писали под WhatsApp: «анкета» там = имя + почта. В Telegram имя есть почти у
+# всех, и почти всем ушло бы «me faltan un par de datos». Здесь — по данным, которые бот реально спрашивает
+# (холост, возраст, профессия), фото и звонку. Тексты — её стиль: коротко, один смайлик, один вопрос, без «me avisas».
+DATOS_TG = ("is_single", "age", "profession")
+FU_DATOS_EVENTO = "Hola [имя]! 🤍 para invitarte al evento me faltan solo un par de datos tuyos, me los pasas?"
+FU_FOTOS = "Hola [имя]! 🤍 solo me faltan tus fotos para seguir, me mandas 2 o 3 por aquí?"
+FU_LLAMADA = ("Hola [имя]! 🤍 ya tengo todo de tu parte. agendamos una videollamada? así te cuento cómo funciona "
+              "y empiezo a buscar mujeres que encajen contigo")
+FU_LLAMADA_EVENTO = ("Hola [имя]! 🤍 ya tengo todo de tu parte. hacemos una videollamada breve antes del evento? "
+                     "son unos 15 minutos")
+
+
+def followup_tg(lead: dict) -> int | str | None:
+    """Какой догон слать лиду из Telegram: номер сценария из базы (int), текст (str) или None (не догоняем).
+
+    - звонок назначен → None (утром в день звонка — её напоминание с кнопками)
+    - данных нет совсем → №36 «sigues soltero y buscando algo serio?» + мягкий отказ
+    - часть данных → №32 «me faltan un par de datos» (лиду ивента — свой текст про ивент)
+    - данные есть, фото нет → «solo me faltan tus fotos»
+    - данные и фото есть, звонка нет → «agendamos una videollamada?» (лиду ивента — короткий звонок перед ивентом)
+    - узнал цену (pitched) → №59 «sigo aquí si tienes dudas»"""
+    if lead.get("funnel_stage") == "videocall_set" or lead.get("videocall_at") or lead.get("videocall_event_id"):
+        return None
+    if lead.get("is_single") is False:
+        return None
+    age = lead.get("age")
+    if isinstance(age, int) and not (MIN_AGE <= age <= MAX_AGE):
+        return None   # возраст вне 28-76: бот такому молчит, звать на звонок нельзя
+    falta = [f for f in DATOS_TG if lead.get(f) in (None, "")]
+    evento = lead.get("interest") == "event"
+    if len(falta) == len(DATOS_TG):
+        return 36
+    if falta:
+        return FU_DATOS_EVENTO if evento else 32
+    if not lead.get("photo_received"):
+        return FU_FOTOS
+    if lead.get("funnel_stage") == "pitched":
+        return 59
+    return FU_LLAMADA_EVENTO if evento else FU_LLAMADA
+
 
 # Напоминания об ивенте НЕ шлём тем, кто уже в этих стадиях (отказ/не подошёл).
 EVENT_REMINDER_EXCLUDE_STAGES: tuple[str, ...] = ("lost", "rejected")

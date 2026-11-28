@@ -402,7 +402,8 @@ async def due_followups(no_followup_stages: list[str], max_followups: int,
             "SELECT l.phone, l.funnel_stage, COALESCE(l.followup_sent_count, 0) AS followup_sent_count, "
             "       l.whatsapp_name, l.name, "
             # анкета-сигналы + звонок + теги → для стадийного выбора догона (funnel.followup_scenario_for)
-            "       l.email, l.date_of_birth, l.country, l.desired_partner_age, l.videocall_at, l.tags "
+            "       l.email, l.date_of_birth, l.country, l.desired_partner_age, l.videocall_at, l.tags, "
+            "       l.interest, l.is_single, l.age, l.profession, l.photo_received, l.videocall_event_id "
             f"FROM leads l LEFT JOIN bot_whitelist w ON {_WL_JOIN} "
             "WHERE l.next_followup_at IS NOT NULL AND l.next_followup_at <= now() "
             "  AND l.mode = 'auto' AND COALESCE(l.do_not_contact, false) = false "
@@ -602,6 +603,16 @@ async def leads_needing_summary(min_messages: int, quiet_hours: int, limit: int)
         logger.exception("leads_needing_summary failed")
         raise
     return [r["lead_phone"] for r in rows]
+
+
+async def clear_followup(phone: str) -> None:
+    """Снять таймер догона без отметки «отправлено» (догонять не нужно: звонок назначен, не холост и т.п.)."""
+    try:
+        await _get_pool().execute(
+            "UPDATE leads SET next_followup_at = NULL, updated_at = now() WHERE phone = $1", phone)
+    except Exception:
+        logger.exception("clear_followup failed: phone=%s", phone)
+        raise
 
 
 async def mark_followup_sent(phone: str, next_followup_at) -> None:

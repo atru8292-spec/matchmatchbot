@@ -448,3 +448,16 @@ async def test_tick_reminds_even_when_paused(monkeypatch):
     monkeypatch.setattr(tech_report, "run", AsyncMock())
     await scheduler.tick()
     rem.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_event_lead_instagram_also_waits(monkeypatch):
+    """Лид ивента: Instagram вместо фото — тоже ждём одобрения человека, как в агентстве (владелица 2026-11-28)."""
+    lead = {"interest": "event", "name": "Iván", "is_single": True, "age": 38, "profession": "arquitecto",
+            "photo_received": False}
+    d, g = dialogo(monkeypatch, lead, {"instagram": [fin(["¡Gracias! 😊"])]})
+    d._add("lead", "novia rusa")
+    d._add("anna", servicio.FOTOS)
+    res = await d.say("no tengo fotos, te paso mi instagram @ivan.arq38")
+    assert all_text(res) == [] and res["revision_red_social"] == "@ivan.arq38"
+    assert not res["extracted"].get("photo_received")

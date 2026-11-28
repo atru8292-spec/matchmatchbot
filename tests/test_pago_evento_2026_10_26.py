@@ -232,6 +232,7 @@ async def test_reminder_t_minus_1_still_goes_to_paid_lead(monkeypatch):
     import scheduler
     import sender
     from zoneinfo import ZoneInfo
+    monkeypatch.setattr(scheduler.settings, "wazzup_token", "test")   # wa_-номер: канал «есть»
     monkeypatch.setattr(db, "get_settings", AsyncMock(return_value={
         "event_active": "1", "event_date": "2026-11-18", "event_start": "8:30 PM",
         "event_address": "Polanco, CDMX", "event_link": LINK}))

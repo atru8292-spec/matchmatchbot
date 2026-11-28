@@ -21,6 +21,9 @@ def _sched_antiban_stubs(monkeypatch):
     """Глобально: паузы между лидами в ноль (иначе тесты спят 15-90с) + суточный счётчик
     холодных далёк от лимита (тесты не упираются в cap, если явно не проверяют его)."""
     monkeypatch.setattr(scheduler, "_lead_pause", AsyncMock())
+    monkeypatch.setattr(scheduler, "_followup_window_open", lambda now=None: True)   # окно 10–20 — свой тест
+    monkeypatch.setattr(db, "clear_followup", AsyncMock())   # «не догоняем» снимает таймер — без базы
+    monkeypatch.setattr(scheduler.settings, "wazzup_token", "test")   # тесты на wa_-номерах: канал «есть»
     monkeypatch.setattr(db, "get_daily_counter", AsyncMock(return_value=0))
     monkeypatch.setattr(db, "incr_daily_counter", AsyncMock())
 

@@ -2069,6 +2069,33 @@ async def _edad_fuera(age: int, extracted: dict, meta: dict) -> dict:
     return reply
 
 
+
+# Ответ на её «Estas saliendo con alguien?». Её «no» → текст про новых девушек и звонок, «sí» → suerte. Только
+# короткий явный ответ: «no me interesa», «no gracias», «no tengo tiempo» — это отказ, а не «ни с кем не встречаюсь»,
+# звать такого на звонок нельзя; «si, cuánto cuesta?» — интерес, а не «встречаюсь». Такие ведёт обычный путь.
+_DOGON_STOP_RE = re.compile(r"interes|gracias|escrib|molest|tiempo|llam|cuest|cu[aá]nto|precio|caro|dinero|evento|"
+                            r"info|quiero|busco|c[oó]mo", re.IGNORECASE)
+_DOGON_NO_CORTO_RE = re.compile(r"^\W*(?:no|nop|nel|nada|todav[ií]a\s+no|a[uú]n\s+no|para\s+nada)"
+                                r"(?:[\s,.!]+(?:no|todav[ií]a|a[uú]n|la\s+verdad|por\s+ahora|ahorita|con\s+nadie|"
+                                r"nadie))*\W*$", re.IGNORECASE)
+_DOGON_SOLTERO_RE = re.compile(r"\bcon\s+nadie\b|\bsigo\s+solter[oa]\b|\bestoy\s+solter[oa]\b|"
+                               r"\bno\s+(?:estoy\s+)?saliendo\b", re.IGNORECASE)
+
+
+def dogon_no(texto: str) -> bool:
+    t = (texto or "").strip()
+    if not t or "?" in t or _DOGON_STOP_RE.search(t):
+        return False
+    return bool(_DOGON_NO_CORTO_RE.match(t) or _DOGON_SOLTERO_RE.search(t))
+
+
+def dogon_si(texto: str) -> bool:
+    t = (texto or "").strip()
+    if not t or "?" in t or _DOGON_STOP_RE.search(t) or len(t.split()) > 4:
+        return False
+    return bool(re.match(r"^\W*s[ií]\b", t, re.IGNORECASE))
+
+
 async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     settings = mem["settings"]
     texto = user_text or ""
@@ -2131,6 +2158,14 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
             return rag._result([rag.SEATS_YES] + paso, extracted=rag.con_datos({}, mem),
                                rag_meta={**meta, "fuentes": ["event_seats"], "literal": True})
         return rag._silent("лид спрашивает про места", kind=rag.FUERA_DE_BASE, rag_meta={**meta, "fuentes": ["seats"]})
+    # её догон агентства «Hola! Como estas? / Estas saliendo con alguien?» (2026-11-28: в режиме agent этого не было,
+    # ответ вёл старый servicio_paso): «no» — её текст про новых девушек и звонок, «sí» — suerte
+    if (memory.ultima_respuesta(mem.get("prior") or []) or "").rstrip().endswith(servicio.DOGON[-1]):
+        if dogon_no(texto):
+            return rag._result(list(servicio.DOGON_NO), extracted=rag.con_datos({}, mem),
+                               rag_meta={**meta, "fuentes": ["dogon"], "literal": True})
+        if dogon_si(texto):
+            return {**agente.suerte(meta), "extracted": rag.con_datos({}, mem)}
     if servicio.ya_sale_con_alguien(texto) or agente._CON_ALGUIEN_RE.search(texto):
         return agente.suerte(meta)
     prof_turno = (mem["datos_turno"] or {}).get("profession")
