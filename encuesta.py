@@ -211,9 +211,10 @@ async def tomar_opinion(phone: str, lead: dict, text: str, now: datetime | None 
         return False
     # бот уже ответил на хороший отзыв и позвал на звонок (№24): дальше разговор, а не отзыв — обычный путь,
     # Аня увидит «купил билет и написал» и договорится о звонке сама
-    gr = await db.last_event_at(phone, K_GRACIAS)
-    if gr and (now or datetime.now(timezone.utc)) - gr <= VENTANA:
-        return False
+    if puede:                                            # остальным БД не трогаем (как и выше)
+        gr = await db.last_event_at(phone, K_GRACIAS)
+        if gr and (now or datetime.now(timezone.utc)) - gr <= VENTANA:
+            return False
     reciente = puede and await encuesta_reciente(phone, now)
     invitado = reciente or guest
     if not reciente and not situaciones.opinion_evento(text, invitado):
