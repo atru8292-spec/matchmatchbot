@@ -757,6 +757,47 @@ def sin_redoblar_datos(t: "Turno", burbujas: list) -> list:
     return out or burbujas
 
 
+# Живая проверка 2026-11-28: «y para ti que es lo mas importante en una pareja?» трижды за диалог (модель брала его из
+# подсказки самопроверки), и на «¿y cómo pago?» — «es para uso interno…» (ответ на «зачем мои данные»). Кодом:
+_PARA_QUE_PREG_RE = re.compile(r"por\s*qu[eé]|para\s+qu[eé]|necesari|privad|para\s+que\s+(?:es|lo|la|quieres)|"
+                               r"comparte|seguridad|confian", re.IGNORECASE)
+_PARA_QUE_FRASES = ("para uso interno", "para que podamos invitar mujeres para ti", "no la comparto con nadie")
+
+
+def sin_para_que_fuera(t: "Turno", burbujas: list) -> list:
+    """Объяснение «зачем данные/фото» — только если он спросил зачем; иначе такой пузырь (предложение) убираем."""
+    if _PARA_QUE_PREG_RE.search(t.texto or ""):
+        return burbujas
+    out = []
+    for b in burbujas:
+        if isinstance(b, str) and any(f in b.lower() for f in _PARA_QUE_FRASES):
+            resto = " ".join(f for f in re.split(r"(?<=[.!?])\s+", b)
+                             if f.strip() and not any(x in f.lower() for x in _PARA_QUE_FRASES)).strip()
+            if resto:
+                out.append(resto)
+            continue
+        out.append(b)
+    return out or burbujas
+
+
+def sin_ligera_repetida(t: "Turno", burbujas: list) -> list:
+    """Легкий вопрос «что для тебя важно в паре» — не чаще раза в три ответа (было трижды подряд в одном диалоге)."""
+    clave = antirepeticion.normalizar(PREGUNTA_LIGERA)[:30]
+    recientes = " ".join(antirepeticion.normalizar(x) for turno in (_turnos_bot(t.mem) or [])[:3] for x in turno)
+    if clave not in recientes:
+        return burbujas
+    out = []
+    for b in burbujas:
+        if isinstance(b, str) and clave in antirepeticion.normalizar(b):
+            resto = " ".join(f for f in re.split(r"(?<=[.!?])\s+", b)
+                             if f.strip() and clave not in antirepeticion.normalizar(f)).strip()
+            if resto:
+                out.append(resto)
+            continue
+        out.append(b)
+    return out or burbujas
+
+
 def descripcion_evento(lead: dict, mem: dict, ruta: str, settings: dict) -> list[str]:
     """Её описание ивента (greeting_event без «Hola, soy Anna» и анкеты), с реальными датой и местом:
     лид после общего приветствия выбрал ивент, ивент впереди, описание ещё не звучало. Иначе []."""
@@ -1703,7 +1744,7 @@ async def paso_que_falta(t: "Turno", burbujas: list[str]) -> str | None:
     if paso_exento(t) or tiene_paso(t, burbujas):
         return None
     paso = [b for b in await _paso_respaldo(t) if b not in burbujas]
-    recientes = [x for turno in (_turnos_bot(t.mem) or [])[:2] for x in turno]
+    recientes = [x for turno in (_turnos_bot(t.mem) or [])[:3] for x in turno]
     nrec = " ".join(antirepeticion.normalizar(x) for x in recientes)
     ligera = PREGUNTA_LIGERA if (_OBJECION_RE.search(t.texto or "")
                                  and antirepeticion.normalizar(PREGUNTA_LIGERA)[:30] not in nrec) else None
@@ -2286,6 +2327,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
             burb.append(falta_p)                                   # модель так и не добавила шаг — кодом
     if not es_charla:
         burb = sin_redoblar_datos(t, burb)             # на болтовню — без лёгкого вопроса (владелица: не продавать)
+    burb = sin_ligera_repetida(t, sin_para_que_fuera(t, burb))
     if "precio_generico" in t.listos and any(re.search(r"6[,.]?000|boleto", b) for b in burb if isinstance(b, str)):
         # «сколько стоит» без контекста — как Аня, только ивент: цену подбора и «что интереснее» модель не добавляет
         # (живая проверка 2026-11-26: снова вышли обе цены)
