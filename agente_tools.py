@@ -675,6 +675,29 @@ def textos_por_pregunta(texto: str, tipo: str, settings: dict) -> dict:
     return out
 
 
+# «Где живут» и «сколько им лет» в агентстве — её факты из базы дословно (владелица 2026-11-28: «сказать, в базе 10к,
+# подберем под предпочтения»; модель пересказывала своими словами и теряла 10,000, отсылала «детали на звонке»).
+_DONDE_VIVEN_RE = re.compile(r"d[oó]nde\s+viven|viven\s+(?:en|aqu[ií]|ac[aá])|est[aá]n\s+(?:en|aqu[ií])\s+m[eé]xico|"
+                             r"son\s+de\s+(?:aqu[ií]|m[eé]xico)", re.IGNORECASE)
+_EDADES_RE = re.compile(r"qu[eé]\s+edad(?:es)?|cu[aá]ntos\s+años\s+tienen|de\s+qu[eé]\s+edad", re.IGNORECASE)
+
+
+async def textos_de_base(texto: str, tipo: str) -> dict:
+    """Факты агентства дословно на «где живут» и «сколько лет» (не в ветке ивента: там свои факты)."""
+    if tipo == "evento":
+        return {}
+    claves = [k for k, rx in (("agency_women_location", _DONDE_VIVEN_RE), ("agency_women_ages", _EDADES_RE))
+              if rx.search(texto or "")]
+    if not claves:
+        return {}
+    try:
+        por_id = {r.get("id"): r for r in await knowledge.records()}
+    except Exception:
+        logger.exception("agent: факты агентства не прочитались")
+        return {}
+    return {k: [por_id[k]["contenido_es"]] for k in claves if (por_id.get(k) or {}).get("contenido_es")}
+
+
 # Слова «про дело»: ивент, подбор, цена, девушки, звонок, его данные… Нет ни одного — он пишет не про дело.
 _DE_NEGOCIO_RE = re.compile(
     r"evento|boleto|precio|cuest|costo|pago|pagar|chica|mujer|eslava|rusa|agencia|servicio|b[uú]squeda|busco|pareja|"
@@ -2067,6 +2090,7 @@ async def preparar(t: Turno) -> dict:
     # отвечала мимо: стенд 2026-11-26)
     rama_t = {"evento": "evento", "servicio": "agencia"}.get(t.ruta, "sin_definir")
     t.listos.update(textos_por_pregunta(t.texto or "", rama_t, t.settings))
+    t.listos.update(await textos_de_base(t.texto or "", rama_t))
     extra["textos_de_anna_para_este_paso"] = t.listos
     # то, что защита кодом всё равно не пропустит, — заранее (меньше переписываний)
     no = anketa_bloqueada(t)
