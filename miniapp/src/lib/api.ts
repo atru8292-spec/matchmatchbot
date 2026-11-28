@@ -9,7 +9,7 @@ import {
   mockAction, mockAddPayment, mockLinkAdd, mockLinkDelete, mockLinkPatch, mockLinks, mockClients, mockDealsBoard, mockDeletePayment, mockPatchDeal, mockEventGuests, mockGetEvent, mockLeadDeals, mockLeadDetail, mockLeads, mockLeadsCsv, mockPastCalls,
   mockPatchFields, mockSetEvent, mockSetOwner, mockStats, USE_MOCKS,
 } from "./mock";
-import type { LeadLinks,
+import type { LeadDuplicate, LeadLinks,
   FunnelStage, PipelineColumn, MonthReport,
   AssigneesResponse, CallOutcome, CallRecord, CallsResponse, TaskItem, DayOfPreview, DayOfRecipientsResponse, DayOfSendResult,
   EventMediaItem, EventSettings, LeadDetail, LeadsPage, LeadsQuery, Stats,
@@ -685,4 +685,16 @@ export async function patchLink(code: string, body: { label?: string; where?: st
 export async function deleteLink(code: string): Promise<LeadLinks> {
   if (USE_MOCKS) return mockLinkDelete(code);
   return apiSend<LeadLinks>(`/links/${encodeURIComponent(code)}`, "DELETE");
+}
+
+// ===== Дубли (2026-11-28) =====
+export async function fetchDuplicates(phone: string): Promise<LeadDuplicate[]> {
+  if (USE_MOCKS) return phone === "wa_5215500112233" ? [{ phone: "tg_900111", name: "Diego H.", age: 38, stage: "new", stageLabel: "Новый",
+    channel: "telegram", lastInboundAt: new Date().toISOString(), reasons: ["phone"], reasonText: "тот же номер" }] : [];
+  return (await apiFetch<{ duplicates: LeadDuplicate[] }>(`/lead/${encodeURIComponent(phone)}/duplicates`)).duplicates;
+}
+/** Объединить карточки. Остается Telegram-карточка — ее ключ и возвращаем (может быть не та, что открыта). */
+export async function mergeLead(phone: string, other: string): Promise<string> {
+  if (USE_MOCKS) return phone;
+  return (await apiSend<{ main: string }>(`/lead/${encodeURIComponent(phone)}/merge`, "POST", { other })).main;
 }

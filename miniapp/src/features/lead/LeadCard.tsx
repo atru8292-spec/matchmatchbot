@@ -7,11 +7,11 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StageBadge } from "@/components/ui/StageBadge";
 import { cn } from "@/lib/cn";
-import { ApiError, fetchLeadDetail, leadActions, sendMessage } from "@/lib/api";
+import { ApiError, fetchDuplicates, fetchLeadDetail, leadActions, mergeLead, sendMessage } from "@/lib/api";
 import { escalateLabel, formatPhone, initials, isTelegramLead, profileLine, socialUrl } from "@/lib/format";
 import { useMediaQuery, WIDE } from "@/lib/useMediaQuery";
 import { useT } from "@/lib/i18n";
-import type { LeadDetail, LeadMode, LeadPhoto, TimelineItem } from "@/lib/types";
+import type { LeadDetail, LeadDuplicate, LeadMode, LeadPhoto, TimelineItem } from "@/lib/types";
 import { LeadSide, OwnerPicker } from "./LeadSide";
 import { OutcomeDialog } from "@/features/calls/callUi";
 import { Timeline } from "./Timeline";
@@ -261,6 +261,7 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
                 </div>} />
       ) : null}
       {detail.redPendiente && !detail.doNotContact && <RedSocialNotice phone={phone} red={detail.redPendiente} />}
+      <DuplicateNotice phone={phone} />
       {detail.pendingOutcome && !wide && tab === "chat" && (
         <Notice tone="danger" text={t("card.pendingOutcome")}
                 action={<Button size="sm" onClick={() => setOutcomeOpen(true)}>{t("call.markOutcomeFull")}</Button>} />
@@ -345,6 +346,41 @@ function RedSocialNotice({ phone, red }: { phone: string; red: string }) {
         </Button>
       </div>
     </div>
+  );
+}
+
+// «Похоже, это тот же человек» (документ Риты, 2026-11-28): написал и в Telegram, и с телефона.
+// «Объединить» — вся история второй карточки переезжает сюда, вторая исчезает из списков.
+function DuplicateNotice({ phone }: { phone: string }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ["duplicates", phone], queryFn: () => fetchDuplicates(phone), staleTime: 60_000 });
+  const [ask, setAsk] = useState<LeadDuplicate | null>(null);
+  const m = useMutation({
+    mutationFn: (other: string) => mergeLead(phone, other),
+    onSuccess: (main) => {
+      // осталась другая карточка (Telegram) — открываем ее
+      if (main && main !== phone) { window.location.search = `?lead=${encodeURIComponent(main)}`; return; }
+      qc.invalidateQueries({ queryKey: ["duplicates"] }); qc.invalidateQueries({ queryKey: ["lead", phone] });
+      qc.invalidateQueries({ queryKey: ["leads"] }); qc.invalidateQueries({ queryKey: ["pipeline"] });
+      qc.invalidateQueries({ queryKey: ["deals"] });
+    },
+  });
+  const d = data?.[0];
+  if (!d) return null;
+  const who = `${d.name || t("common.lead")}${d.age ? `, ${d.age}` : ""} (${d.channel === "telegram" ? "Telegram" : "WhatsApp"}, ${d.stageLabel})`;
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-accent-bg px-4 py-2 text-[14px] text-accent-ink">
+        <span className="min-w-0 flex-1">{t("dup.text", { who, why: d.reasonText })}</span>
+        <Button size="sm" variant="secondary" disabled={m.isPending} onClick={() => setAsk(d)}>
+          {m.isPending ? <Loader2 size={15} className="animate-spin" /> : t("dup.merge")}
+        </Button>
+      </div>
+      <ConfirmDialog open={ask !== null} onOpenChange={(o) => !o && setAsk(null)}
+                     title={t("dup.confirm", { who })} confirmLabel={t("dup.merge")}
+                     onConfirm={() => { if (ask) m.mutate(ask.phone); setAsk(null); }} />
+    </>
   );
 }
 

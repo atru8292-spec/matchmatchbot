@@ -463,3 +463,9 @@ export interface LeadLink {
   leads: number; leads30: number; calls: number; won: number;
 }
 export interface LeadLinks { links: LeadLink[]; other: Omit<LeadLink, "label" | "where" | "who">[]; created?: string }
+
+// ===== Возможные дубли лида (2026-11-28) =====
+export interface LeadDuplicate {
+  phone: string; name: string | null; age: number | null; stage: string; stageLabel: string;
+  channel: "telegram" | "whatsapp"; lastInboundAt: string | null; reasons: string[]; reasonText: string;
+}

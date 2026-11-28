@@ -139,13 +139,17 @@ async def resolve_lead_phone(phone: str) -> str:
 
     Нужен, чтобы входящее в другом формате (wa_52… vs wa_521…) не создало дубль лида.
     Хранимый формат не меняем. Сбой БД → phone как есть (поведение как раньше)."""
-    variants = phone_variants(phone)
-    if len(variants) < 2:
-        return phone
+    variants = phone_variants(phone) or [phone]
     try:
-        found = await _get_pool().fetchval(
-            "SELECT phone FROM leads WHERE phone = ANY($1::text[]) "
-            "ORDER BY (phone = $2) DESC LIMIT 1", variants, phone)
+        found = None
+        if len(variants) >= 2:
+            found = await _get_pool().fetchval(
+                "SELECT phone FROM leads WHERE phone = ANY($1::text[]) "
+                "ORDER BY (phone = $2) DESC LIMIT 1", variants, phone)
+        if not found and not await _get_pool().fetchval("SELECT 1 FROM leads WHERE phone = $1", phone):
+            # карточку объединили с другой (дубли, 2026-11-28): старый ключ ведет в основную
+            found = await _get_pool().fetchval(
+                "SELECT phone FROM leads WHERE extra_data->'merged_aliases' ?| $1::text[] LIMIT 1", list(variants))
     except Exception:
         logger.exception("resolve_lead_phone failed: phone=%s", phone)
         return phone
@@ -3306,3 +3310,121 @@ async def report_cohort(start, end, exclude_phones: list[str] | None = None) -> 
         logger.exception("report_cohort failed")
         raise
     return {k: int(row[k] or 0) for k in ("leads", "call", "won_agency", "won_event")}
+
+
+# ===== Дубли лидов (документ Риты, 2026-11-28): один человек написал и в Telegram, и с телефона =====
+
+def _digits10(v: str | None) -> str | None:
+    d = re.sub(r"\D", "", v or "")
+    return d[-10:] if len(d) >= 10 else None
+
+
+async def find_duplicates(phone: str) -> list[dict]:
+    """Возможные дубли лида: тот же номер (ключ wa_ или номер, который дал лид из Telegram), та же почта,
+    или то же имя и возраст. У каждого — по чему совпал."""
+    pool = _get_pool()
+    try:
+        main = await pool.fetchrow("SELECT phone, name, whatsapp_name, age, email, extra_data FROM leads WHERE phone = $1",
+                                   phone)
+        if not main:
+            return []
+        extra = main["extra_data"] if isinstance(main["extra_data"], dict) else {}
+        nums = [n for n in {_digits10(main["phone"]) if not main["phone"].startswith("tg_") else None,
+                            _digits10(extra.get("contact_phone"))} if n]
+        email = (main["email"] or "").strip().lower() or None
+        name = " ".join((main["name"] or main["whatsapp_name"] or "").strip().lower().split())
+        name = name if len(name.split()) >= 2 else None     # одно имя «juan» — слишком слабый признак
+        rows = await pool.fetch(
+            "SELECT l.phone, COALESCE(l.name, l.whatsapp_name) AS name, l.age, l.email, l.funnel_stage, "
+            "l.last_inbound_at, l.created_at, "
+            " (CASE WHEN l.phone LIKE 'tg\\_%' THEN NULL ELSE right(regexp_replace(l.phone, '[^0-9]', '', 'g'), 10) END "
+            "   = ANY($2::text[]) OR right(regexp_replace(COALESCE(l.extra_data->>'contact_phone', ''), '[^0-9]', '', 'g'), 10) "
+            "   = ANY($2::text[])) AS by_phone, "
+            " ($3::text IS NOT NULL AND lower(trim(l.email)) = $3) AS by_email, "
+            " ($4::text IS NOT NULL AND $5::int IS NOT NULL "
+            "   AND regexp_replace(lower(trim(COALESCE(l.name, l.whatsapp_name))), '\\s+', ' ', 'g') = $4 "
+            "   AND l.age = $5) AS by_name "
+            # клиентов агентства (whitelist) не предлагаем: их ведет Аня, бот им молчит
+            f"FROM leads l WHERE l.phone <> $1 AND NOT EXISTS (SELECT 1 FROM bot_whitelist w WHERE {_WL_JOIN})",
+            phone, nums, email, name, main["age"])
+    except Exception:
+        logger.exception("find_duplicates failed: phone=%s", phone)
+        raise
+    out = []
+    for r in rows:
+        reasons = [k for k, f in (("phone", r["by_phone"]), ("email", r["by_email"]), ("name", r["by_name"])) if f]
+        if reasons:
+            out.append({**{k: r[k] for k in ("phone", "name", "age", "email", "funnel_stage", "last_inbound_at",
+                                              "created_at")}, "reasons": reasons})
+    return out[:10]
+
+
+# таблицы с историей лида: при объединении строки переезжают на основную карточку
+_MERGE_TABLES = ("messages", "events", "funnel_events", "lead_notes", "lead_photos", "lead_calls", "lead_tasks",
+                 "deals", "deal_payments", "manager_actions", "broadcast_recipients")
+# очереди второй карточки (неотправленное под ее канал) не переносим — удаляем (ревью 2026-11-28)
+_MERGE_DROP = ("outbox_messages", "conversation_jobs")
+# порядок этапов: из двух карточек берем более продвинутый
+_STAGE_ORDER = ("new", "qualifying", "photo_pending", "qualified", "pitched", "videocall_set", "nurture",
+                "event_attended", "client_agency", "rejected", "lost")
+# поля, которые берем у второй карточки, если в основной пусто
+_MERGE_FILL = ("name", "last_name", "age", "profession", "is_single", "city", "country", "email", "date_of_birth",
+               "marital_status", "interest", "source_campaign", "desired_partner_age", "selected_service",
+               "business_link")
+_MERGE_CALL = ("videocall_at", "videocall_event_id", "videocall_reminded_at")   # одним блоком
+
+
+async def merge_leads(main: str, other: str) -> dict | None:
+    """Объединить other в main: вся история (переписка, заметки, звонки, сделки, задачи…) — в main, пустые поля
+    main — из other, other удаляется. Одна транзакция, обе строки под FOR UPDATE. Нет одной из карточек — None.
+    Снимок удаленной карточки — в events «merged» у main (чтобы было видно, что слили)."""
+    try:
+        async with _get_pool().acquire() as conn:
+            async with conn.transaction():
+                rows = {r["phone"]: dict(r) for r in await conn.fetch(
+                    "SELECT * FROM leads WHERE phone = ANY($1::text[]) FOR UPDATE", [main, other])}
+                if main not in rows or other not in rows or main == other:
+                    return None
+                a, b = rows[main], rows[other]
+                # сообщения: пара (лид, внешний id) уникальна — совпавшие (то же сообщение дважды) не переносим
+                await conn.execute(
+                    "DELETE FROM messages m WHERE m.lead_phone = $2 AND m.external_message_id IS NOT NULL "
+                    "AND EXISTS (SELECT 1 FROM messages x WHERE x.lead_phone = $1 "
+                    "AND x.external_message_id = m.external_message_id)", main, other)
+                for t in _MERGE_DROP:
+                    await conn.execute(f"DELETE FROM {t} WHERE lead_phone = $1", other)
+                for t in _MERGE_TABLES:
+                    await conn.execute(f"UPDATE {t} SET lead_phone = $1 WHERE lead_phone = $2", main, other)
+                fill = {k: b[k] for k in _MERGE_FILL if a.get(k) in (None, "") and b.get(k) not in (None, "")}
+                if a.get("videocall_at") is None and b.get("videocall_at") is not None:
+                    fill.update({k: b.get(k) for k in _MERGE_CALL})
+                sa, sb = a.get("funnel_stage") or "new", b.get("funnel_stage") or "new"
+                if sb in _STAGE_ORDER and (sa not in _STAGE_ORDER or _STAGE_ORDER.index(sb) > _STAGE_ORDER.index(sa)):
+                    fill["funnel_stage"] = sb
+                if b.get("mode") == "manual" and a.get("mode") != "manual":
+                    fill["mode"] = "manual"                 # вторую вел человек — и эту ведет человек
+                    fill["manual_until"] = b.get("manual_until")
+                ea = a["extra_data"] if isinstance(a.get("extra_data"), dict) else {}
+                eb = b["extra_data"] if isinstance(b.get("extra_data"), dict) else {}
+                aliases = sorted(set(ea.get("merged_aliases") or []) | set(eb.get("merged_aliases") or []) | {other})
+                sets = ["extra_data = $2::jsonb", "photo_received = (photo_received IS TRUE OR $3)",
+                        "do_not_contact = (COALESCE(do_not_contact, false) OR $4)",
+                        "created_at = LEAST(created_at, $5)", "last_inbound_at = GREATEST(last_inbound_at, $6)",
+                        # сводка памяти бота описывала одну карточку — пересоберется по общей истории
+                        "memoria_resumen = NULL", "memoria_hasta_message_id = NULL", "memoria_mensajes = NULL",
+                        "memoria_updated_at = NULL", "updated_at = now()"]
+                args: list = [main, {**eb, **ea, "merged_aliases": aliases}, bool(b.get("photo_received")),
+                              bool(b.get("do_not_contact")), b["created_at"], b.get("last_inbound_at")]
+                for k, v in fill.items():
+                    args.append(v)
+                    sets.append(f"{k} = ${len(args)}")
+                await conn.execute(f"UPDATE leads SET {', '.join(sets)} WHERE phone = $1", *args)
+                await conn.execute(
+                    "INSERT INTO events (lead_phone, event_type, meta) VALUES ($1, 'merged', $2::jsonb)", main,
+                    {"from": other, "name": b.get("name") or b.get("whatsapp_name"), "stage": b.get("funnel_stage"),
+                     "filled": sorted(fill)})
+                await conn.execute("DELETE FROM leads WHERE phone = $1", other)
+    except Exception:
+        logger.exception("merge_leads failed: %s <- %s", main, other)
+        raise
+    return {"main": main, "merged": other, "filled": sorted(fill)}

@@ -184,3 +184,73 @@ async def set_fields(phone: str, body: FieldsIn, user: dict = Depends(require_ad
         await escalation.notify_error("crm.set_fields", repr(e), p)
         raise HTTPException(status_code=500, detail="Action failed") from e
     return {"ok": True, "updated": sorted(fields)}
+
+
+# ===== Дубли (документ Риты, 2026-11-28): один человек написал и в Telegram, и с телефона =====
+
+_REASON_RU = {"phone": "тот же номер", "email": "та же почта", "name": "то же имя и возраст"}
+
+
+@router.get("/lead/{phone}/duplicates")
+async def lead_duplicates(phone: str, _: dict = Depends(require_admin)) -> dict:
+    """Возможные дубли этой карточки — плашка в карточке «возможно, это тот же человек»."""
+    import mini_api
+    if not db.is_ready():
+        raise HTTPException(status_code=503, detail="Database not connected")
+    p = _norm_phone(phone)
+    try:
+        lead = await db.get_lead_by_phone(p)
+        rows = await db.find_duplicates((lead or {}).get("phone") or p) if lead else []
+    except Exception as e:
+        logger.exception("GET duplicates failed: %s", p)
+        await escalation.notify_error("crm.duplicates", repr(e), p)
+        raise HTTPException(status_code=500, detail="Failed to load duplicates") from e
+    return {"duplicates": [{
+        "phone": r["phone"], "name": r["name"], "age": r["age"], "stage": r["funnel_stage"],
+        "stageLabel": funnel.stage_label(r["funnel_stage"]), "channel": "telegram" if r["phone"].startswith("tg_") else "whatsapp",
+        "lastInboundAt": mini_api._iso(r["last_inbound_at"]), "reasons": r["reasons"],
+        "reasonText": ", ".join(_REASON_RU[x] for x in r["reasons"]),
+    } for r in rows]}
+
+
+class MergeIn(BaseModel):
+    other: str     # карточка, которая вольется в эту и исчезнет
+
+
+@router.post("/lead/{phone}/merge")
+async def merge(phone: str, body: MergeIn, user: dict = Depends(require_admin)) -> dict:
+    """Объединить: переписка, заметки, звонки, сделки, задачи второй карточки — в эту; вторая удаляется.
+    Только если вторая правда в списке возможных дублей (случайно слить чужого человека нельзя)."""
+    if not db.is_ready():
+        raise HTTPException(status_code=503, detail="Database not connected")
+    p, o = _norm_phone(phone), _norm_phone(body.other)
+    try:
+        lead = await db.get_lead_by_phone(p)
+        if not lead:
+            raise HTTPException(status_code=404, detail="Lead not found")
+        main = lead.get("phone") or p
+        dups = {d["phone"] for d in await db.find_duplicates(main)}
+        if o not in dups:
+            raise HTTPException(status_code=422, detail="not a duplicate of this lead")
+        if await db.is_whitelisted(main) or await db.is_whitelisted(o):
+            raise HTTPException(status_code=409, detail="agency client: merge by hand")   # whitelist не трогаем
+        # остается Telegram-карточка: бот работает в Telegram, ее ключ нельзя терять
+        if o.startswith("tg_") and not main.startswith("tg_"):
+            main, o = o, main
+        res = await db.merge_leads(main, o)
+        try:
+            import ai_conversation
+            for k in (main, o):
+                ai_conversation._summary_cache.pop(k, None)
+        except Exception:
+            logger.exception("merge: кэш сводки не сброшен")
+        if not res:
+            raise HTTPException(status_code=404, detail="Lead not found")
+        await db.log_manager_action(main, "merge", _actor(user), meta={"from": o, "filled": res["filled"]})
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("POST merge failed: %s <- %s", p, o)
+        await escalation.notify_error("crm.merge", repr(e), p)
+        raise HTTPException(status_code=500, detail="Action failed") from e
+    return {"ok": True, **res}
