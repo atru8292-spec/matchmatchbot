@@ -123,6 +123,11 @@ FU_LLAMADA = ("Hola [имя]! 🤍 ya tengo todo de tu parte. agendamos una vide
               "y empiezo a buscar mujeres que encajen contigo")
 FU_LLAMADA_EVENTO = ("Hola [имя]! 🤍 ya tengo todo de tu parte. hacemos una videollamada breve antes del evento? "
                      "son unos 15 minutos")
+# Узнал цену ивента и замолчал — из её текстов про ивент (№52 «cupo limitado», №54 «todavía estás a tiempo», №57
+# «cada evento es diferente, con nuevas invitadas»), владелица 2026-11-28: «чуть более продающе» — «да».
+# Агентству (и не определился) — №59 в базе, её догон «perfiles de nuevas mujeres» (scripts/patch_followup59_2026_11_28).
+FU_PRECIO_EVENTO = ("Hola [имя]! 🤍 cada evento es diferente, con nuevas invitadas, y el cupo es limitado. "
+                    "todavía estás a tiempo de apartar tu lugar")
 
 
 def followup_tg(lead: dict) -> int | str | None:
@@ -133,7 +138,8 @@ def followup_tg(lead: dict) -> int | str | None:
     - часть данных → №32 «me faltan un par de datos» (лиду ивента — свой текст про ивент)
     - данные есть, фото нет → «solo me faltan tus fotos»
     - данные и фото есть, звонка нет → «agendamos una videollamada?» (лиду ивента — короткий звонок перед ивентом)
-    - узнал цену (pitched) → №59 «sigo aquí si tienes dudas»"""
+    - узнал цену (pitched) → ивент: «cada evento es diferente… todavía estás a tiempo»; иначе №59 (её «perfiles
+      de nuevas mujeres… video llamada»)"""
     if lead.get("funnel_stage") == "videocall_set" or lead.get("videocall_at") or lead.get("videocall_event_id"):
         return None
     if lead.get("is_single") is False:
@@ -150,7 +156,7 @@ def followup_tg(lead: dict) -> int | str | None:
     if not lead.get("photo_received"):
         return FU_FOTOS
     if lead.get("funnel_stage") == "pitched":
-        return 59
+        return FU_PRECIO_EVENTO if evento else 59
     return FU_LLAMADA_EVENTO if evento else FU_LLAMADA
 
 

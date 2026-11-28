@@ -258,3 +258,29 @@ async def test_telegram_no_daily_cap_no_pause(monkeypatch):
     pause = AsyncMock(); monkeypatch.setattr(scheduler, "_lead_pause", pause)
     assert await scheduler.run_followups() == 3
     incr.assert_not_awaited(); pause.assert_not_awaited()
+
+
+# ── №59 продающий (владелица 2026-11-28: «да») ──
+
+from scripts import patch_followup59_2026_11_28 as p59  # noqa: E402
+
+
+def test_pitched_event_gets_event_text_agency_gets_59():
+    ready = {"funnel_stage": "pitched", **DATOS, "photo_received": True}
+    assert funnel.followup_tg({**ready, "interest": "event"}) == funnel.FU_PRECIO_EVENTO
+    assert funnel.followup_tg({**ready, "interest": None}) == 59
+
+
+def test_event_price_text_her_rules():
+    t = funnel.FU_PRECIO_EVENTO
+    assert t.startswith("Hola [имя]!") and "¿" not in t and "duda" not in t and "avis" not in t
+    assert "perfil " not in t.lower()
+
+
+def test_patch59_forward_revert_idempotent():
+    old, new = p59.TEXTS[59]
+    assert p59.plan({59: old}, revert=False) == ({59: new}, [])
+    assert p59.plan({59: new}, revert=False) == ({}, [])
+    assert p59.plan({59: new}, revert=True) == ({59: old}, [])
+    assert p59.plan({59: "otro"}, revert=False)[1]
+    assert "si tienes dudas" not in new and "perfiles de nuevas mujeres" in new
