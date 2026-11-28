@@ -3273,8 +3273,10 @@ async def report_confirmations(start, end) -> dict:
     try:
         rows = await _get_pool().fetch(
             "WITH ev AS (SELECT lead_phone, meta->>'estado' AS e, meta->>'at' AS at, created_at FROM events "
-            "  WHERE event_type = 'call_confirm' AND (meta->>'at')::timestamptz >= $1 "
-            "  AND (meta->>'at')::timestamptz < $2), "
+            # CASE — приведение только у «call_confirm» (Postgres не обещает порядок проверок в AND)
+            "  WHERE event_type = 'call_confirm' "
+            "  AND CASE WHEN event_type = 'call_confirm' THEN (meta->>'at')::timestamptz END >= $1 "
+            "  AND CASE WHEN event_type = 'call_confirm' THEN (meta->>'at')::timestamptz END < $2), "
             "last AS (SELECT DISTINCT ON (lead_phone, at) e FROM ev WHERE e <> 'enviado' "
             "  ORDER BY lead_phone, at, created_at DESC) "
             "SELECT 'enviado' AS e, count(*) AS n FROM (SELECT DISTINCT lead_phone, at FROM ev WHERE e = 'enviado') s "

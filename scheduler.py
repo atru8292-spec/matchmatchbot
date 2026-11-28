@@ -457,6 +457,7 @@ async def run_call_reminders(now: datetime | None = None) -> int:
             if ok == 0:
                 await confirmacion.no_enviado(phone)
                 continue      # Wazzup не принял — повторим на следующем тике
+            await confirmacion.enviado(phone, call_at)       # история для отчета: ушло
             await db.mark_videocall_reminded(phone)
             sent += 1
         except Exception as e:

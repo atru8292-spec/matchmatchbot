@@ -32,9 +32,11 @@ async def test_answer_logged(io, hist, texto, estado):  # noqa: F811
 
 
 @pytest.mark.asyncio
-async def test_sent_logged(monkeypatch, hist):
+async def test_sent_logged_only_after_send(monkeypatch, hist):
     monkeypatch.setattr(db, "set_call_confirm", AsyncMock())
     await cf.antes_de_enviar("tg_1", CALL, NOW)
+    assert _estados(hist) == []                       # до отправки — не «отправили»
+    await cf.enviado("tg_1", CALL)
     assert _estados(hist) == ["enviado"]
 
 

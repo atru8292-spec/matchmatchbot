@@ -150,7 +150,12 @@ async def antes_de_enviar(phone: str, call_at: datetime, now: datetime) -> None:
     if not is_tg(phone):
         return
     await db.set_call_confirm(phone, {"estado": "pendiente", "at": call_at.isoformat(), "enviado": now.isoformat()})
-    await _historia(phone, "enviado", call_at)
+
+
+async def enviado(phone: str, call_at: datetime) -> None:
+    """Напоминание с кнопками ушло — в историю для отчета (после отправки, а не до: ревью 2026-11-28)."""
+    if is_tg(phone):
+        await _historia(phone, "enviado", call_at)
 
 
 async def no_enviado(phone: str) -> None:

@@ -122,10 +122,14 @@ async def reports(month: Optional[str] = Query(default=None), _: dict = Depends(
         # подтверждения и «лиды месяца» — тоже отдельно: их сбой не роняет отчет
         try:
             raw["confirmations"] = await db.report_confirmations(start, end)
+        except Exception:
+            logger.exception("report confirmations failed")
+            raw["confirmations"] = None
+        try:
             raw["cohort"] = await db.report_cohort(start, end, sorted(await db.bypass_phone_set()))
         except Exception:
-            logger.exception("report confirmations/cohort failed")
-            raw["confirmations"] = raw["cohort"] = None
+            logger.exception("report cohort failed")
+            raw["cohort"] = None
         trend = await db.report_trend(since)
     except Exception as e:
         logger.exception("GET /reports failed")
