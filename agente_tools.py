@@ -764,6 +764,52 @@ _PARA_QUE_PREG_RE = re.compile(r"por\s*qu[eé]|para\s+qu[eé]|necesari|privad|pa
 _PARA_QUE_FRASES = ("para uso interno", "para que podamos invitar mujeres para ti", "no la comparto con nadie")
 
 
+# Ветка ивента (владелица 2026-11-28 по живой проверке): «подумаю» — не рассказ про агентство, а показать ивент;
+# на вопрос про ивент — не только дата и место, а что там: ее факты event_what и event_attendees из базы знаний.
+DUDA_FOTOS = ["claro, sin prisa 🤍", "te dejo unas fotos de eventos pasados para que veas el ambiente"]
+DUDA_VIDEO = ["claro, sin prisa 🤍", "te dejo un video del evento para que veas cómo es"]
+_PREGUNTA_EVENTO_RE = re.compile(r"\bcu[aá]ndo\b|\bd[oó]nde\b|\bqu[eé]\s+(?:es|hay|incluye)\b|\bc[oó]mo\s+es\b|"
+                                 r"\bde\s+qu[eé]\s+se\s+trata\b|\binfo", re.IGNORECASE)
+
+
+def duda_evento(texto: str, ruta: str, ya: dict, settings: dict) -> tuple[list[str], dict] | None:
+    """«mmm lo pienso» в ветке ивента: спокойно и показать ивент — фото прошлых ивентов, если были — видео."""
+    t = (texto or "").strip()
+    if ruta != "evento" or "?" in t or len(t) > 60 or not agente._DUDA_EVENTO_RE.search(t) \
+            or not interes.evento_vigente(settings):
+        return None
+    if not ya.get("foto_enviada"):
+        return list(DUDA_FOTOS), {"send_event_photo": True}
+    if not ya.get("video_enviado"):
+        return list(DUDA_VIDEO), {"send_event_video": True}
+    return ["claro, sin prisa 🤍"], {}
+
+
+async def con_valor_evento(t: "Turno", burbujas: list) -> list:
+    """Вопрос про ивент в ветке ивента: после даты и места — что там (ее факты из базы), если это еще не звучало."""
+    if t.ruta != "evento" or not interes.evento_vigente(t.settings) or not burbujas:
+        return burbujas
+    if not (interes.pregunta_evento(t.texto or "") or _PREGUNTA_EVENTO_RE.search(t.texto or "")):
+        return burbujas
+    dicho = " ".join(x for turno in (_turnos_bot(t.mem) or []) for x in turno) + " " + \
+        " ".join(b for b in burbujas if isinstance(b, str))
+    if "mujeres eslavas solteras" in dicho.lower():
+        return burbujas
+    try:
+        import knowledge
+        por_id = {r.get("id"): r for r in await knowledge.records()}
+    except Exception:
+        logger.exception("agent: факты ивента не прочитались — без рассказа")
+        return burbujas
+    partes = [(por_id.get(k) or {}).get("contenido_es") or "" for k in ("event_what", "event_attendees")]
+    valor = " ".join(p.strip() for p in partes if p.strip())
+    if not valor:
+        return burbujas
+    i = next((n + 1 for n, b in enumerate(burbujas) if isinstance(b, str)
+              and re.search(r"\d|diciembre|enero|cdmx|canc[uú]n", b, re.IGNORECASE)), 1)
+    return burbujas[:i] + [valor] + burbujas[i:]
+
+
 def sin_para_que_fuera(t: "Turno", burbujas: list) -> list:
     """Объяснение «зачем данные/фото» — только если он спросил зачем; иначе такой пузырь (предложение) убираем."""
     if _PARA_QUE_PREG_RE.search(t.texto or ""):
@@ -784,7 +830,9 @@ def sin_ligera_repetida(t: "Turno", burbujas: list) -> list:
     """Легкий вопрос «что для тебя важно в паре» — не чаще раза в три ответа (было трижды подряд в одном диалоге)."""
     clave = antirepeticion.normalizar(PREGUNTA_LIGERA)[:30]
     recientes = " ".join(antirepeticion.normalizar(x) for turno in (_turnos_bot(t.mem) or [])[:3] for x in turno)
-    if clave not in recientes:
+    # после ссылки на билет — без «что для тебя важно в паре» (владелица 2026-11-28: «зачем это»)
+    con_link = any(isinstance(b, str) and rag._URL_RE.search(b) for b in burbujas)
+    if clave not in recientes and not con_link:
         return burbujas
     out = []
     for b in burbujas:
@@ -2209,6 +2257,10 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
             return {**agente.suerte(meta), "extracted": rag.con_datos({}, mem)}
     if servicio.ya_sale_con_alguien(texto) or agente._CON_ALGUIEN_RE.search(texto):
         return agente.suerte(meta)
+    duda = duda_evento(texto, ruta, ya, settings)
+    if duda:
+        return rag._result(duda[0], extracted=rag.con_datos({}, mem),
+                           rag_meta={**meta, "fuentes": ["duda_evento"], "literal": True}, **duda[1])
     prof_turno = (mem["datos_turno"] or {}).get("profession")
     p_bajo = agente.bajo_ingreso(None if prof_turno == mem.get("profesion_inferida") else prof_turno, texto)
     if p_bajo:
@@ -2328,6 +2380,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     if not es_charla:
         burb = sin_redoblar_datos(t, burb)             # на болтовню — без лёгкого вопроса (владелица: не продавать)
     burb = sin_ligera_repetida(t, sin_para_que_fuera(t, burb))
+    burb = await con_valor_evento(t, burb)
     if "precio_generico" in t.listos and any(re.search(r"6[,.]?000|boleto", b) for b in burb if isinstance(b, str)):
         # «сколько стоит» без контекста — как Аня, только ивент: цену подбора и «что интереснее» модель не добавляет
         # (живая проверка 2026-11-26: снова вышли обе цены)
@@ -2389,8 +2442,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     if interes.evento_vigente(settings):
         if not ya.get("video_enviado") and out.get("video_evento"):
             result["send_event_video"] = True
-        if not ya.get("foto_enviada") and out.get("foto_evento"):
-            result["send_event_photo"] = True
+        if not ya.get("foto_enviada") and (out.get("foto_evento") or result.get("send_event_video")):
+            result["send_event_photo"] = True              # с первым видео — и фото прошлых ивентов (2026-11-28)
         await rag._attach_media_captions(result, lead)
     pregunta_al_final(result)
     return result

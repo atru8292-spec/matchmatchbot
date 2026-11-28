@@ -46,3 +46,41 @@ def test_women_count_patch_plan():
     back, err = p.plan(ch, revert=True)
     assert not err and back == cur
     assert p.plan({**cur, ("knowledge", "agency_about"): "otro"}, revert=False)[1]
+
+
+# ── ветка ивента (владелица 2026-11-28 по живой проверке) ──
+
+def test_duda_evento_shows_event(monkeypatch):
+    s = {"event_active": "1", "event_date": "2099-01-01"}
+    monkeypatch.setattr(at.interes, "evento_vigente", lambda settings: True)
+    assert at.duda_evento("mmm lo pienso", "evento", {}, s) == (at.DUDA_FOTOS, {"send_event_photo": True})
+    assert at.duda_evento("lo pienso", "evento", {"foto_enviada": True}, s) == (at.DUDA_VIDEO, {"send_event_video": True})
+    assert at.duda_evento("lo pienso", "agencia", {}, s) is None                      # агентство — как раньше
+    assert at.duda_evento("lo pienso, ¿cuánto cuesta?", "evento", {}, s) is None      # вопрос — обычный путь
+    assert not any("busqueda" in x or "agencia" in x for x in at.DUDA_FOTOS + at.DUDA_VIDEO)
+
+
+def test_no_light_question_after_ticket_link(monkeypatch):
+    t = _t("¿y cómo pago?", [], monkeypatch)
+    out = at.sin_ligera_repetida(t, ["Puedes comprar tu boleto aquí: https://x.com/b", L])
+    assert out == ["Puedes comprar tu boleto aquí: https://x.com/b"]
+
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.asyncio
+async def test_event_value_added_after_date(monkeypatch):
+    import knowledge
+    monkeypatch.setattr(at.interes, "evento_vigente", lambda settings: True)
+    monkeypatch.setattr(at, "_turnos_bot", lambda mem: [])
+
+    async def recs():
+        return [{"id": "event_what", "contenido_es": "Es una noche para conocer en persona a mujeres eslavas solteras."},
+                {"id": "event_attendees", "contenido_es": "Van 30 mujeres eslavas solteras y 30 hombres solteros."}]
+    monkeypatch.setattr(knowledge, "records", recs)
+    t = SimpleNamespace(ruta="evento", settings={}, texto="¿cuándo es?", mem={})
+    out = await at.con_valor_evento(t, ["es el 9 de diciembre a las 8:30 pm en cancún.", "como te llamas?"])
+    assert out[1].startswith("Es una noche para conocer") and "30 mujeres" in out[1] and out[2] == "como te llamas?"
+    t2 = SimpleNamespace(ruta="agencia", settings={}, texto="¿cuándo es?", mem={})
+    assert await at.con_valor_evento(t2, ["x"]) == ["x"]

@@ -32,6 +32,11 @@ CAMBIOS = {
     ("scenarios", 16): ("más de 3,000 mujeres", "más de 10,000 mujeres"),
     ("scenarios", 19): ("más de 3,000 solteras", "más de 10,000 solteras"),
     ("scenarios", 20): ("más de 3,000 mujeres", "más de 10,000 mujeres"),
+    # «где живут» (владелица 2026-11-28: «сказать, в базе 10к, подберем под предпочтения»; «большинство в Мексике» — №20)
+    ("knowledge", "agency_women_location"): (
+        "Muchas ya viven en el extranjero y otras siguen en sus países.",
+        "La mayoría vive en México y otras siguen en sus países, abiertas a mudarse. En la base tenemos más de "
+        "10,000 mujeres y buscamos según tus preferencias."),
 }
 COL = {"knowledge": "contenido_es", "scenarios": "template_es"}
 
