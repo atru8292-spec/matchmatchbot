@@ -212,6 +212,15 @@ export interface LeadsQuery {
   view?: "all" | "waiting" | "red";
   owner?: string;            // «Мои»: кто ведёт
   clients?: boolean;         // и клиентов агентства (глобальный поиск, «+ Гость»)
+  filters?: LeadFilterValue; // фильтры списка (2026-11-28)
+}
+export interface LeadFilterValue {
+  source?: string;           // метка ссылки; "none" — без источника
+  city?: string;
+  ageMin?: number;
+  ageMax?: number;
+  callSoon?: boolean;        // звонок в ближайшие 24 часа
+  taskOverdue?: boolean;     // есть просроченная задача
 }
 
 // ===== Тест переписки (/api/mini/test-chat) — песочница, не пишет в БД =====

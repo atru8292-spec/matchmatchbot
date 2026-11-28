@@ -290,6 +290,13 @@ export function mockLeads(q: LeadsQuery): LeadsPage {
   if (q.view === "red") rows = rows.filter((l) => l.redPendiente);
   if (q.stage?.length) rows = rows.filter((l) => q.stage!.includes(l.funnelStage));
   if (q.mode) rows = rows.filter((l) => l.mode === q.mode);
+  const f = q.filters ?? {};
+  if (f.city) rows = rows.filter((l) => (l.city || "").toLowerCase() === f.city!.toLowerCase());
+  if (f.ageMin != null) rows = rows.filter((l) => (l.age ?? 0) >= f.ageMin!);
+  if (f.ageMax != null) rows = rows.filter((l) => l.age != null && l.age <= f.ageMax!);
+  if (f.source === "none") rows = rows.filter((l) => !l.source);
+  else if (f.source) rows = rows.filter((l) => l.source === f.source);
+  if (f.callSoon) rows = rows.filter((l) => l.videocallAt && new Date(l.videocallAt).getTime() - Date.now() < 86400_000 && new Date(l.videocallAt).getTime() > Date.now());
   if (q.search?.trim()) {
     const s = q.search.trim().toLowerCase();
     rows = rows.filter(

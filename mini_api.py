@@ -207,6 +207,14 @@ async def set_scheduler(body: SchedulerIn, user: dict = Depends(require_admin)) 
     return {"schedulerEnabled": body.enabled}
 
 
+def _filters_extra(source, city, age_min, age_max, call_soon, task_overdue) -> dict:
+    """Фильтры списка лидов (2026-11-28) — одни и те же для списка и выгрузки. Возраст «от» больше «до» — меняем местами."""
+    if age_min is not None and age_max is not None and age_min > age_max:
+        age_min, age_max = age_max, age_min
+    return {"source": (source or "").strip().lower() or None, "city": (city or "").strip() or None,
+            "age_min": age_min, "age_max": age_max, "call_soon": call_soon, "task_overdue": task_overdue}
+
+
 @router.get("/leads")
 async def list_leads(
     _: dict = Depends(require_admin),
@@ -221,6 +229,12 @@ async def list_leads(
     view: str = Query(default="all", description="all | waiting (ждут ответа)"),
     owner: Optional[str] = Query(default=None, description="кто ведёт (вкладка «Мои»)"),
     clients: bool = Query(default=False, description="и клиентов агентства (глобальный поиск)"),
+    source: Optional[str] = Query(default=None, description="метка ссылки; none — без источника"),
+    city: Optional[str] = Query(default=None),
+    ageMin: Optional[int] = Query(default=None, ge=18, le=99),
+    ageMax: Optional[int] = Query(default=None, ge=18, le=99),
+    callSoon: bool = Query(default=False, description="звонок в ближайшие 24 часа"),
+    taskOverdue: bool = Query(default=False, description="есть просроченная задача"),
 ) -> dict:
     """Список лидов с фильтрами/поиском/сортировкой/пагинацией.
 
@@ -253,6 +267,7 @@ async def list_leads(
             stages=stage, mode=mode, interest=interest, since=since,
             search=search, sort=sort, limit=limit, offset=offset, waiting=view == "waiting", owner=owner or None,
             include_clients=clients, red=view == "red",
+            extra=_filters_extra(source, city, ageMin, ageMax, callSoon, taskOverdue),
         )
     except Exception as e:
         # Конвенция проекта: сбой не молчит — лог + алерт разработке в Telegram.
@@ -270,6 +285,20 @@ async def list_leads(
         "offset": offset,
         "hasMore": offset + len(leads) < total,
     }
+
+
+@router.get("/leads/filters")
+async def lead_filter_options(_: dict = Depends(require_admin)) -> dict:
+    """Варианты для фильтров списка лидов: города (частые сверху) и источники (раздел «Ссылки»)."""
+    if not db.is_ready():
+        raise HTTPException(status_code=503, detail="Database not connected")
+    try:
+        import lead_links
+        links = await lead_links.get_links()
+        cities = await db.lead_cities()
+    except Exception as e:
+        await _alert_500("lead_filter_options", e)
+    return {"cities": cities, "sources": [{"code": x["code"], "label": x["label"]} for x in links]}
 
 
 # ===== Экспорт лидов в CSV (/api/mini/leads/export) =====
@@ -336,6 +365,12 @@ async def export_leads(
     view: str = Query(default="all"),
     format: str = Query(default="csv", pattern="^(csv|xlsx)$"),
     owner: Optional[str] = Query(default=None),
+    source: Optional[str] = Query(default=None),
+    city: Optional[str] = Query(default=None),
+    ageMin: Optional[int] = Query(default=None, ge=18, le=99),
+    ageMax: Optional[int] = Query(default=None, ge=18, le=99),
+    callSoon: bool = Query(default=False),
+    taskOverdue: bool = Query(default=False),
 ) -> Response:
     """Экспорт ТЕКУЩЕЙ отфильтрованной выборки лидов (те же фильтры, что /leads) в CSV.
     Без пагинации — весь набор. UTF-8 с BOM, чтобы Excel корректно показал кириллицу."""
@@ -359,6 +394,7 @@ async def export_leads(
         rows = await db.list_leads_for_export(
             stages=stage, mode=mode, interest=interest, since=since, search=search, sort=sort,
             waiting=view == "waiting", owner=owner or None,
+            extra=_filters_extra(source, city, ageMin, ageMax, callSoon, taskOverdue),
         )
     except Exception as e:
         await _alert_500("export_leads", e)

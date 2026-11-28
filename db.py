@@ -2088,7 +2088,7 @@ WAITING_SQL = (
 
 
 def _leads_where(stages, mode, interest, since, search, exclude_clients=False,
-                 waiting=False, owner=None, red=False) -> tuple[str, list]:
+                 waiting=False, owner=None, red=False, extra: dict | None = None) -> tuple[str, list]:
     """Собрать WHERE + args для фильтра лидов (общее для листинга и экспорта).
 
     exclude_clients: не показывать whitelisted-номера (у них свой экран «Клиенты»,
@@ -2142,8 +2142,41 @@ def _leads_where(stages, mode, interest, since, search, exclude_clients=False,
             f"(l.name ILIKE ${p} ESCAPE '\\' OR l.whatsapp_name ILIKE ${p} ESCAPE '\\' "
             f"OR l.phone ILIKE ${p} ESCAPE '\\'{phone_clause})"
         )
+    # Фильтры CRM (документ Риты, 2026-11-28): источник, город, возраст, звонок скоро, просроченная задача
+    ex = extra or {}
+    if ex.get("source") == "none":
+        where.append("COALESCE(l.source_campaign, '') = ''")
+    elif ex.get("source"):
+        args.append(ex["source"])
+        where.append(f"l.source_campaign = ${len(args)}")
+    if ex.get("city"):
+        args.append(ex["city"].strip())
+        where.append(f"lower(trim(l.city)) = lower(${len(args)})")
+    if ex.get("age_min") is not None:
+        args.append(int(ex["age_min"]))
+        where.append(f"l.age >= ${len(args)}")
+    if ex.get("age_max") is not None:
+        args.append(int(ex["age_max"]))
+        where.append(f"l.age <= ${len(args)}")
+    if ex.get("call_soon"):
+        where.append("l.videocall_at > now() AND l.videocall_at <= now() + interval '24 hours'")
+    if ex.get("task_overdue"):
+        where.append("EXISTS (SELECT 1 FROM lead_tasks t WHERE t.lead_phone = l.phone AND t.done_at IS NULL "
+                     "AND t.due_at < now())")
     where_sql = ("WHERE " + " AND ".join(where)) if where else ""
     return where_sql, args
+
+
+async def lead_cities(limit: int = 30) -> list[str]:
+    """Города лидов для фильтра CRM — самые частые сверху."""
+    try:
+        rows = await _get_pool().fetch(
+            "SELECT min(trim(city)) AS city FROM leads WHERE COALESCE(trim(city), '') <> '' "
+            "GROUP BY lower(trim(city)) ORDER BY count(*) DESC LIMIT $1", limit)
+    except Exception:
+        logger.exception("lead_cities failed")
+        raise
+    return [r["city"] for r in rows]
 
 
 async def list_leads_page(
@@ -2160,6 +2193,7 @@ async def list_leads_page(
     owner: str | None = None,
     include_clients: bool = False,
     red: bool = False,
+    extra: dict | None = None,
 ) -> dict:
     """Страница лидов для мини-CRM. Возвращает {"leads": [...], "total": int, "waiting": int}.
     waiting=True — только «ждут ответа» (WAITING_SQL), дольше ждущие сверху; "waiting" в ответе — их число
@@ -2180,7 +2214,7 @@ async def list_leads_page(
     """
     # include_clients — глобальный поиск и «+ Гость»: клиента агентства тоже надо найти (2026-11-27)
     where_sql, args = _leads_where(stages, mode, interest, since, search, exclude_clients=not include_clients,
-                                   waiting=waiting, owner=owner, red=red)
+                                   waiting=waiting, owner=owner, red=red, extra=extra)
     order_sql = (_LEADS_SORT_SQL["waiting"] if waiting else _LEADS_SORT_SQL["red"] if red
                  else _LEADS_SORT_SQL.get(sort, _LEADS_SORT_SQL["recent"]))
     waiting_where, _ = _leads_where(None, None, None, None, None, exclude_clients=True, waiting=True)
@@ -2232,11 +2266,12 @@ async def list_leads_for_export(
     limit: int = 10000,
     waiting: bool = False,
     owner: str | None = None,
+    extra: dict | None = None,
 ) -> list[dict]:
     """Все лиды под фильтром (без пагинации) для CSV-экспорта. Те же фильтры/колонки,
     что и list_leads_page. Жёсткий потолок limit — защита от гигантской выгрузки.
     waiting=True — только «ждут ответа» (как вкладка в CRM)."""
-    where_sql, args = _leads_where(stages, mode, interest, since, search, waiting=waiting, owner=owner)
+    where_sql, args = _leads_where(stages, mode, interest, since, search, waiting=waiting, owner=owner, extra=extra)
     order_sql = _LEADS_SORT_SQL.get(sort, _LEADS_SORT_SQL["recent"])
     limit = max(1, min(int(limit), 20000))
     sql = _LEADS_SELECT + f"{where_sql} ORDER BY {order_sql} LIMIT ${len(args)+1}"

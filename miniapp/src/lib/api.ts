@@ -91,7 +91,14 @@ export async function fetchLeads(q: LeadsQuery): Promise<LeadsPage> {
   return apiFetch<LeadsPage>("/leads", {
     stage: q.stage, mode: q.mode, search: q.search, sort: q.sort,
     limit: q.limit, offset: q.offset, view: q.view, owner: q.owner, clients: q.clients ? 1 : undefined,
+    source: q.filters?.source, city: q.filters?.city, ageMin: q.filters?.ageMin, ageMax: q.filters?.ageMax,
+    callSoon: q.filters?.callSoon ? 1 : undefined, taskOverdue: q.filters?.taskOverdue ? 1 : undefined,
   });
+}
+
+export async function fetchLeadFilterOptions(): Promise<{ cities: string[]; sources: { code: string; label: string }[] }> {
+  if (USE_MOCKS) return { cities: ["CDMX", "Puebla", "Monterrey", "Guadalajara"], sources: mockLinks().links.map((l) => ({ code: l.code, label: l.label })) };
+  return apiFetch("/leads/filters");
 }
 
 // Ручная отправка сообщения лиду (от имени Anna). Возврат — созданное сообщение
@@ -360,6 +367,8 @@ export async function downloadExport(path: string, params: Record<string, unknow
 export const downloads = {
   leads: (q: LeadsQuery) => downloadExport("/leads/export", {
     stage: q.stage, mode: q.mode, search: q.search, sort: q.sort, view: q.view, owner: q.owner, format: "xlsx",
+    source: q.filters?.source, city: q.filters?.city, ageMin: q.filters?.ageMin, ageMax: q.filters?.ageMax,
+    callSoon: q.filters?.callSoon ? 1 : undefined, taskOverdue: q.filters?.taskOverdue ? 1 : undefined,
   }, "matchmatch-leads.xlsx"),
   guests: () => downloadExport("/event/guests/export", {}, "guests.xlsx"),
   pastCalls: () => downloadExport("/calls/past/export", {}, "calls.xlsx"),

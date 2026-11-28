@@ -6,11 +6,12 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { LeadRowSkeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/cn";
+import { LeadFiltersButton, LeadFiltersPanel, NO_FILTERS, filtersCount } from "./LeadFilters";
 import { fetchLeads, downloads } from "@/lib/api";
 import { STAGES, stageMeta } from "@/lib/stages";
 import { useT } from "@/lib/i18n";
 import { useDebounced } from "@/lib/useDebounced";
-import type { FunnelStage } from "@/lib/types";
+import type { LeadFilterValue, FunnelStage } from "@/lib/types";
 import { LeadRow } from "./LeadRow";
 
 interface Props {
@@ -33,6 +34,8 @@ export function LeadsScreen({ onOpenLead, selected, hideTitle }: Props) {
   const [view, setViewState] = useState<View>(readView);
   const [search, setSearch] = useState("");
   const [stage, setStage] = useState<FunnelStage | "">("");
+  const [filters, setFilters] = useState<LeadFilterValue>(NO_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const debouncedSearch = useDebounced(search, 250);
 
   const setView = (v: View) => {
@@ -42,8 +45,8 @@ export function LeadsScreen({ onOpenLead, selected, hideTitle }: Props) {
   };
 
   const query = useMemo(
-    () => ({ search: debouncedSearch, stage: stage ? [stage] : [], sort: "recent" as const, limit: 100, view }),
-    [debouncedSearch, stage, view],
+    () => ({ search: debouncedSearch, stage: stage ? [stage] : [], sort: "recent" as const, limit: 100, view, filters }),
+    [debouncedSearch, stage, view, filters],
   );
 
   const { data, isPending, isError, refetch } = useQuery({
@@ -62,7 +65,7 @@ export function LeadsScreen({ onOpenLead, selected, hideTitle }: Props) {
 
   const leads = data?.leads ?? [];
   const waiting = data?.waiting ?? 0;
-  const filtered = Boolean(search || stage);
+  const filtered = Boolean(search || stage || filtersCount(filters));
 
   // Никто не ждёт ответа — открываем «Все», а не пустой список (сама выбрала вкладку — не трогаем)
   const chose = useRef(false);
@@ -136,7 +139,10 @@ export function LeadsScreen({ onOpenLead, selected, hideTitle }: Props) {
               <option key={s} value={s}>{stageMeta(s).label}</option>
             ))}
           </select>
+          <LeadFiltersButton value={filters} open={filtersOpen} onToggle={() => setFiltersOpen((o) => !o)}
+                             className="h-11 px-2.5" compact />
         </div>
+        {filtersOpen && <LeadFiltersPanel value={filters} onChange={setFilters} className="border-t" />}
       </header>
 
       <div className="divide-y divide-line">

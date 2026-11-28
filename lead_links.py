@@ -50,14 +50,15 @@ def norm_code(raw: str | None) -> str | None:
     """Метка из «/start <метка>» или из CRM: латиница, цифры, _ и -, до 40 знаков. Мусор — None."""
     c = (raw or "").strip().lower()
     c = re.sub(r"[^a-z0-9_-]", "", c)[:40]
-    return c if c and _CODE_RE.match(c) else None
+    # «none» занято фильтром «без источника» в CRM
+    return c if c and c != "none" and _CODE_RE.match(c) else None
 
 
 def code_from_label(label: str, taken: set[str]) -> str:
     """«Реклама декабрь» → «reklama_dekabr»; занято — с номером «_2», «_3»…"""
     base = re.sub(r"[^a-z0-9]+", "_", (label or "").lower().translate(_TRANSLIT)).strip("_")[:32] or "link"
     code, n = base, 2
-    while code in taken:
+    while code in taken or code == "none":
         code, n = f"{base}_{n}", n + 1
     return code
 

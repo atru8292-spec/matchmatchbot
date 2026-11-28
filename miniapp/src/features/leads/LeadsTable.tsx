@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StageBadge } from "@/components/ui/StageBadge";
 import { cn } from "@/lib/cn";
+import { LeadFiltersButton, LeadFiltersPanel, NO_FILTERS } from "./LeadFilters";
 import { downloads, fetchLeads } from "@/lib/api";
 import { DownloadButton } from "@/components/DownloadButton";
 import { callWhen, relativeTime, senderPrefix, waitedLabel, waitedTone } from "@/lib/format";
@@ -14,7 +15,7 @@ import { STAGES, stageMeta } from "@/lib/stages";
 import { useT } from "@/lib/i18n";
 import { isHandler } from "@/lib/team";
 import { useDebounced } from "@/lib/useDebounced";
-import type { FunnelStage, Lead } from "@/lib/types";
+import type { LeadFilterValue, FunnelStage, Lead } from "@/lib/types";
 
 type View = "waiting" | "mine" | "all";
 type SortKey = "name" | "age" | "stage" | "owner" | "call" | "last" | "wait";
@@ -42,6 +43,8 @@ export function LeadsTable({ onOpen, selected, userName }: {
   const [view, setView] = useState<View>("all");
   const [search, setSearch] = useState("");
   const [stage, setStage] = useState<FunnelStage | "">("");
+  const [filters, setFilters] = useState<LeadFilterValue>(NO_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [limit, setLimit] = useState(100);
   const [sort, setSort] = useState<{ k: SortKey; desc: boolean }>({ k: "last", desc: true });
   const q = useDebounced(search, 250);
@@ -49,8 +52,8 @@ export function LeadsTable({ onOpen, selected, userName }: {
   const query = useMemo(() => ({
     search: q, stage: stage ? [stage] : [], sort: "recent" as const, limit,
     view: view === "waiting" ? "waiting" as const : "all" as const,
-    owner: view === "mine" && userName ? userName : undefined,
-  }), [q, stage, limit, view, userName]);
+    owner: view === "mine" && userName ? userName : undefined, filters,
+  }), [q, stage, limit, view, userName, filters]);
   const { data, isPending, isError, refetch, isFetching } = useQuery({
     queryKey: ["leads", "table", query], queryFn: () => fetchLeads(query), placeholderData: keepPreviousData, refetchInterval: 30_000,
   });
@@ -101,10 +104,12 @@ export function LeadsTable({ onOpen, selected, userName }: {
           <option value="">{t("common.allStages")}</option>
           {STAGE_ORDER.map((s) => <option key={s} value={s}>{stageMeta(s).label}</option>)}
         </select>
+        <LeadFiltersButton value={filters} open={filtersOpen} onToggle={() => setFiltersOpen((o) => !o)} className="h-9" />
         <span className="ml-auto text-[13px] text-muted tabnums">{data ? t("table.count", { shown: rows.length, total: data.total }) : ""}</span>
         <DownloadButton onDownload={() => downloads.leads(query)} disabled={!rows.length} />
       </div>
 
+      {filtersOpen && <LeadFiltersPanel value={filters} onChange={(v) => { setFilters(v); setLimit(100); }} />}
       <div className="min-h-0 flex-1 overflow-auto">
         {isPending ? (
           <div className="space-y-2 p-5">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-9 w-full" />)}</div>
