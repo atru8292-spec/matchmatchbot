@@ -35,7 +35,9 @@ OK_KEY = "post_event_survey_confirmed:{fecha}"        # Аня подтверд�
 DIGEST_KEY = "post_event_feedback_digest_at"          # последняя сводка отзывов (UTC ISO)
 K_EXCLUIDO, K_ENVIADA, K_RESPUESTA = "encuesta_excluido", "encuesta_enviada", "encuesta_respuesta"
 K_GRACIAS = "encuesta_gracias"                        # бот поблагодарил за хороший отзыв (один раз)
-# Её ответ на «всё понравилось». Готовых ответов Ани на отзывы в переписке нет (искали 2026-11-28) — по её словам.
+# Ответ на «всё понравилось» — её сценарий №24 «Лиду понравилось на ивенте» (зовет на звонок про агентство);
+# нет в базе — запасной текст по её словам («топ, прекрасно, будем ждать тебя в след раз»), 2026-11-28.
+GRACIAS_SCENARIO = 24
 GRACIAS = "que padre! me da mucho gusto que te haya gustado 🤍 te esperamos en el siguiente evento"
 # Явно хороший отзыв: хвалит ивент. Любое «но», жалоба, совет, вопрос или «не был» — не он (тогда бот молчит,
 # отзыв в сводке или алертом, как раньше).
@@ -207,6 +209,11 @@ async def tomar_opinion(phone: str, lead: dict, text: str, now: datetime | None 
     if filters.is_payment_claim(text) or re.search(r"\bboleto|\bpag(?:ar|o|u[eé])\b|\bcu[aá]nto\s+cuesta|\bprecio\b",
                                                   text, re.IGNORECASE):
         return False
+    # бот уже ответил на хороший отзыв и позвал на звонок (№24): дальше разговор, а не отзыв — обычный путь,
+    # Аня увидит «купил билет и написал» и договорится о звонке сама
+    gr = await db.last_event_at(phone, K_GRACIAS)
+    if gr and (now or datetime.now(timezone.utc)) - gr <= VENTANA:
+        return False
     reciente = puede and await encuesta_reciente(phone, now)
     invitado = reciente or guest
     if not reciente and not situaciones.opinion_evento(text, invitado):
@@ -232,7 +239,19 @@ async def _agradecer(phone: str, lead: dict, text: str, encuesta: bool, urgente:
         return False                                     # чат уже ведет человек — не встреваем
     # маркер до отправки: сбой записи после отправки дал бы второе «спасибо» на следующий отзыв
     await db.log_event_meta(phone, K_GRACIAS, {"fecha": datetime.now(CDMX).date().isoformat()})
-    return bool(await sender.send(phone, [GRACIAS]))
+    return bool(await sender.send(phone, await texto_gracias()))
+
+
+async def texto_gracias() -> list[str]:
+    """Её №24 по абзацам, без «¿¡» (её стиль); нет сценария — запасной текст."""
+    try:
+        tmpl = (await db.get_scenario_template(GRACIAS_SCENARIO) or "").strip()
+    except Exception:
+        logger.exception("опрос: не прочитал сценарий №%s — запасной текст", GRACIAS_SCENARIO)
+        tmpl = ""
+    if not tmpl:
+        return [GRACIAS]
+    return [re.sub(r"[¿¡]", "", b).strip() for b in re.split(r"\n\s*\n", tmpl) if b.strip()]
 
 
 async def registrar(phone: str, lead: dict, text: str, *, encuesta: bool) -> None:

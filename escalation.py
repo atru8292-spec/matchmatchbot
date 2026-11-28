@@ -547,7 +547,7 @@ async def notify_feedback_digest(items: list[dict]) -> int:
     rows = []
     for i, it in enumerate(items[:30], 1):
         lines.append(f"{i}. {it.get('nombre') or 'лид'}: «{(it.get('texto') or '').strip()[:300]}»"
-                     + (" (бот поблагодарил)" if it.get("gracias") else ""))
+                     + (" (бот ответил и позвал на звонок)" if it.get("gracias") else ""))
         if len(rows) < 10 and it.get("phone"):
             rows.append([_btn(f"📇 Карточка {i}", "card", it["phone"])])
     if len(items) > 30:

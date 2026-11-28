@@ -85,6 +85,12 @@ def test_opinion_no_buena(t):
 def env2(monkeypatch):
     fdb = FakeDB()
     fdb.manual_after = False
+    fdb.tmpl24 = ("Ay qué bueno, me da gusto 🤍\n\nMe encantaría platicar contigo 1:1.\n\n"
+                  "¿Te late una videollamada corta? ¿Cuándo te queda? Atiendo de [horario_llamada] 😊")
+
+    async def tmpl(sid):
+        return fdb.tmpl24 if sid == 24 else None
+    fdb.get_scenario_template = tmpl
 
     async def mws(phone, since):
         return fdb.manual_after
@@ -109,16 +115,34 @@ async def _encuesta_enviada(fdb):
 
 
 @pytest.mark.asyncio
-async def test_good_answer_thanked_once(env2):
+async def test_good_answer_gets_her_scenario_24_once(env2):
+    """Хороший ответ — её сценарий №24 («Лиду понравилось на ивенте») по абзацам, без «¿¡»; один раз."""
     fdb, sent, alerts = env2
     await _encuesta_enviada(fdb)
     assert await encuesta.tomar_opinion(GUEST["phone"], GUEST, "me encantó, la pasé increíble")
-    assert sent == [(GUEST["phone"], [encuesta.GRACIAS])]
-    assert await encuesta.tomar_opinion(GUEST["phone"], GUEST, "de verdad estuvo genial")
-    assert len(sent) == 1                                           # второй раз не благодарит
+    assert sent == [(GUEST["phone"], ["Ay qué bueno, me da gusto 🤍", "Me encantaría platicar contigo 1:1.",
+                                      "Te late una videollamada corta? Cuándo te queda? Atiendo de [horario_llamada] 😊"])]
     resp = [m for _, k, m, _ in fdb.events if k == encuesta.K_RESPUESTA]
-    assert resp[0]["gracias"] is True and resp[1]["gracias"] is False
-    assert fdb.notes and not alerts                                 # заметка есть, срочного алерта нет
+    assert resp[0]["gracias"] is True and fdb.notes and not alerts
+
+
+@pytest.mark.asyncio
+async def test_reply_after_thanks_goes_normal_path(env2):
+    """После №24 (зовет на звонок) ответ гостя — разговор, не отзыв: обычный путь (Ане «купил билет и написал»)."""
+    fdb, sent, _ = env2
+    await _encuesta_enviada(fdb)
+    assert await encuesta.tomar_opinion(GUEST["phone"], GUEST, "me encantó todo")
+    assert not await encuesta.tomar_opinion(GUEST["phone"], GUEST, "si claro, el jueves me late")
+    assert len(sent) == 1
+
+
+@pytest.mark.asyncio
+async def test_fallback_text_without_scenario(env2):
+    fdb, sent, _ = env2
+    fdb.tmpl24 = None
+    await _encuesta_enviada(fdb)
+    assert await encuesta.tomar_opinion(GUEST["phone"], GUEST, "me encantó todo")
+    assert sent == [(GUEST["phone"], [encuesta.GRACIAS])]
 
 
 @pytest.mark.asyncio
