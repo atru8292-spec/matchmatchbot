@@ -24,6 +24,7 @@ logger = logging.getLogger("matchmatch.digest")
 HOUR, HOUR_TO = 8, 12         # с 8:00 до 12:00 по Мехико (позже «доброе утро» не шлем)
 SENT_KEY = "digest_sent:{day}:{who}"
 OWNER = "arina"               # итоги дня и месяца
+PHOTOS_BY = "Аня"             # кто проверяет фото и Instagram
 MES = ("января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября",
        "декабря")
 MES_NOM = ("январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь",
@@ -68,7 +69,7 @@ async def person_text(name: str, today: date) -> str | None:
     t_today = await db.list_tasks("today", start, end, assignee=name)
     t_over = await db.list_tasks("overdue", start, end, assignee=name)
     waiting = (await db.list_leads_page(waiting=True, owner=name, limit=1))["total"]
-    photos = await db.photo_review_count()
+    photos = await db.photo_review_count() if name == PHOTOS_BY else 0   # фото проверяет Аня
     if not (calls or t_today or t_over or waiting or photos):
         return None
     lines = [f"☀️ {name}, доброе утро! План на {_day(today)}"]
@@ -77,10 +78,10 @@ async def person_text(name: str, today: date) -> str | None:
         lines += [f"{_hhmm(c['videocall_at'])} {c.get('name') or 'лид'}" for c in calls[:MAX_LINES]]
     if t_today:
         lines += ["", f"✅ Задачи на сегодня: {len(t_today)}"]
-        lines += [f"• {t['title']}" + (f", {t['lead_name']}" if t.get("lead_name") else "") for t in t_today[:MAX_LINES]]
+        lines += [f"• {t['title'][:200]}" + (f", {t['lead_name']}" if t.get("lead_name") else "") for t in t_today[:MAX_LINES]]
     if t_over:
         lines += ["", f"⏰ Просрочено: {len(t_over)}"]
-        lines += [f"• {t['title']}" + (f", {t['lead_name']}" if t.get("lead_name") else "")
+        lines += [f"• {t['title'][:200]}" + (f", {t['lead_name']}" if t.get("lead_name") else "")
                   + (f" (с {_day(t['due_at'].astimezone(CDMX).date())})" if t.get("due_at") else "")
                   for t in t_over[:MAX_LINES]]
     if waiting:
@@ -98,7 +99,7 @@ async def owner_text(today: date) -> str:
     tot = await db.digest_totals(y_start, y_end, exclude_phones=sorted(await db.bypass_phone_set()))
     labels = await _labels()
     lines = [f"📊 Итоги за {_day(today - timedelta(days=1))}",
-             f"Новых лидов: {tot['new']}", f"Звонков проведено: {tot['calls']}"]
+             f"Новых лидов: {tot['new']}", f"Звонков было: {tot['calls']}"]
     won = ", ".join(f"{PRODUCT.get(w['product'], w['product'])} {w['n']}" for w in tot["won"])
     lines.append(f"Купили: {won or 0}")
     money = _money(tot["money"])
@@ -125,7 +126,7 @@ async def month_text(today: date) -> str:
     labels = await _labels()
     won = ", ".join(f"{PRODUCT.get(w['product'], w['product'])} {w['n']}" for w in tot["won"])
     lines = [f"🗓 Отчет за {MES_NOM[prev.month - 1]} готов",
-             f"Новых лидов: {tot['new']}", f"Звонков проведено: {tot['calls']}",
+             f"Новых лидов: {tot['new']}", f"Звонков было: {tot['calls']}",
              f"Купили: {won or 0}", f"Пришло денег: {_money(tot['money']) or 0}"]
     src = [s for s in tot["sources"] if s["n"] and s["code"]]
     if src:
@@ -135,8 +136,19 @@ async def month_text(today: date) -> str:
 
 
 async def _once(key: str) -> bool:
-    """Уже отправляли сегодня — False. Отметку ставим до отправки: лучше пропустить, чем прислать дважды."""
+    """Уже отправляли сегодня — False. Отметку ставим до отправки: два процесса не пришлют дважды."""
     return await db.claim_setting(key, "1")
+
+
+async def _send(key: str, tg_id: int, text: str | None) -> bool:
+    """Отметка уже взята. Пустой день — отметка остается (позже «доброе утро» не шлем). Telegram не принял —
+    отметку снимаем: следующий тик в окне попробует еще раз (ревью 2026-11-28)."""
+    if not text:
+        return False
+    if await escalation.send_personal(tg_id, text):
+        return True
+    await db.set_setting(key, "0")
+    return False
 
 
 async def run(now: datetime | None = None) -> int:
@@ -150,21 +162,21 @@ async def run(now: datetime | None = None) -> int:
     sent = 0
     for login, u in USERS.items():
         try:
-            if login == OWNER:
-                text = await owner_text(today)
-            else:
-                text = await person_text(u.name, today)
-            if text and await _once(SENT_KEY.format(day=today.isoformat(), who=login)):
-                if await escalation.send_personal(u.tg_id, text):
-                    sent += 1
+            key = SENT_KEY.format(day=today.isoformat(), who=login)
+            if not await _once(key):
+                continue                                  # сегодня уже было
+            text = await owner_text(today) if login == OWNER else await person_text(u.name, today)
+            if await _send(key, u.tg_id, text):
+                sent += 1
         except Exception as e:
             logger.exception("сводка для %s не ушла", login)
             await escalation.notify_error("digest.person", f"{login}: {e!r}")
     if today.day == 1:
         try:
             owner = USERS.get(OWNER)
-            if owner and await _once(SENT_KEY.format(day=today.isoformat(), who="month")):
-                if await escalation.send_personal(owner.tg_id, await month_text(today)):
+            key = SENT_KEY.format(day=today.isoformat(), who="month")
+            if owner and await _once(key):
+                if await _send(key, owner.tg_id, await month_text(today)):
                     sent += 1
         except Exception as e:
             logger.exception("итоги месяца не ушли")

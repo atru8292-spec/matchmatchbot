@@ -3238,12 +3238,17 @@ async def digest_totals(start, end, exclude_phones: list[str] | None = None) -> 
     ex = list(exclude_phones or [])
     pool = _get_pool()
     try:
+        # клиенты агентства (whitelist) — не новые лиды
         new = int(await pool.fetchval(
-            "SELECT count(*) FROM leads WHERE created_at >= $1 AND created_at < $2 AND NOT (phone = ANY($3::text[]))",
+            "SELECT count(*) FROM leads l WHERE l.created_at >= $1 AND l.created_at < $2 "
+            f"AND NOT (l.phone = ANY($3::text[])) AND NOT EXISTS (SELECT 1 FROM bot_whitelist w WHERE {_WL_JOIN})",
             start, end, ex) or 0)
+        # звонки, что были: записанные на этот промежуток (итог могли еще не отметить) или с итогом «был»
         calls = int(await pool.fetchval(
-            "SELECT count(*) FROM lead_calls WHERE call_at >= $1 AND call_at < $2 AND outcome IS NOT NULL "
-            "AND outcome NOT IN ('no_show', 'rescheduled')", start, end) or 0)
+            "SELECT count(DISTINCT phone) FROM ("
+            " SELECT phone FROM leads WHERE videocall_at >= $1 AND videocall_at < $2 "
+            " UNION SELECT lead_phone FROM lead_calls WHERE call_at >= $1 AND call_at < $2 "
+            "   AND outcome IS NOT NULL AND outcome NOT IN ('no_show', 'rescheduled')) x", start, end) or 0)
         won = [dict(r) for r in await pool.fetch(
             "SELECT product, count(*) AS n FROM deals WHERE status = 'won' AND closed_at >= $1 AND closed_at < $2 "
             "GROUP BY 1", start, end)]

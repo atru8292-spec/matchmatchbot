@@ -69,9 +69,15 @@ async def test_anya_gets_her_day(env):
 
 
 @pytest.mark.asyncio
+async def test_rita_no_photo_line(env):
+    t = await digest.person_text("Рита", TODAY)
+    assert "16:30 Luis" in t and "фото" not in t                         # фото проверяет Аня
+
+
+@pytest.mark.asyncio
 async def test_owner_totals(env):
     t = await digest.owner_text(TODAY)
-    assert "Итоги за 2 декабря" in t and "Новых лидов: 5" in t and "Купили: агентство 1" in t
+    assert "Итоги за 2 декабря" in t and "Новых лидов: 5" in t and "Звонков было: 2" in t and "Купили: агентство 1" in t
     assert "Пришло денег: $3,000 USD" in t and "Instagram Ани 3" in t and "без ссылки 2" in t
 
 
@@ -100,3 +106,47 @@ async def test_month_on_first(env):
     await digest.run(_at(8, date(2027, 1, 1)))
     month = [t for _, t in sent if t.startswith("🗓")]
     assert month and month[0].startswith("🗓 Отчет за декабрь готов") and "Лучшие источники: Instagram Ани 3" in month[0]
+
+
+@pytest.mark.asyncio
+async def test_failed_send_retried_next_tick(env, monkeypatch):
+    sent = env
+    ok = {"v": False}
+    reset = []
+
+    async def send(tg_id, text):
+        if ok["v"]:
+            sent.append((tg_id, text))
+        return ok["v"]
+
+    async def set_setting(k, v):
+        reset.append(k)
+    monkeypatch.setattr(escalation, "send_personal", send)
+    monkeypatch.setattr(db, "set_setting", set_setting)
+    store = set()
+
+    async def claim(k, v):
+        if v == "1" and k in store:
+            return False
+        store.add(k)
+        return True
+    monkeypatch.setattr(db, "claim_setting", claim)
+    assert await digest.run(_at(8)) == 0 and len(reset) == 3           # Telegram не принял — отметки сняты
+    for k in reset:
+        store.discard(k)
+    ok["v"] = True
+    assert await digest.run(_at(9)) == 3
+
+
+@pytest.mark.asyncio
+async def test_empty_morning_no_late_message(env, monkeypatch):
+    """В 8:00 у Риты пусто — в 11:00 «доброе утро» уже не приходит, даже если появилась задача."""
+    monkeypatch.setattr(db, "digest_calls", AsyncMock(return_value=[]))
+    monkeypatch.setattr(db, "list_leads_page", AsyncMock(return_value={"leads": [], "total": 0}))
+    sent = env
+    await digest.run(_at(8))
+    assert not any(tg == 7421556718 for tg, _ in sent)
+    monkeypatch.setattr(db, "digest_calls", AsyncMock(return_value=[{"phone": "tg_9", "name": "X",
+        "videocall_at": datetime(2026, 12, 3, 15, 0, tzinfo=CDMX), "assignee": "Рита", "owner": None}]))
+    await digest.run(_at(11))
+    assert not any(tg == 7421556718 for tg, _ in sent)
