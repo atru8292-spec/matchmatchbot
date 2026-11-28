@@ -520,7 +520,7 @@
 
 **Текст (es):**
 
-> Buscamos según la edad que tú prefieres: la búsqueda es solo para ti. En la base tenemos alrededor de 6,000 mujeres, y si ahí no está quien buscas, buscamos también fuera de ella.
+> Buscamos según la edad que tú prefieres: la búsqueda es solo para ti. En la base tenemos alrededor de 10,000 mujeres, y si ahí no está quien buscas, buscamos también fuera de ella.
 
 **Перевод:** Ищем под возраст, который ему нравится: подбор только для него. В базе около 6000 девушек, а если там нет подходящей, ищем и за её пределами.
 
@@ -673,7 +673,7 @@
 
 **Текст (es):**
 
-> Somos una agencia boutique de matchmaking. Con nuestra ayuda ya se han formado alrededor de 180 parejas, y en la base tenemos alrededor de 6,000 mujeres eslavas.
+> Somos una agencia boutique de matchmaking. Con nuestra ayuda ya se han formado alrededor de 180 parejas, y en la base tenemos alrededor de 10,000 mujeres eslavas.
 
 **Перевод:** Мы бутик-агентство знакомств. С нашей помощью сложилось около 180 пар, в базе около 6000 славянок.
 
@@ -725,7 +725,7 @@
 
 **Текст (es):**
 
-> Trabajo con más de 3,000 mujeres eslavas.
+> Trabajo con más de 10,000 mujeres eslavas.
 
 **Перевод:** Я работаю с более чем 3000 славянок.
 
@@ -761,7 +761,7 @@
 
 **Текст (es):**
 
-> Muchas ya viven en el extranjero y otras siguen en sus países.
+> Muchas viven en México y otras siguen en sus países, abiertas a mudarse. En nuestra base hay más de 10,000 mujeres y te presento a las que van con tus preferencias.
 
 **Перевод:** Многие уже живут за границей, другие пока в своих странах.
 

@@ -51,7 +51,7 @@ async def test_unknown_nick_blocked(monkeypatch):
 # ── 2. Об агентстве ──
 def test_agency_about_record():
     t = BY["agency_about"]["contenido_es"]
-    assert "180 parejas" in t and "6,000 mujeres" in t and BY["agency_about"]["activo"]
+    assert "180 parejas" in t and "10,000 mujeres" in t and BY["agency_about"]["activo"]
     assert "agency_about" in rag.AGENCY_FACT_IDS and "agency_about" in rag.AGENCY_ONLY_IDS
 
 

@@ -37,7 +37,7 @@ GUION_VIVO = {
                     r(["Muchas ya viven en el extranjero y otras siguen en sus países. Los detalles te los platico "
                        "en la llamada 😊"])],
     "edades": [("buscar", "edad de las mujeres"),
-               r(["Buscamos según la edad que tú prefieres. En la base tenemos unas 6,000 mujeres, y si ahí no está "
+               r(["Buscamos según la edad que tú prefieres. En la base tenemos unas 10,000 mujeres, y si ahí no está "
                   "quien buscas, buscamos también fuera.", "¿Y a qué te dedicas tú?"])],
     "Argentina": [r(["Claro, también ayudamos a hombres de otros países 😊"])],
     "hagamos": [r(["Agendamos la llamada.", "Te aviso la hora en un momento."], acepta_llamada=True),
@@ -63,8 +63,8 @@ async def test_live_dialog_whole(monkeypatch):
     assert saludo[-1] == ANKETA
     # после её анкеты два ответа без нового вопроса о данных; потом — недостающее своими словами, не в каждом ответе
     assert origen == ["Son de Rusia, Ucrania y Bielorrusia 😊"]
-    assert not _pide_datos(donde) and donde[0].startswith("Muchas ya viven")
-    assert edades[-1] == "¿Y a qué te dedicas tú?" and "6,000" in edades[0]
+    assert not _pide_datos(donde) and donde[0].startswith("Muchas ya viven")   # ответ модели из сценария теста
+    assert edades[-1] == "¿Y a qué te dedicas tú?" and "10,000" in edades[0]
     assert argentina == ["Claro, también ayudamos a hombres de otros países 😊"]
     # «Si, hagamos la llamada» до анкеты: модель пообещала время — повтор с поправкой, обещание не ушло
     assert llamada == ["¡Claro! Con gusto 😊", "Antes platícame un poco, ¿eres soltero y a qué te dedicas?"]
@@ -195,7 +195,7 @@ def test_fact_texts_without_office_tone():
     from tests.test_agente_2026_10_26 import BY
     assert BY["agency_women_origin"]["contenido_es"] == "Son de Rusia, Ucrania y Bielorrusia."
     edades = BY["agency_women_ages"]["contenido_es"]
-    assert "6,000" in edades and "si hace falta" not in edades and "fuera de ella" in edades
+    assert "10,000" in edades and "si hace falta" not in edades and "fuera de ella" in edades
     assert "Con gusto" not in BY["agency_about"]["contenido_es"] and "180" in BY["agency_about"]["contenido_es"]
     assert "45 minutos" in BY["agency_call_duration"]["contenido_es"]
     assert "Te platico" not in BY["agency_women_location"]["contenido_es"]

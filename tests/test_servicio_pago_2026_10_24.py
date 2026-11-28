@@ -50,7 +50,7 @@ def test_seed_has_no_service_sums():
     for r in knowledge.load_seed():
         text = " ".join(str(r.get(k) or "") for k in ("contenido_es", "como_responder", "frases_ejemplo"))
         assert not rag.suma_no_evento(text), r["id"]
-        for s in ("10,000", "3,000 USD", "14,000", "45,000", "5 mil mensuales"):
+        for s in ("10,000 USD", "10,000 usd", "$10,000", "3,000 USD", "14,000", "45,000", "5 mil mensuales"):
             assert s not in text, (r["id"], s)
 
 

@@ -2396,6 +2396,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         mensajes = con_link_boleto(mensajes, texto, lead, ruta, settings)
         if len(mensajes) > antes:
             meta.setdefault("notas", []).append("boleto: link por código (preguntó cómo pagar)")
+            mensajes = sin_ligera_repetida(t, mensajes)    # после ссылки на билет — без «что для тебя важно»
     rama = {"evento": "evento", "servicio": "agencia"}.get(ruta, "sin_definir")
     if mensajes and not es_saludo and not es_charla and not t.link and not _DESPIDE_RE.search(texto) \
             and _whatsapp(lead, mem, texto, rama).get("pidelo_ahora") \

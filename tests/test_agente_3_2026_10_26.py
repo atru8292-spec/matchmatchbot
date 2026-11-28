@@ -344,11 +344,11 @@ async def test_model_own_anketa_replaced_by_hers(monkeypatch):
 async def test_women_age_agency_fact_kept(monkeypatch):
     """Возраст девушек в агентстве (2026-10-27): факт своими словами, без алерта про возраст."""
     d, g = dialogo(monkeypatch, guion={"edad": [("buscar", "edad de las mujeres"),
-                                                r(["La búsqueda es a tu medida, según la edad que buscas. Hay unas 6,000 "
+                                                r(["La búsqueda es a tu medida, según la edad que buscas. Hay unas 10,000 "
                                                    "mujeres en la base y, si hace falta, buscamos fuera."])]})
     en_agencia(d, invitado=True)
     res = await d.say("¿qué edad tienen las chicas?")
-    assert "6,000" in " ".join(all_text(res)) and not res.get("sin_respuesta")
+    assert "10,000" in " ".join(all_text(res)) and not res.get("sin_respuesta")
 
 
 @pytest.mark.asyncio

@@ -35,9 +35,14 @@ CAMBIOS = {
     # «где живут» (владелица 2026-11-28: «сказать, в базе 10к, подберем под предпочтения»; «большинство в Мексике» — №20)
     ("knowledge", "agency_women_location"): (
         "Muchas ya viven en el extranjero y otras siguen en sus países.",
-        "La mayoría vive en México y otras siguen en sus países, abiertas a mudarse. En la base tenemos más de "
-        "10,000 mujeres y buscamos según tus preferencias."),
+        "Muchas viven en México y otras siguen en sus países, abiertas a mudarse. En nuestra base hay más de "
+        "10,000 mujeres y te presento a las que van con tus preferencias."),
 }
+# первый вариант этого факта (2026-11-28, был на проде полчаса) начинался с «La mayoría…» — по сходству слов пропускал
+# неподтвержденное «La mayoría de las mujeres habla inglés…»; переход с него на новый текст
+PREVIO = {("knowledge", "agency_women_location"):
+          "La mayoría vive en México y otras siguen en sus países, abiertas a mudarse. En la base tenemos más de "
+          "10,000 mujeres y buscamos según tus preferencias."}
 COL = {"knowledge": "contenido_es", "scenarios": "template_es"}
 
 
@@ -47,6 +52,9 @@ def plan(current: dict, revert: bool) -> tuple[dict, list[str]]:
     for key, (old, new) in CAMBIOS.items():
         src, dst = (new, old) if revert else (old, new)
         cur = current.get(key)
+        if cur is not None and not revert and PREVIO.get(key) and cur.strip() == PREVIO[key]:
+            changes[key] = new                     # с первого варианта — сразу на новый
+            continue
         if cur is None:
             errors.append(f"{key}: записи нет")
         elif dst in cur and src not in cur:
