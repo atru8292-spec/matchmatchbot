@@ -367,6 +367,7 @@ function mkDeal(i: number, product: DealProduct, status: Deal["status"], who: st
   return {
     id: `d${product}${i}`, phone: known ? known.phone : EXTRA(i), product, status, amount,
     currency: product === "event" ? "MXN" : "USD", paidAmount: paid, paidAt: paid ? ago(i) : null,
+    payments: paid ? [{ id: i * 10 + (product === "event" ? 1 : 0), amount: paid, paidAt: ago(i), source: "crm", createdBy: "Аня", note: null }] : [],
     lostReason: lost, owner: known?.owner ?? (i % 2 ? "Рита" : "Аня"), eventDate: product === "event" ? "2026-12-09" : null,
     closedAt: status === "won" || status === "lost" ? ago(i) : null, stageChangedAt: ago(i), notes: null,
     createdAt: ago(i + 5), createdBy: "Аня",
@@ -391,6 +392,42 @@ export function mockDealsBoard(product: DealProduct): DealsBoard {
 }
 export function mockLeadDeals(phone: string): Deal[] {
   return DEALS.filter((d) => d.phone === phone);
+}
+// частичная оплата в демо: 3,000 в прошлом месяце + 2,000 сейчас
+{
+  const d = DEALS.find((x) => x.id === "dagency5");
+  if (d) {
+    const ago = (n: number) => new Date(Date.now() - n * 86400_000).toISOString();
+    d.payments = [{ id: 51, amount: 3000, paidAt: ago(34), source: "crm", createdBy: "Аня", note: null },
+                  { id: 52, amount: 2000, paidAt: ago(3), source: "crm", createdBy: "Рита", note: null }];
+    d.paidAt = d.payments[0].paidAt;
+  }
+}
+function syncPaid(d: Deal) {
+  const p = d.payments ?? [];
+  d.paidAmount = p.length ? p.reduce((a, x) => a + x.amount, 0) : null;
+  d.paidAt = p.length ? [...p].sort((a, b) => (a.paidAt ?? "").localeCompare(b.paidAt ?? ""))[0].paidAt : null;
+}
+export function mockAddPayment(id: string, amount: number, paidAt?: string): Deal {
+  const d = DEALS.find((x) => x.id === id) ?? DEALS[0];
+  const at = paidAt ? new Date(paidAt + "T12:00:00").toISOString() : new Date().toISOString();
+  d.payments = [...(d.payments ?? []), { id: Date.now(), amount, paidAt: at, source: "crm", createdBy: "Аня", note: null }]
+    .sort((a, b) => (a.paidAt ?? "").localeCompare(b.paidAt ?? ""));
+  syncPaid(d);
+  return { ...d };
+}
+export function mockDeletePayment(id: string, paymentId: number): Deal {
+  const d = DEALS.find((x) => x.id === id) ?? DEALS[0];
+  d.payments = (d.payments ?? []).filter((p) => p.id !== paymentId);
+  syncPaid(d);
+  return { ...d };
+}
+export function mockPatchDeal(id: string, patch: { status?: Deal["status"]; amount?: number | null; payment?: number }): Deal {
+  const d = DEALS.find((x) => x.id === id) ?? DEALS[0];
+  if (patch.status) d.status = patch.status;
+  if (patch.amount !== undefined) d.amount = patch.amount;
+  if (patch.payment) return mockAddPayment(id, patch.payment);
+  return { ...d };
 }
 
 // ===== нажатия в демо запоминаются до перезагрузки страницы (иначе «Отвечает человек» откатывалось) =====

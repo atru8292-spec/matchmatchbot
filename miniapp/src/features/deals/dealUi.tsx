@@ -115,11 +115,11 @@ const inputCls = "h-10 w-full rounded-control border border-line bg-paper px-3 t
 // «Купил» — сумма договора и сколько уже оплачено; «Не купил» — причина из списка Риты.
 export function CloseDealDialog({ deal, to, pending, onClose, onSave }: {
   deal: Deal; to: "won" | "lost"; pending?: boolean; onClose: () => void;
-  onSave: (patch: { amount?: number | null; paidAmount?: number | null; lostReason?: LostReason; notes?: string }) => void;
+  onSave: (patch: { amount?: number | null; payment?: number; lostReason?: LostReason; notes?: string }) => void;
 }) {
   const t = useT();
   const [amount, setAmount] = useState(deal.amount != null ? String(deal.amount) : "");
-  const [paid, setPaid] = useState(deal.paidAmount != null ? String(deal.paidAmount) : "");
+  const [paid, setPaid] = useState("");
   const [reason, setReason] = useState<LostReason | null>(null);
   const [note, setNote] = useState("");
   // «10,000» → 10000; пусто или без цифр — null (не ноль); пустое поле не отправляем — не стираем сумму/дату оплаты
@@ -168,12 +168,64 @@ export function CloseDealDialog({ deal, to, pending, onClose, onSave }: {
                     onClick={() => onSave(to === "won"
                       ? {
                           ...(num(amount) != null && num(amount) !== deal.amount ? { amount: num(amount) } : {}),
-                          ...(num(paid) != null && num(paid) !== deal.paidAmount ? { paidAmount: num(paid) } : {}),
+                          ...(num(paid) ? { payment: num(paid)! } : {}),
                         }
                       : { lostReason: reason ?? "other", notes: note.trim() || undefined })}>
               {pending ? <Loader2 size={16} className="animate-spin" /> : t("common.save")}
             </Button>
           </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+/** Дата «ГГГГ-ММ-ДД» по часам устройства (у команды Мехико). */
+export const todayISO = () => new Date().toLocaleDateString("sv-SE");
+
+// «Внести оплату»: сколько пришло и когда. Частями — каждая оплата своей строкой, в отчет по месяцу даты.
+export function PaymentDialog({ deal, pending, onClose, onSave }: {
+  deal: Deal; pending?: boolean; onClose: () => void; onSave: (v: { amount: number; paidAt: string }) => void;
+}) {
+  const t = useT();
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState(todayISO());
+  const num = (v: string) => { const c = v.replace(/[^\d.]/g, ""); const n = Number(c); return c && Number.isFinite(n) && n > 0 ? n : null; };
+  const cur = dealCurrency(deal);
+  const left = deal.amount != null ? deal.amount - (deal.paidAmount ?? 0) : null;
+  const who = deal.lead.name || t("common.lead");
+  const ok = num(amount) != null && !!date && date <= todayISO();
+  return (
+    <Dialog.Root open onOpenChange={(o) => !o && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-ink/40" />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,26rem)] -translate-x-1/2 -translate-y-1/2 rounded-card border border-line bg-surface p-5 shadow-lift focus:outline-none">
+          <div className="flex items-start justify-between gap-3">
+            <Dialog.Title className="font-display text-lg font-semibold text-ink">{t("deal.payTitle", { name: who })}</Dialog.Title>
+            <Dialog.Close aria-label={t("common.close")} className="grid h-8 w-8 place-items-center rounded-control text-muted hover:bg-elevated hover:text-ink"><X size={18} /></Dialog.Close>
+          </div>
+          <p className="mt-0.5 text-[13px] text-muted">
+            {productLabel(deal.product)}
+            {left != null && left > 0 && <>{", "}{t("deal.payLeft", { left: money(left, cur) })}</>}
+          </p>
+          <form className="mt-4 space-y-3" onSubmit={(e) => { e.preventDefault(); if (ok) onSave({ amount: num(amount)!, paidAt: date }); }}>
+            <label className="block">
+              <span className="mb-1 block text-sm text-muted">{t("deal.payAmount", { cur: deal.currency || "" })}</span>
+              <input autoFocus value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal"
+                     placeholder={left != null && left > 0 ? String(left) : undefined} className={inputCls} />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-sm text-muted">{t("deal.payDate")}</span>
+              <input type="date" value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} className={inputCls} />
+              <span className="mt-1 block text-[12px] text-muted">{t("deal.payHint")}</span>
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="secondary" size="sm" onClick={onClose}>{t("common.cancel")}</Button>
+              <Button type="submit" size="sm" disabled={pending || !ok}>
+                {pending ? <Loader2 size={16} className="animate-spin" /> : t("common.save")}
+              </Button>
+            </div>
+          </form>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

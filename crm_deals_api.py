@@ -4,6 +4,8 @@ GET    /api/mini/lead/{phone}/deals   — сделки лида
 POST   /api/mini/lead/{phone}/deals   — новая сделка (подбор / ивент)
 PATCH  /api/mini/deals/{id}           — этап, сумма, оплата, причина, кто ведёт, заметка
 DELETE /api/mini/deals/{id}           — удалить ошибочную
+POST   /api/mini/deals/{id}/payments  — пришли деньги: сумма и дата (частичные оплаты, 2026-11-28)
+DELETE /api/mini/deals/{id}/payments/{pid} — удалить ошибочную оплату
 GET    /api/mini/deals?product=       — доска одной воронки (открытые + закрытые за 90 дней)
 GET    /api/mini/deals/export         — Excel
 """
@@ -11,10 +13,10 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from fastapi.responses import Response
 from pydantic import BaseModel
 
@@ -45,8 +47,14 @@ def _num(v) -> float | None:
     return float(v) if v is not None else None
 
 
-def deal_out(d: dict) -> dict:
+def payment_out(p: dict) -> dict:
+    return {"id": p["id"], "amount": _num(p.get("amount")), "paidAt": _iso(p.get("paid_at")),
+            "source": p.get("source"), "createdBy": p.get("created_by"), "note": p.get("note")}
+
+
+def deal_out(d: dict, payments: list[dict] | None = None) -> dict:
     return {
+        "payments": [payment_out(p) for p in payments] if payments is not None else None,
         "id": str(d["id"]), "phone": d.get("lead_phone"), "product": d.get("product"), "status": d.get("status"),
         "amount": _num(d.get("amount")), "currency": d.get("currency"),
         "paidAmount": _num(d.get("paid_amount")), "paidAt": _iso(d.get("paid_at")),
@@ -82,6 +90,24 @@ def _currency(v: Optional[str]) -> Optional[str]:
     return c
 
 
+def _paid_when(v: Optional[str], field: str) -> Optional[datetime]:
+    """Когда пришли деньги. «2026-11-20» → полдень по Мехико (месяц в отчете не съедет). Позже завтра — 422."""
+    if v is None or not str(v).strip():
+        return None
+    raw = str(v).strip()
+    dt = _parse_when(raw + "T12:00:00" if len(raw) == 10 else raw, field)
+    now = datetime.now(timezone.utc)
+    if dt > now + timedelta(days=1):
+        raise HTTPException(status_code=422, detail=f"{field}: in the future")
+    if dt < now - timedelta(days=730):
+        raise HTTPException(status_code=422, detail=f"{field}: older than 2 years")   # опечатка в годе
+    return dt
+
+
+async def _with_payments(row: dict) -> dict:
+    return deal_out(row, (await db.list_deal_payments([str(row["id"])])).get(str(row["id"]), []))
+
+
 def _event_date(v: Optional[str]) -> Optional[date]:
     if not v:
         return None
@@ -98,9 +124,10 @@ async def lead_deals(phone: str, _: dict = Depends(require_admin)) -> dict:
     try:
         lead = await db.get_lead_by_phone(p)
         rows = await db.list_lead_deals((lead or {}).get("phone") or p)
+        pays = await db.list_deal_payments([str(r["id"]) for r in rows])
     except Exception as e:
         await _alert_500("lead_deals", e)
-    return {"deals": [deal_out(r) for r in rows]}
+    return {"deals": [deal_out(r, pays.get(str(r["id"]), [])) for r in rows]}
 
 
 class DealIn(BaseModel):
@@ -145,8 +172,9 @@ class DealPatch(BaseModel):
     status: Optional[str] = None
     amount: Optional[float] = None
     currency: Optional[str] = None
-    paidAmount: Optional[float] = None
-    paidAt: Optional[str] = None
+    paidAmount: Optional[float] = None     # «оплачено всего» (старое поле): разница — новой оплатой
+    paidAt: Optional[str] = None           # дата для этой оплаты
+    payment: Optional[float] = None        # пришло сейчас (новая оплата)
     lostReason: Optional[str] = None
     owner: Optional[str] = None
     notes: Optional[str] = None
@@ -178,14 +206,24 @@ async def patch_deal(deal_id: str, body: DealPatch, user: dict = Depends(require
         fields["amount"] = _money(raw["amount"], "amount")
     if "currency" in raw:
         fields["currency"] = _currency(raw["currency"]) or deals.DEFAULT_CURRENCY[deal["product"]]
+    # оплаты — строками в deal_payments (2026-11-28): «оплачено всего» больше прежнего — разница новой оплатой,
+    # меньше или стереть — нельзя (ошибочную оплату удаляют в списке оплат)
+    paid_total = payment = None
+    pay_when = _paid_when(raw.get("paidAt"), "paidAt")
     if "paidAmount" in raw:
-        fields["paid_amount"] = _money(raw["paidAmount"], "paidAmount")
-        if fields["paid_amount"] is not None and "paidAt" not in raw and not deal.get("paid_at"):
-            fields["paid_at"] = datetime.now(timezone.utc)
-        if fields["paid_amount"] is None and "paidAt" not in raw:
-            fields["paid_at"] = None
-    if "paidAt" in raw:
-        fields["paid_at"] = _parse_when(raw["paidAt"], "paidAt")
+        paid_total = _money(raw["paidAmount"], "paidAmount")
+        if paid_total is None:
+            raise HTTPException(status_code=422, detail="paidAmount: delete a payment instead")
+        if paid_total < (deal.get("paid_amount") or 0):
+            raise HTTPException(status_code=422, detail="paidAmount: below payments, delete a payment instead")
+    if raw.get("payment") is not None:
+        payment = _money(raw["payment"], "payment")
+        if not payment:
+            raise HTTPException(status_code=422, detail="payment: must be > 0")
+    if "paidAt" in raw and paid_total is None and payment is None:
+        if deal.get("paid_amount"):
+            raise HTTPException(status_code=422, detail="paidAt: change the date of a payment instead")
+        fields["paid_at"] = pay_when          # оплачено без суммы (сумму впишут позже)
     if "lostReason" in raw:
         r = raw["lostReason"]
         if r is not None and r not in deals.LOST_REASONS:
@@ -201,11 +239,66 @@ async def patch_deal(deal_id: str, body: DealPatch, user: dict = Depends(require
         row = await db.update_deal(did, **fields)
         if row and "status" in fields:
             await deals.log_stage(row, deal["status"], row["status"], _team_name(user), "crm")
+        if row and paid_total is not None:
+            row = await db.set_paid_total(did, paid_total, paid_at=pay_when, created_by=_team_name(user)) or row
+        if row and payment is not None:
+            row = await db.add_deal_payment(did, payment, paid_at=pay_when, created_by=_team_name(user)) or row
+        if row:
+            out = await _with_payments(row)
+    except db.PaidDecrease:
+        raise HTTPException(status_code=422, detail="paidAmount: below payments, delete a payment instead")
     except Exception as e:
         await _alert_500("patch_deal", e)
     if not row:
         raise HTTPException(status_code=404, detail="Deal not found")
-    return {"deal": deal_out(row)}
+    return {"deal": out}
+
+
+class PaymentIn(BaseModel):
+    amount: float
+    paidAt: Optional[str] = None      # когда пришли; нет — сейчас
+    note: Optional[str] = None
+
+
+@router.post("/deals/{deal_id}/payments")
+async def add_payment(deal_id: str, body: PaymentIn, user: dict = Depends(require_admin)) -> dict:
+    """Пришли деньги (часть или всё): своя строка с датой — в отчет попадет в месяц, когда пришли."""
+    _require_db()
+    did = _valid_id(deal_id)
+    amount = _money(body.amount, "amount")
+    if not amount:
+        raise HTTPException(status_code=422, detail="amount: must be > 0")
+    when_ = _paid_when(body.paidAt, "paidAt")
+    try:
+        row = await db.add_deal_payment(did, amount, paid_at=when_, created_by=_team_name(user),
+                                        note=(body.note or "").strip()[:300] or None)
+        if row:
+            await db.log_manager_action(row["lead_phone"], "deal_payment", _team_name(user) or "crm",
+                                        meta={"deal_id": did, "amount": float(amount)})
+            out = await _with_payments(row)
+    except Exception as e:
+        await _alert_500("add_payment", e)
+    if not row:
+        raise HTTPException(status_code=404, detail="Deal not found")
+    return {"deal": out}
+
+
+@router.delete("/deals/{deal_id}/payments/{payment_id}")
+async def delete_payment(deal_id: str, payment_id: int = Path(..., ge=1, le=2**63 - 1),
+                         user: dict = Depends(require_admin)) -> dict:
+    _require_db()
+    did = _valid_id(deal_id)
+    try:
+        row = await db.delete_deal_payment(did, payment_id)
+        if row:
+            await db.log_manager_action(row["lead_phone"], "deal_payment_deleted", _team_name(user) or "crm",
+                                        meta={"deal_id": did, "payment_id": payment_id})
+            out = await _with_payments(row)
+    except Exception as e:
+        await _alert_500("delete_payment", e)
+    if not row:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    return {"deal": out}
 
 
 @router.delete("/deals/{deal_id}")
@@ -255,8 +348,12 @@ async def export(product: Optional[str] = Query(None, pattern="^(agency|event)$"
     _require_db()
     try:
         rows = await db.list_deals_export(product)
+        pays = await db.list_deal_payments([str(r["id"]) for r in rows])
     except Exception as e:
         await _alert_500("deals_export", e)
+
+    def _pays(r) -> str:
+        return "; ".join(f"{when(p['paid_at'])[:10]} {float(p['amount']):g}" for p in pays.get(str(r["id"]), []))
     out = [[
         PRODUCT_RU.get(r["product"], r["product"]), r.get("lead_name") or r.get("lead_whatsapp_name") or "",
         phone_text(r.get("lead_phone")), STAGE_RU.get(r["status"], r["status"]),
@@ -264,8 +361,8 @@ async def export(product: Optional[str] = Query(None, pattern="^(agency|event)$"
         float(r["paid_amount"]) if r.get("paid_amount") is not None else None, when(r.get("paid_at")),
         REASON_RU.get(r.get("lost_reason"), r.get("lost_reason") or ""), r.get("owner") or "",
         r["event_date"].isoformat() if isinstance(r.get("event_date"), date) else "",
-        when(r.get("created_at")), when(r.get("closed_at")), r.get("notes") or "",
+        when(r.get("created_at")), when(r.get("closed_at")), r.get("notes") or "", _pays(r),
     ] for r in rows]
     head = ["Воронка", "Имя", "Телефон", "Этап", "Сумма", "Валюта", "Оплачено", "Дата оплаты", "Причина",
-            "Кто ведёт", "Ивент", "Создана", "Закрыта", "Заметка"]
+            "Кто ведёт", "Ивент", "Создана", "Закрыта", "Заметка", "Оплаты"]
     return xlsx_response([("Сделки", head, out)], f"deals-{product or 'all'}-{today()}.xlsx")

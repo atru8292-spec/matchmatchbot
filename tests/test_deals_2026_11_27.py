@@ -58,7 +58,7 @@ def test_stage_fields():
 
 @pytest.fixture
 def store(monkeypatch):
-    st = {"created": [], "updated": [], "log": []}
+    st = {"created": [], "updated": [], "log": [], "paid": []}
     monkeypatch.setattr(db, "find_open_deal", AsyncMock(return_value=None))
     monkeypatch.setattr(db, "list_lead_deals", AsyncMock(return_value=[]))
 
@@ -68,8 +68,16 @@ def store(monkeypatch):
     async def update(did, **kw):
         st["updated"].append((did, kw))
         return _deal(**{k: v for k, v in kw.items() if k in _deal()})
+    async def add_pay(did, amount, **kw):
+        st["paid"].append(("add", did, amount))
+        return _deal(paid_amount=amount, paid_at=kw.get("paid_at"))
+    async def set_total(did, total, **kw):
+        st["paid"].append(("set", did, total))
+        return _deal(paid_amount=total, paid_at=kw.get("paid_at"))
     monkeypatch.setattr(db, "create_deal", create)
     monkeypatch.setattr(db, "update_deal", update)
+    monkeypatch.setattr(db, "add_deal_payment", add_pay)
+    monkeypatch.setattr(db, "set_paid_total", set_total)
     monkeypatch.setattr(db, "log_manager_action", AsyncMock(side_effect=lambda *a, **k: st["log"].append((a, k))))
     return st
 
@@ -126,7 +134,9 @@ async def test_repeat_payment_same_deal(store, monkeypatch):
     closed = _deal(product="event", status="won", closed_at=datetime.now(UTC) - timedelta(minutes=5))
     monkeypatch.setattr(db, "list_lead_deals", AsyncMock(return_value=[closed]))
     await deals.record_result(PHONE, result="won", product="event", paid_amount="6,000")
-    assert not store["created"] and store["updated"][0][1]["paid_amount"] == Decimal("6000")
+    # «оплачено всего» — строкой оплаты (deal_payments, 2026-11-28), не правкой поля сделки
+    assert not store["created"] and store["paid"] == [("set", DID, Decimal("6000"))]
+    assert all("paid_amount" not in kw for _, kw in store["updated"])
 
 
 @pytest.mark.asyncio
@@ -148,6 +158,7 @@ def client(monkeypatch):
     monkeypatch.setattr(db, "is_ready", lambda: True)
     monkeypatch.setattr(db, "get_lead_by_phone", AsyncMock(return_value={"phone": PHONE, "interest": "agency"}))
     monkeypatch.setattr(db, "log_manager_action", AsyncMock())
+    monkeypatch.setattr(db, "list_deal_payments", AsyncMock(return_value={}))
     yield TestClient(main.app)
     main.app.dependency_overrides.clear()
 
@@ -171,11 +182,14 @@ def test_api_patch_stage_and_payment(client, monkeypatch):
     monkeypatch.setattr(db, "update_deal", up)
     log = AsyncMock()
     monkeypatch.setattr(db, "log_manager_action", log)
+    st = AsyncMock(side_effect=lambda did, total, **kw: _deal(status="won", amount=Decimal("12000"), paid_amount=total))
+    monkeypatch.setattr(db, "set_paid_total", st)
     r = client.patch(f"/api/mini/deals/{DID}", json={"status": "won", "amount": 12000, "paidAmount": 6000})
     assert r.status_code == 200, r.text
     kw = up.call_args.kwargs
     assert kw["status"] == "won" and kw["closed_at"] is not None and kw["lost_reason"] is None
-    assert kw["paid_amount"] == Decimal("6000") and kw["paid_at"] is not None
+    assert "paid_amount" not in kw                                  # оплата — строкой в deal_payments
+    assert st.call_args.args == (DID, Decimal("6000")) and r.json()["deal"]["paidAmount"] == 6000.0
     assert log.call_args.kwargs["meta"]["from"] == "contract" and log.call_args.kwargs["meta"]["to"] == "won"
     assert r.json()["deal"]["amount"] == 12000.0
 
@@ -245,7 +259,8 @@ async def test_payment_event_new_and_repeat(store, monkeypatch):
     ev = date(2026, 12, 9)
     await deals.record_payment(PHONE, product="event", amount="6,000", event_date=ev, by="оплата (manual)")
     phone, product, kw = store["created"][0]
-    assert product == "event" and kw["status"] == "won" and kw["paid_amount"] == Decimal("6000") and kw["event_date"] == ev
+    assert product == "event" and kw["status"] == "won" and kw["event_date"] == ev and "paid_amount" not in kw
+    assert store["paid"] == [("add", DID, Decimal("6000"))]
     # повтор подтверждения — та же сделка уже оплачена → ничего нового
     monkeypatch.setattr(db, "list_lead_deals", AsyncMock(return_value=[
         _deal(product="event", status="won", event_date=ev, paid_at=datetime.now(UTC))]))

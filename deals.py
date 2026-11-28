@@ -4,7 +4,8 @@
 одна покупка не затирает другую. Две воронки:
   agency (подбор):  open → proposal → contract → won / lost / deferred
   event  (ивент):   open → won / lost / deferred
-Деньги: amount — сумма договора/билета, paid_amount — сколько реально пришло (отчёт — по нему).
+Деньги: amount — сумма договора/билета, paid_amount — сколько реально пришло (сумма строк deal_payments, каждая
+оплата со своей датой; отчёт «Получено» — по датам оплат).
 История этапов — в manager_actions (action='deal_stage', с датой), прошлое не перезаписывается.
 
 Сделку закрывают три места, все через record_result (одна логика):
@@ -163,10 +164,8 @@ async def record_result(phone: str, *, result: str, lead: dict | None = None, pr
                 old_note = (deal or {}).get("notes") or ""
                 if reason[:300] not in old_note:
                     fields["notes"] = (f"{old_note}\n{reason}" if old_note else reason)[:1000]
-        if paid_amount is not None and parse_money(paid_amount) is not None:
-            fields["paid_amount"] = parse_money(paid_amount)
-            fields["paid_at"] = paid_at or now
-        elif paid_at is not None:
+        pay_total = parse_money(paid_amount) if paid_amount is not None else None
+        if pay_total is None and paid_at is not None:
             fields["paid_at"] = paid_at          # оплата пришла, сумму впишут в CRM
         if event_date is not None and not (deal or {}).get("event_date"):
             fields["event_date"] = event_date
@@ -178,12 +177,24 @@ async def record_result(phone: str, *, result: str, lead: dict | None = None, pr
                 fields.update(stage_fields("open", now))
             deal = await db.create_deal(phone, product, created_by=by, **fields)
             await log_stage(deal, None, deal["status"], by, source)
-            return deal
+            return await _paid_total(deal, pay_total, paid_at or now, by, source)
         old = deal["status"]
         updated = await db.update_deal(str(deal["id"]), **fields) if fields else deal
         if updated and updated["status"] != old:
             await log_stage(updated, old, updated["status"], by, source)
-        return updated or deal
+        return await _paid_total(updated or deal, pay_total, paid_at or now, by, source)
+
+
+async def _paid_total(deal: dict, total, when, by, source) -> dict:
+    """«Оплачено всего» из итога созвона: разница с уже внесенным — новая оплата (deal_payments). Меньше — не
+    трогаем (уменьшают удалением оплаты в CRM)."""
+    if total is None:
+        return deal
+    try:
+        return await db.set_paid_total(str(deal["id"]), total, paid_at=when, source=source, created_by=by) or deal
+    except db.PaidDecrease as e:
+        logger.warning("deals: оплачено %s меньше внесенного %s — не меняю [%s]", total, e.current, deal.get("id"))
+        return deal
 
 
 DEAL_OPEN_SET = frozenset(db.DEAL_OPEN)
@@ -202,44 +213,58 @@ async def record_payment(phone: str, *, product: str, amount=None, currency: str
                                      event_date=event_date, by=by, source=source)
 
 
+async def _pay(deal: dict | None, amount, now, by, source) -> dict | None:
+    """Отметить оплату на сделке. С суммой — строка в deal_payments (сумма и дата сделки пересчитаются сами), без
+    суммы — только дата оплаты (сумму впишут в CRM)."""
+    if deal is None:
+        return None
+    m = parse_money(amount) if amount is not None else None
+    if m:
+        return await db.add_deal_payment(str(deal["id"]), m, paid_at=now, source=source, created_by=by) or deal
+    return await db.update_deal(str(deal["id"]), paid_at=now) or deal
+
+
 async def _record_payment(phone: str, *, product: str, amount, currency, event_date, by, source) -> dict | None:
     now = datetime.now(timezone.utc)
-    pay: dict = {"paid_at": now}
-    if amount is not None:
-        pay["paid_amount"] = parse_money(amount)
     all_deals = [d for d in await db.list_lead_deals(phone) if d["product"] == product]
     if product == "event":
+        if not event_date:
+            # дата ивента не задана (настройки пустые): повтор кнопки или вебхука за сутки — тот же билет, не второй
+            fresh = [d for d in all_deals if d["status"] == "won" and d.get("paid_at")
+                     and (now - d["paid_at"]).total_seconds() < 86400]
+            if fresh:
+                return fresh[0]
         same = [d for d in all_deals if d.get("event_date") == event_date] if event_date else []
         target = same[0] if same else None
         if target and target.get("paid_at"):
             return target                                   # уже оплачено — повтор
         if target:
-            fields = {**pay, **(stage_fields("won", now) if target["status"] != "won" else {})}
+            fields = stage_fields("won", now) if target["status"] != "won" else {}
             if amount is not None and target.get("amount") is None:
                 fields["amount"] = parse_money(amount)
-            row = await db.update_deal(str(target["id"]), **fields)
+            row = await db.update_deal(str(target["id"]), **fields) if fields else target
             if row and row["status"] != target["status"]:
                 await log_stage(row, target["status"], row["status"], by, source)
-            return row
+            return await _pay(row, amount, now, by, source)
         row = await db.create_deal(phone, "event", created_by=by, currency=(currency or "MXN").upper(),
-                                   amount=parse_money(amount), event_date=event_date, **pay, **stage_fields("won", now))
+                                   amount=parse_money(amount), event_date=event_date, **stage_fields("won", now))
         await log_stage(row, None, "won", by, source)
-        return row
+        return await _pay(row, amount, now, by, source)
     unpaid_won = [d for d in all_deals if d["status"] == "won" and not d.get("paid_at")]
     if unpaid_won:
-        return await db.update_deal(str(unpaid_won[0]["id"]), **pay)
+        return await _pay(unpaid_won[0], amount, now, by, source)
     open_ = [d for d in all_deals if d["status"] in DEAL_OPEN_SET]
     if open_:
-        row = await db.update_deal(str(open_[0]["id"]), **pay, **stage_fields("won", now))
+        row = await db.update_deal(str(open_[0]["id"]), **stage_fields("won", now))
         if row:
             await log_stage(row, open_[0]["status"], "won", by, source)
-        return row
+        return await _pay(row, amount, now, by, source)
     if any(d["status"] == "won" and d.get("paid_at") for d in all_deals):
         return None                                         # уже есть оплаченная покупка — повтор
     row = await db.create_deal(phone, "agency", created_by=by, currency=(currency or "USD").upper(),
-                               **pay, **stage_fields("won", now))
+                               **stage_fields("won", now))
     await log_stage(row, None, "won", by, source)
-    return row
+    return await _pay(row, amount, now, by, source)
 
 
 async def record_result_safe(phone: str, **kw) -> dict | None:

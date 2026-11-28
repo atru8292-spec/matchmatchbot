@@ -2854,7 +2854,8 @@ async def list_past_calls(now: datetime, *, limit: int = 100, offset: int = 0,
 # agency — подбор). У лида может быть несколько сделок. amount — сумма договора/билета,
 # paid_amount — сколько реально оплачено (отчёт считает деньги по нему).
 
-DEAL_COLUMNS = frozenset({"product", "amount", "currency", "status", "paid_amount", "paid_at", "lost_reason",
+# paid_amount сюда не входит: «оплачено» = сумма строк deal_payments (_sync_paid), прямой записи нет (2026-11-28)
+DEAL_COLUMNS = frozenset({"product", "amount", "currency", "status", "paid_at", "lost_reason",
                           "owner", "event_date", "closed_at", "stage_changed_at", "notes", "payment_method",
                           "created_by"})
 DEAL_OPEN = ("open", "proposal", "contract", "deferred")
@@ -2997,9 +2998,11 @@ async def report_deals(start, end) -> dict:
             "SELECT product, COALESCE(currency, '') AS currency, sum(amount) AS amount FROM deals "
             "WHERE status = 'won' AND closed_at >= $1 AND closed_at < $2 AND amount IS NOT NULL "
             "GROUP BY 1, 2", start, end)]
+        # получено — по дате КАЖДОЙ оплаты (deal_payments, 2026-11-28): вторая часть оплаты — в месяц, когда пришла
         received = [dict(r) for r in await pool.fetch(
-            "SELECT product, COALESCE(currency, '') AS currency, sum(paid_amount) AS amount FROM deals "
-            "WHERE paid_at >= $1 AND paid_at < $2 AND paid_amount IS NOT NULL GROUP BY 1, 2", start, end)]
+            "SELECT d.product, COALESCE(d.currency, '') AS currency, sum(p.amount) AS amount "
+            "FROM deal_payments p JOIN deals d ON d.id = p.deal_id "
+            "WHERE p.paid_at >= $1 AND p.paid_at < $2 GROUP BY 1, 2", start, end)]
         speed = [dict(r) for r in await pool.fetch(
             "SELECT d.product, "
             " avg(EXTRACT(epoch FROM d.closed_at - l.created_at) / 86400) AS days_to_close, "
@@ -3014,3 +3017,108 @@ async def report_deals(start, end) -> dict:
         logger.exception("report_deals failed: %s..%s", start, end)
         raise
     return {"per": per, "value": value, "received": received, "speed": speed, "reasons": reasons}
+
+
+# ===== Оплаты сделок (migrations/011_deal_payments.sql, владелица 2026-11-28: «частичные оплаты») =====
+# Каждая оплата — своя строка: сумма и дата, когда деньги пришли. deals.paid_amount держим равной сумме оплат,
+# deals.paid_at — дате первой оплаты (их читают доска и карточка). Отчет «Получено» считает по deal_payments.
+
+class PaidDecrease(ValueError):
+    """Новая сумма «оплачено» меньше уже внесенных оплат: уменьшать — удалением оплаты, не правкой суммы."""
+
+    def __init__(self, current):
+        super().__init__(f"paid total below payments ({current})")
+        self.current = current
+
+
+async def _sync_paid(conn, deal_id: str) -> None:
+    """deals.paid_amount = сумма оплат, paid_at = первая оплата (нет оплат — оба NULL)."""
+    await conn.execute(
+        "UPDATE deals d SET paid_amount = s.total, paid_at = s.first, updated_at = now() "
+        "FROM (SELECT sum(amount) AS total, min(paid_at) AS first FROM deal_payments WHERE deal_id = $1::uuid) s "
+        "WHERE d.id = $1::uuid", deal_id)
+
+
+async def _insert_payment(conn, deal: dict, amount, paid_at, source, created_by, note) -> None:
+    await conn.execute(
+        "INSERT INTO deal_payments (deal_id, lead_phone, amount, paid_at, source, created_by, note) "
+        "VALUES ($1::uuid, $2, $3, COALESCE($4, now()), $5, $6, $7)",
+        str(deal["id"]), deal["lead_phone"], amount, paid_at, source, created_by, note)
+
+
+async def add_deal_payment(deal_id: str, amount, *, paid_at=None, source: str = "crm",
+                           created_by: str | None = None, note: str | None = None) -> dict | None:
+    """Новая оплата по сделке (amount > 0). Сделки нет — None. Сделка под FOR UPDATE: две оплаты разом не теряются."""
+    try:
+        async with _get_pool().acquire() as conn:
+            async with conn.transaction():
+                deal = await conn.fetchrow("SELECT id, lead_phone FROM deals WHERE id = $1::uuid FOR UPDATE", deal_id)
+                if not deal:
+                    return None
+                await _insert_payment(conn, deal, amount, paid_at, source, created_by, note)
+                await _sync_paid(conn, deal_id)
+    except Exception:
+        logger.exception("add_deal_payment failed: deal=%s", deal_id)
+        raise
+    return await get_deal(deal_id)
+
+
+async def set_paid_total(deal_id: str, total, *, paid_at=None, source: str = "crm",
+                         created_by: str | None = None) -> dict | None:
+    """«Оплачено всего = total» (старое поле в CRM и итог созвона): разница с уже внесенным — новая оплата.
+    Столько же — ничего. Меньше — PaidDecrease (уменьшают удалением оплаты). Сделки нет — None."""
+    try:
+        async with _get_pool().acquire() as conn:
+            async with conn.transaction():
+                deal = await conn.fetchrow("SELECT id, lead_phone FROM deals WHERE id = $1::uuid FOR UPDATE", deal_id)
+                if not deal:
+                    return None
+                cur = await conn.fetchval(
+                    "SELECT COALESCE(sum(amount), 0) FROM deal_payments WHERE deal_id = $1::uuid", deal_id)
+                if total < cur:
+                    raise PaidDecrease(cur)
+                if total > cur:
+                    await _insert_payment(conn, deal, total - cur, paid_at, source, created_by, None)
+                    await _sync_paid(conn, deal_id)
+    except PaidDecrease:
+        raise
+    except Exception:
+        logger.exception("set_paid_total failed: deal=%s", deal_id)
+        raise
+    return await get_deal(deal_id)
+
+
+async def delete_deal_payment(deal_id: str, payment_id: int) -> dict | None:
+    """Удалить ошибочную оплату и пересчитать «оплачено». Нет такой оплаты у этой сделки — None."""
+    try:
+        async with _get_pool().acquire() as conn:
+            async with conn.transaction():
+                deal = await conn.fetchrow("SELECT id FROM deals WHERE id = $1::uuid FOR UPDATE", deal_id)
+                if not deal:
+                    return None
+                row = await conn.fetchrow(
+                    "DELETE FROM deal_payments WHERE id = $1 AND deal_id = $2::uuid RETURNING id", payment_id, deal_id)
+                if not row:
+                    return None
+                await _sync_paid(conn, deal_id)
+    except Exception:
+        logger.exception("delete_deal_payment failed: deal=%s payment=%s", deal_id, payment_id)
+        raise
+    return await get_deal(deal_id)
+
+
+async def list_deal_payments(deal_ids: list[str]) -> dict[str, list[dict]]:
+    """Оплаты по сделкам {deal_id: [оплаты по дате]} — для карточки лида и Excel."""
+    if not deal_ids:
+        return {}
+    try:
+        rows = await _get_pool().fetch(
+            "SELECT id, deal_id, amount, paid_at, source, created_by, note FROM deal_payments "
+            "WHERE deal_id = ANY($1::uuid[]) ORDER BY paid_at, id", deal_ids)
+    except Exception:
+        logger.exception("list_deal_payments failed: n=%d", len(deal_ids))
+        raise
+    out: dict[str, list[dict]] = {}
+    for r in rows:
+        out.setdefault(str(r["deal_id"]), []).append(dict(r))
+    return out

@@ -6,7 +6,7 @@
 import { tr } from "./i18n";
 import { initTelegram } from "./telegram";
 import {
-  mockAction, mockClients, mockDealsBoard, mockEventGuests, mockGetEvent, mockLeadDeals, mockLeadDetail, mockLeads, mockLeadsCsv, mockPastCalls,
+  mockAction, mockAddPayment, mockClients, mockDealsBoard, mockDeletePayment, mockPatchDeal, mockEventGuests, mockGetEvent, mockLeadDeals, mockLeadDetail, mockLeads, mockLeadsCsv, mockPastCalls,
   mockPatchFields, mockSetEvent, mockSetOwner, mockStats, USE_MOCKS,
 } from "./mock";
 import type {
@@ -617,6 +617,7 @@ export async function fetchPastCalls(offset = 0): Promise<{ calls: PastCall[]; h
 // ===== Сделки (план Риты, 2026-11-27) =====
 export interface DealPatch {
   status?: DealStatus; amount?: number | null; currency?: string | null; paidAmount?: number | null;
+  payment?: number;   // пришло сейчас: новая оплата
   paidAt?: string | null; lostReason?: LostReason | null; owner?: string | null; notes?: string | null; eventDate?: string | null;
 }
 
@@ -631,8 +632,19 @@ export async function createDeal(phone: string, body: { product: DealProduct; am
 }
 
 export async function patchDeal(id: string, patch: DealPatch): Promise<Deal> {
-  if (USE_MOCKS) return { ...mockLeadDeals("x")[0], id, ...patch } as Deal;
+  if (USE_MOCKS) return mockPatchDeal(id, patch);
   return (await apiSend<{ deal: Deal }>(`/deals/${encodeURIComponent(id)}`, "PATCH", patch)).deal;
+}
+
+/** Пришли деньги (часть или всё): своя строка с датой, в отчет попадет в месяц этой даты. paidAt — «ГГГГ-ММ-ДД». */
+export async function addDealPayment(id: string, body: { amount: number; paidAt?: string }): Promise<Deal> {
+  if (USE_MOCKS) return mockAddPayment(id, body.amount, body.paidAt);
+  return (await apiSend<{ deal: Deal }>(`/deals/${encodeURIComponent(id)}/payments`, "POST", body)).deal;
+}
+
+export async function deleteDealPayment(id: string, paymentId: number): Promise<Deal> {
+  if (USE_MOCKS) return mockDeletePayment(id, paymentId);
+  return (await apiSend<{ deal: Deal }>(`/deals/${encodeURIComponent(id)}/payments/${paymentId}`, "DELETE")).deal;
 }
 
 export async function deleteDeal(id: string): Promise<void> {

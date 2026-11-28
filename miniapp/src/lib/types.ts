@@ -345,6 +345,14 @@ export interface MonthReport {
 export type DealProduct = "agency" | "event";
 export type DealStatus = "open" | "proposal" | "contract" | "won" | "lost" | "deferred";
 export type LostReason = "price" | "timing" | "competitor" | "not_interested" | "no_response" | "not_qualified" | "other";
+export interface DealPayment {
+  id: number;
+  amount: number;
+  paidAt: string | null;
+  source: string | null;
+  createdBy: string | null;
+  note: string | null;
+}
 export interface Deal {
   id: string;
   phone: string;
@@ -352,8 +360,9 @@ export interface Deal {
   status: DealStatus;
   amount: number | null;
   currency: string | null;
-  paidAmount: number | null;
-  paidAt: string | null;
+  paidAmount: number | null;   // сумма оплат
+  paidAt: string | null;       // первая оплата
+  payments?: DealPayment[] | null;   // каждая оплата со своей датой (2026-11-28)
   lostReason: LostReason | null;
   owner: string | null;
   eventDate: string | null;
