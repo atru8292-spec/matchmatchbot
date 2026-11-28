@@ -132,6 +132,17 @@ def teclado_para(phone: str) -> dict | None:
     return TECLADO if is_tg(phone) else None
 
 
+async def _historia(phone: str, estado_: str, call_at) -> None:
+    """Каждый ответ на подтверждение — в историю (events «call_confirm»): отчет считает по ней, в call_confirm
+    хранится только последнее состояние (документ Риты, 2026-11-28). Сбой записи истории — только лог."""
+    try:
+        at = call_at.isoformat() if isinstance(call_at, datetime) else (str(call_at) if call_at else None)
+        if at:
+            await db.log_event_meta(phone, "call_confirm", {"estado": estado_, "at": at})
+    except Exception:
+        logger.exception("история подтверждения не записана [%s] %s", phone, estado_)
+
+
 async def antes_de_enviar(phone: str, call_at: datetime, now: datetime) -> None:
     """Перед отправкой напоминания с кнопками — «ждём ответа» (только Telegram). Сначала состояние, потом
     отправка: иначе кнопки у лида есть, а ответ ушёл бы мимо (ревью 2026-11-26). Сбой — исключение:
@@ -139,6 +150,7 @@ async def antes_de_enviar(phone: str, call_at: datetime, now: datetime) -> None:
     if not is_tg(phone):
         return
     await db.set_call_confirm(phone, {"estado": "pendiente", "at": call_at.isoformat(), "enviado": now.isoformat()})
+    await _historia(phone, "enviado", call_at)
 
 
 async def no_enviado(phone: str) -> None:
@@ -175,6 +187,7 @@ async def manejar(phone: str, lead: dict, texto: str, *, manual: bool,
         # ответил своими словами («si, pero llego 10 min tarde») — живой, «не подтвердил» не шлём; ведёт AI
         if not cc.get("respondio"):
             await db.set_call_confirm(phone, {**cc, "respondio": True})
+            await _historia(phone, "texto", cc.get("at"))
         return False
     call_at = _as_dt(lead.get("videocall_at"))
     if manual and acc == "cambiar":
@@ -182,22 +195,26 @@ async def manejar(phone: str, lead: dict, texto: str, *, manual: bool,
         # и Confirmo / Cancelar уходили впустую). Перенос в ручном режиме AI не ведёт: бот спрашивает удобное
         # время, переносит человек — ему алерт.
         await db.set_call_confirm(phone, {**cc, "estado": "cambio", "respondio": True})
+        await _historia(phone, "cambio", cc.get("at"))
         await _paso("respuesta", phone, sender.send(phone, [RESP_CAMBIAR_MANUAL]))
         await _paso("alerta", phone, escalation.notify_call_confirm(lead, "cambiar", call_at, manual=True))
         return True
     if acc == "cambiar":
         # перенос ведёт AI (его инструмент записи сам сдвинет событие) — команде знать заранее
         await db.set_call_confirm(phone, {**cc, "estado": "cambio", "respondio": True})
+        await _historia(phone, "cambio", cc.get("at"))
         await _paso("alerta", phone, escalation.notify_call_confirm(lead, "cambiar", call_at))
         return False
     if acc == "confirmo":
         await db.set_call_confirm(phone, {**cc, "estado": "confirmado"})
+        await _historia(phone, "confirmado", cc.get("at"))
         await _paso("respuesta", phone, sender.send(phone, [RESP_CONFIRMO]))
         await _paso("alerta", phone, escalation.notify_call_confirm(lead, "confirmo", call_at))
         return True
     # cancelar. Сначала состояние (повторный тап уже не «ждём ответа»), потом календарь.
     # cancel_event глотает сбои Google (только warning) — убрано ли, проверяем по факту
     await _paso("estado", phone, db.set_call_confirm(phone, {**cc, "estado": "cancelado"}))
+    await _historia(phone, "cancelado", cc.get("at"))
     quitado = True
     ev = lead.get("videocall_event_id")
     if ev:
@@ -233,6 +250,7 @@ async def alertar_sin_respuesta(now: datetime | None = None) -> int:
             continue
         try:
             await db.set_call_confirm(ld["phone"], {**cc, "alertado": True})
+            await _historia(ld["phone"], "sin_respuesta", cc.get("at"))
             await escalation.notify_call_confirm(ld, "sin_respuesta", _as_dt(ld.get("videocall_at")))
             n += 1
         except Exception as e:

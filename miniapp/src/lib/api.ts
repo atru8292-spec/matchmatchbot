@@ -577,6 +577,8 @@ export async function fetchReport(month: string): Promise<MonthReport> {
   if (USE_MOCKS) {
     return {
       month, leads: { total: 129, whatsapp: 120, telegram: 9 },
+      confirmations: { sent: 14, confirmed: 9, rescheduled: 2, cancelled: 1, text: 1, noAnswer: 1 },
+      cohort: { leads: 129, call: 11, won_agency: 2, won_event: 4 },
       funnel: [
         { key: "leads", label: "Новые лиды", value: 129 }, { key: "qualified", label: "Подходят", value: 31 },
         { key: "pitched", label: "Узнали цену", value: 22 }, { key: "call", label: "Созвон назначен", value: 11 },

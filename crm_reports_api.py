@@ -91,7 +91,18 @@ def build_report(raw: dict, trend: list[dict], month: str) -> dict:
                       for r in raw.get("by_manager") or []],
         "trend": [{"month": r["month"], "leads": int(r["leads"]), "bought": int(r["bought"])} for r in trend],
         "deals": build_deals(raw["deals"]) if raw.get("deals") is not None else None,
+        "confirmations": _confirmations(raw.get("confirmations")),
+        "cohort": raw.get("cohort"),
     }
+
+
+def _confirmations(c: dict | None) -> dict | None:
+    """Утренние подтверждения: отправили, подтвердили, перенесли, отменили, ответили своими словами, не ответили."""
+    if c is None:
+        return None
+    keys = {"sent": "enviado", "confirmed": "confirmado", "rescheduled": "cambio", "cancelled": "cancelado",
+            "text": "texto", "noAnswer": "sin_respuesta"}
+    return {k: int(c.get(v, 0)) for k, v in keys.items()}
 
 
 @router.get("/reports")
@@ -108,6 +119,13 @@ async def reports(month: Optional[str] = Query(default=None), _: dict = Depends(
             # сделки — отдельный блок: их сбой не роняет весь отчёт (ревью 2026-11-27)
             logger.exception("report_deals failed — отчёт без сделок")
             raw["deals"] = None
+        # подтверждения и «лиды месяца» — тоже отдельно: их сбой не роняет отчет
+        try:
+            raw["confirmations"] = await db.report_confirmations(start, end)
+            raw["cohort"] = await db.report_cohort(start, end, sorted(await db.bypass_phone_set()))
+        except Exception:
+            logger.exception("report confirmations/cohort failed")
+            raw["confirmations"] = raw["cohort"] = None
         trend = await db.report_trend(since)
     except Exception as e:
         logger.exception("GET /reports failed")

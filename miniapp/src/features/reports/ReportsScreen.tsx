@@ -161,6 +161,45 @@ export function ReportsScreen() {
             ) : <p className="text-[14px] text-muted">{t("rep.noReasons")}</p>}
           </section>
 
+          {data.cohort && (
+            <section>
+              <h2 className="pb-1 text-[13px] font-semibold text-muted">{t("rep.cohort")}</h2>
+              <p className="pb-2 text-[12px] text-muted">{t("rep.cohortSub")}</p>
+              <ul className="space-y-1 text-[14px]">
+                {([
+                  [t("rep.cohortLeads"), data.cohort.leads, null],
+                  [t("rep.cohortCall"), data.cohort.call, data.cohort.leads],
+                  [t("rep.cohortAgency"), data.cohort.won_agency, data.cohort.leads],
+                  [t("rep.cohortEvent"), data.cohort.won_event, data.cohort.leads],
+                ] as [string, number, number | null][]).map(([k, v, of]) => (
+                  <li key={k} className="flex justify-between gap-3">
+                    <span className={v ? "text-ink" : "text-muted"}>{k}</span>
+                    <span className="tabnums text-ink">{v}{of ? <span className="ml-2 text-[12px] text-muted">{Math.round((v * 100) / of)}%</span> : null}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {data.confirmations && (
+            <section>
+              <h2 className="pb-1 text-[13px] font-semibold text-muted">{t("rep.confirm")}</h2>
+              <p className="pb-2 text-[12px] text-muted">{t("rep.confirmSub", { n: data.confirmations.sent })}</p>
+              <ul className="space-y-1 text-[14px]">
+                {([
+                  ["rep.cConfirmed", data.confirmations.confirmed], ["rep.cRescheduled", data.confirmations.rescheduled],
+                  ["rep.cCancelled", data.confirmations.cancelled], ["rep.cText", data.confirmations.text],
+                  ["rep.cNoAnswer", data.confirmations.noAnswer],
+                ] as [Key, number][]).map(([k, v]) => (
+                  <li key={k} className="flex justify-between gap-3">
+                    <span className={v ? "text-ink" : "text-muted"}>{t(k)}</span>
+                    <span className="tabnums text-muted">{v}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {d && (
             <section className="lg:col-span-2">
               <h2 className="pb-2 text-[13px] font-semibold text-muted">{t("rep.deals")}</h2>

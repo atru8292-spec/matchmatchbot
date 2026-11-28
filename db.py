@@ -3263,3 +3263,44 @@ async def digest_totals(start, end, exclude_phones: list[str] | None = None) -> 
         logger.exception("digest_totals failed")
         raise
     return {"new": new, "calls": calls, "won": won, "money": money, "sources": sources}
+
+
+# ===== Отчет: утренние подтверждения и «лиды месяца» (документ Риты, 2026-11-28) =====
+
+async def report_confirmations(start, end) -> dict:
+    """Утренние подтверждения по звонкам месяца (время звонка в [start, end)): сколько отправили и чем кончилось —
+    последний ответ по каждому звонку. История — events «call_confirm» (пишется с 2026-11-28)."""
+    try:
+        rows = await _get_pool().fetch(
+            "WITH ev AS (SELECT lead_phone, meta->>'estado' AS e, meta->>'at' AS at, created_at FROM events "
+            "  WHERE event_type = 'call_confirm' AND (meta->>'at')::timestamptz >= $1 "
+            "  AND (meta->>'at')::timestamptz < $2), "
+            "last AS (SELECT DISTINCT ON (lead_phone, at) e FROM ev WHERE e <> 'enviado' "
+            "  ORDER BY lead_phone, at, created_at DESC) "
+            "SELECT 'enviado' AS e, count(*) AS n FROM (SELECT DISTINCT lead_phone, at FROM ev WHERE e = 'enviado') s "
+            "UNION ALL SELECT e, count(*) FROM last GROUP BY e", start, end)
+    except Exception:
+        logger.exception("report_confirmations failed")
+        raise
+    return {r["e"]: int(r["n"]) for r in rows}
+
+
+async def report_cohort(start, end, exclude_phones: list[str] | None = None) -> dict:
+    """«Лиды месяца»: кто пришел в [start, end) — сколько дошли до звонка и сколько купили (когда угодно позже).
+    Клиенты агентства и тестовые номера не считаются."""
+    try:
+        row = await _get_pool().fetchrow(
+            "SELECT count(*) AS leads, "
+            " count(*) FILTER (WHERE l.videocall_at IS NOT NULL OR EXISTS (SELECT 1 FROM lead_calls c "
+            "   WHERE c.lead_phone = l.phone) OR EXISTS (SELECT 1 FROM funnel_events f WHERE f.lead_phone = l.phone "
+            "   AND f.to_stage = 'videocall_set')) AS call, "
+            " count(*) FILTER (WHERE EXISTS (SELECT 1 FROM deals d WHERE d.lead_phone = l.phone AND d.status = 'won' "
+            "   AND d.product = 'agency')) AS won_agency, "
+            " count(*) FILTER (WHERE EXISTS (SELECT 1 FROM deals d WHERE d.lead_phone = l.phone AND d.status = 'won' "
+            "   AND d.product = 'event')) AS won_event "
+            "FROM leads l WHERE l.created_at >= $1 AND l.created_at < $2 AND NOT (l.phone = ANY($3::text[])) "
+            f"AND NOT EXISTS (SELECT 1 FROM bot_whitelist w WHERE {_WL_JOIN})", start, end, list(exclude_phones or []))
+    except Exception:
+        logger.exception("report_cohort failed")
+        raise
+    return {k: int(row[k] or 0) for k in ("leads", "call", "won_agency", "won_event")}

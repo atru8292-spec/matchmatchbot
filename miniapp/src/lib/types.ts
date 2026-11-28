@@ -349,6 +349,9 @@ export interface MonthReport {
   byManager: { name: string; calls: number; bought: number }[];
   trend: { month: string; leads: number; bought: number }[];
   deals?: ReportDeals;
+  // утренние подтверждения звонков и «лиды месяца» (2026-11-28)
+  confirmations?: { sent: number; confirmed: number; rescheduled: number; cancelled: number; text: number; noAnswer: number } | null;
+  cohort?: { leads: number; call: number; won_agency: number; won_event: number } | null;
 }
 
 // ===== Сделки (план Риты, 2026-11-27) =====
