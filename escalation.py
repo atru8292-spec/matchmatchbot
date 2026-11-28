@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import httpx
 
@@ -561,10 +561,19 @@ def encuesta_kb(event_date: str, invitados: list[dict]) -> dict:
     return {"inline_keyboard": rows}
 
 
+_MES_RU = ("января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября",
+           "ноября", "декабря")
+
+
 async def notify_encuesta_lista(event_date: str, invitados: list[dict]) -> int:
     """Накануне ивента в 18:00 (Мехико): кому завтра после ивента уйдёт опрос. Аня убирает не пришедших и подтверждает."""
-    lines = [f"📋 Опрос после ивента {event_date}: уйдёт на следующий день в 12:00 (Мехико) этим гостям ({len(invitados)}).",
-             "Убери тех, кто не пришёл, и нажми «Подтвердить список». Без подтверждения опрос не уйдёт."]
+    try:
+        d = date.fromisoformat(event_date)
+        ev, env = f"{d.day} {_MES_RU[d.month - 1]}", f"{(d + timedelta(days=1)).day} {_MES_RU[(d + timedelta(days=1)).month - 1]}"
+    except ValueError:
+        ev, env = event_date, "на следующий день после ивента"
+    lines = [f"📋 Опрос после ивента {ev}: уйдет {env} в 12:00 (Мехико) этим гостям ({len(invitados)}).",
+             "После ивента убери тех, кто не пришел, и нажми «Подтвердить список». Без подтверждения опрос не уйдет."]
     lines += [f"{i}. {g.get('nombre') or 'гость'}" for i, g in enumerate(invitados, 1)]
     return await _send_business_alert("\n".join(lines), encuesta_kb(event_date, invitados))
 

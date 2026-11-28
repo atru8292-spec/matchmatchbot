@@ -242,6 +242,10 @@ async def run_event_reminders(now: datetime | None = None) -> int:
     if today == event_date + timedelta(days=1):
         # Утренний check-in на следующий день после ивента (сценарий 23) — без медиа (ивент прошёл).
         # Только оплатившим/пришедшим: «cómo te fue ayer?» тому, кто не был, звучит нелепо.
+        # Опрос после ивента включен — вместо check-in уходит он (encuesta, в 12:00, только пришедшим из списка):
+        # два почти одинаковых сообщения в один день гостю не шлем (2026-11-28)
+        if (await db.get_settings(["post_event_survey_enabled"])).get("post_event_survey_enabled") == "1":
+            return 0
         return await _send_event_batch("checkin_morning", CHECKIN_MORNING_SCENARIO, s, date_str,
                                        only_stages=sorted(PAID_STAGES))
     return 0
