@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
-import { CircleUserRound, Plus, Search, X } from "lucide-react";
+import { CircleHelp, CircleUserRound, Plus, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { StageBadge } from "@/components/ui/StageBadge";
 import { cn } from "@/lib/cn";
@@ -9,6 +9,7 @@ import { formatPhone, initials, profileLine } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { useDebounced } from "@/lib/useDebounced";
 import { useMediaQuery } from "@/lib/useMediaQuery";
+import { openTour } from "@/features/tour/Tour";
 import { LangSwitch } from "./LangSwitch";
 
 interface Props {
@@ -40,6 +41,11 @@ export function TopActions({ onNewLead, onAccount, userName }: { onNewLead: () =
       <Button size="sm" variant="secondary" icon={<Plus size={16} />} onClick={onNewLead} className="max-sm:px-2.5" aria-label={t("nl.title")}>
         <span className="max-sm:hidden">{t("top.newLead")}</span>
       </Button>
+      {/* инструкция по CRM (2026-11-28): первый вход открывает ее сама, потом по этой кнопке */}
+      <button onClick={openTour} aria-label={t("tour.help")} title={t("tour.help")}
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-control text-muted hover:bg-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+        <CircleHelp size={19} />
+      </button>
       <LangSwitch />
       {userName && (
         <button onClick={onAccount} title={t("nav.account")}

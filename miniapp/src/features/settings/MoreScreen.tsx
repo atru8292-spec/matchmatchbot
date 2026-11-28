@@ -1,8 +1,9 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, CircleHelp } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/lib/cn";
 import { fetchBotPaused } from "@/lib/api";
 import { useT } from "@/lib/i18n";
+import { openTour } from "@/features/tour/Tour";
 import { ACCOUNT, MAIN, PHONE_MAIN, SECONDARY, type NavItem, type TabId } from "@/components/nav";
 
 // «Ещё» на телефоне: всё, что нужно не каждый день. Внизу — язык интерфейса RU | EN.
@@ -31,6 +32,12 @@ export function MoreScreen({ onOpen, userName }: { onOpen: (t: TabId) => void; u
           </li>
         ))}
       </ul>
+      <button onClick={openTour}
+              className="mt-3 flex h-13 w-full items-center gap-3 rounded-card border border-line bg-surface px-4 py-3.5 text-left hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none">
+        <CircleHelp size={19} className="text-muted" />
+        <span className="flex-1 text-[15px] text-ink">{t("tour.help")}</span>
+        <ChevronRight size={18} className="text-muted" />
+      </button>
       {/* язык — в верхней панели на всех экранах (2026-11-27) */}
     </div>
   );

@@ -16,6 +16,7 @@ import { ReportsScreen } from "@/features/reports/ReportsScreen";
 import { LinksScreen } from "@/features/links/LinksScreen";
 import { EventScreen } from "@/features/event/EventScreen";
 import { ScheduleScreen } from "@/features/schedule/ScheduleScreen";
+import { STEPS, Tour, tourSeen, useTourOpener } from "@/features/tour/Tour";
 import { initTelegram, applyColorScheme } from "@/lib/telegram";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchMe, UNAUTHORIZED_EVENT } from "@/lib/api";
@@ -72,6 +73,11 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
   const [openPhone, setOpenPhoneState] = useState<string | null>(initial.lead);
   const [newLead, setNewLead] = useState(false);
   const desktop = useMediaQuery(DESKTOP);
+  // инструкция по CRM: первый вход в этом браузере открывает ее сама, но не поверх лида из ссылки
+  // (уведомление в Telegram ведет прямо на карточку: туда человек и шел)
+  // и не поверх ссылки на раздел (?tab=…): открываем только на чистом входе, он и так на «Сегодня» (ревью 2026-11-28)
+  const [tourStep, setTourStep] = useState<number | null>(
+    () => (!initial.lead && initial.tab === "today" && !tourSeen() ? 0 : null));
 
   useEffect(() => {
     initTelegram(); // принудительная init SDK (в dev тихо уходит в fallback)
@@ -80,12 +86,14 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
 
   useEffect(() => {
     if (isTelegram) return;
-    const onPop = () => { const l = readLocation(); setTabState(l.tab); setOpenPhoneState(l.lead); };
+    // «Назад» в браузере посреди инструкции: закрываем ее, иначе текст шага не совпадет с экраном
+    const onPop = () => { const l = readLocation(); setTabState(l.tab); setOpenPhoneState(l.lead); setTourStep(null); };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [isTelegram]);
 
-  const go = (t: TabId, lead: string | null) => {
+  // replace: шаги инструкции не копят записи в истории («Назад» после нее уходит туда, где был человек)
+  const go = (t: TabId, lead: string | null, replace = false) => {
     setTabState(t);
     setOpenPhoneState(lead);
     if (isTelegram) return;
@@ -93,8 +101,17 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
     if (t !== "today") q.set("tab", t);
     if (lead) q.set("lead", lead);
     const url = window.location.pathname + (q.toString() ? `?${q}` : "");
-    if (url !== window.location.pathname + window.location.search) history.pushState(null, "", url);
+    if (url === window.location.pathname + window.location.search) return;
+    if (replace) history.replaceState(null, "", url);
+    else history.pushState(null, "", url);
   };
+
+  // шаг инструкции открывает свой раздел (карточку лида, если была открыта, закрываем)
+  const tourGo = (n: number) => {
+    setTourStep(n);
+    go(STEPS[n].tab, null, true);
+  };
+  useTourOpener(() => tourGo(0));
 
   // Открыть лида, не уходя со страницы: на компьютере — панелью справа поверх текущего раздела
   // (в «Лидах» — рядом со списком), на телефоне — на весь экран. Как превью записи в HubSpot/Luma.
@@ -112,6 +129,7 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
     <AppShell active={tab} onTabChange={setTab} userName={userName} fullBleed={bleed} wide={["stats", "today", "event", "calls", "clients"].includes(tab)}
               onOpenLead={openLead} onNewLead={() => setNewLead(true)}>
       <NewLeadDialog open={newLead} onOpenChange={setNewLead} onOpenLead={openLead} />
+      {tourStep !== null && <Tour step={tourStep} onStep={tourGo} onClose={() => setTourStep(null)} left={desktop && !!openPhone} />}
       {desktop && !leadsDesktop && openPhone && <LeadDrawer phone={openPhone} onClose={closeLead} />}
       {leadsDesktop ? (
         <LeadsWorkspace openPhone={openPhone} onOpen={openLead} onClose={closeLead} userName={userName}
