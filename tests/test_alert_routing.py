@@ -49,7 +49,7 @@ async def test_arina_silent_alert_only_to_her(chats):
     assert "Арина +79635708880" in text and "Последнее сообщение: «Hola»" in text
     assert "Причина: Бот не нашел подтвержденного ответа" in text
     assert "Что не прошло проверку: «Ayudo a hombres" in text
-    assert "Написать в WhatsApp: https://wa.me/79635708880" in text
+    assert "👉 Написать: https://wa.me/79635708880" in text and "WhatsApp" not in text   # бот только в TG (2026-11-28)
     for bad in ("rag", "Режим", "Стадия", "Клиент готов", "['"):
         assert bad not in text
     assert chats[0][2]["inline_keyboard"]                   # кнопки остаются

@@ -449,7 +449,7 @@ async def _bot_start(chat_id, frm) -> None:
     if s.get("bot_paused") != "1":
         await _reply(chat_id, "Бот уже включён и отвечает лидам.")
         return
-    await _reply(chat_id, "Включить бота? Он начнёт отвечать лидам в WhatsApp.", {
+    await _reply(chat_id, "Включить бота? Он начнёт отвечать лидам.", {
         "inline_keyboard": [[
             {"text": "Да, включить", "callback_data": f"{CB_BOT}:resume_yes:{int(time.time())}"},
             {"text": "Отмена", "callback_data": f"{CB_BOT}:resume_no"},

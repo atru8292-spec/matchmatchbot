@@ -251,7 +251,7 @@ async def notify_escalation(lead: dict, reason: str, last_msg: str) -> None:
         f"{_lead_name(lead)}\n"
         f"{reason_line}\n"
         f'Последнее сообщение: "{last_msg}"\n'
-        "⚠️ Бот уже замолчал — просто напиши в WhatsApp\n"
+        "⚠️ Бот уже замолчал, просто напиши лиду\n"
         f"👉 Написать: {_wa_link((lead or {}).get('phone', ''), lead)}"
     )
     phone = (lead or {}).get("phone", "")
@@ -283,7 +283,7 @@ async def notify_bot_silent(lead: dict, last_msg: str, cause: str,
     if detail:
         lines.append(f"Что не прошло проверку: {detail.strip()[:200]}")
     if phone:
-        lines.append(f"👉 Написать в WhatsApp: {_wa_link(phone, lead)}")
+        lines.append(f"👉 Написать: {_wa_link(phone, lead)}")
     await _send_business_alert("\n".join(lines), lead_action_kb(phone) if phone else None,
                                phone=phone)
 
@@ -710,7 +710,11 @@ async def notify_call_confirm(lead: dict, accion: str, call_at=None, *, manual: 
     lines = [_CONFIRM_TITULO.get(accion, accion), _lead_name(lead), f"🕐 {when} (CDMX)"]
     if extra.get("videocall_assignee"):
         lines.append(f"👤 Ведёт: {extra['videocall_assignee']}")
-    if manual:
+    if manual and accion == "cambiar":
+        # ручной режим: перенос делает человек (бот только спросил лида, когда удобно)
+        lines[0] = "🕐 Просит перенести звонок"
+        lines.append("✋ Чат ведет человек: бот спросил лида, когда ему удобно. Перенеси звонок сама")
+    elif manual:
         lines.append("✋ Ручной режим: бот лиду не ответил и звонок не трогал")
     elif accion == "cancelar":
         lines.append("Из календаря убрано" if calendario_ok else "⚠️ Из календаря НЕ убралось — убери руками")

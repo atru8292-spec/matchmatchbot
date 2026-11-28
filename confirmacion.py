@@ -47,6 +47,8 @@ TECLADO = {
 
 RESP_CONFIRMO = "perfecto, nos vemos 🤍"
 RESP_CANCELAR = "ok, sin problema. si quieres agendar otro día, aquí estoy"
+# «Cambiar horario» в ручном режиме: AI не отвечает, поэтому бот только спрашивает удобное время, переносит человек
+RESP_CAMBIAR_MANUAL = "claro! que día y hora te quedan mejor?"
 
 SIN_RESPUESTA_ANTES = timedelta(hours=1)      # «не подтвердил» — за час до звонка
 SIN_RESPUESTA_MIN_ESPERA = timedelta(minutes=30)  # но не раньше чем через 30 мин после напоминания
@@ -165,18 +167,23 @@ async def manejar(phone: str, lead: dict, texto: str, *, manual: bool,
         return False
     cc = estado(lead)
     acc = accion(texto)
+    if manual and (texto or "").strip() not in LABELS:
+        # в ручном режиме — только сами кнопки; «ok» / «va» своими словами может быть ответом Ане на её
+        # предложение времени — это её разговор, бот не вмешивается (ревью 2026-11-28)
+        acc = None
     if acc is None:
         # ответил своими словами («si, pero llego 10 min tarde») — живой, «не подтвердил» не шлём; ведёт AI
         if not cc.get("respondio"):
             await db.set_call_confirm(phone, {**cc, "respondio": True})
         return False
     call_at = _as_dt(lead.get("videocall_at"))
-    if manual:
-        # Аня ведёт сама: лиду ничего, звонок не трогаем — только алерт (повторный тап того же — не спамим)
-        if acc == "confirmo":
-            await _paso("estado", phone, db.set_call_confirm(phone, {**cc, "estado": "confirmado"}))
-        if not escalation._throttled(("call_confirm_manual", phone, acc), 600):
-            await escalation.notify_call_confirm(lead, acc, call_at, manual=True)
+    if manual and acc == "cambiar":
+        # Кнопки отвечает бот и в ручном режиме (владелица 2026-11-28: после записи чат всегда у человека,
+        # и Confirmo / Cancelar уходили впустую). Перенос в ручном режиме AI не ведёт: бот спрашивает удобное
+        # время, переносит человек — ему алерт.
+        await db.set_call_confirm(phone, {**cc, "estado": "cambio", "respondio": True})
+        await _paso("respuesta", phone, sender.send(phone, [RESP_CAMBIAR_MANUAL]))
+        await _paso("alerta", phone, escalation.notify_call_confirm(lead, "cambiar", call_at, manual=True))
         return True
     if acc == "cambiar":
         # перенос ведёт AI (его инструмент записи сам сдвинет событие) — команде знать заранее
@@ -188,7 +195,9 @@ async def manejar(phone: str, lead: dict, texto: str, *, manual: bool,
         await _paso("respuesta", phone, sender.send(phone, [RESP_CONFIRMO]))
         await _paso("alerta", phone, escalation.notify_call_confirm(lead, "confirmo", call_at))
         return True
-    # cancelar. cancel_event глотает сбои Google (только warning) — убрано ли, проверяем по факту
+    # cancelar. Сначала состояние (повторный тап уже не «ждём ответа»), потом календарь.
+    # cancel_event глотает сбои Google (только warning) — убрано ли, проверяем по факту
+    await _paso("estado", phone, db.set_call_confirm(phone, {**cc, "estado": "cancelado"}))
     quitado = True
     ev = lead.get("videocall_event_id")
     if ev:
@@ -199,7 +208,6 @@ async def manejar(phone: str, lead: dict, texto: str, *, manual: bool,
             logger.exception("отмена звонка [%s]: событие не убралось из календаря", phone)
             quitado = False
     await _paso("reserva", phone, db.clear_videocall_booking(phone))
-    await _paso("estado", phone, db.set_call_confirm(phone, {**cc, "estado": "cancelado"}))
     await _paso("etapa", phone, db.set_funnel_stage(phone, "qualified", {"reason": "lead_cancelo_llamada"}))
     await _paso("respuesta", phone, sender.send(phone, [RESP_CANCELAR]))
     await _paso("alerta", phone, escalation.notify_call_confirm(lead, "cancelar", call_at, calendario_ok=quitado))

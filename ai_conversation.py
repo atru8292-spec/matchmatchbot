@@ -2559,7 +2559,15 @@ def silent_alert(silent_reason: str | None) -> str:
     if kind == TECNICO and "техническая ошибка:" in r:
         detail = r.split("техническая ошибка:", 1)[1].strip()
         return f"{_KIND_PREFIX[kind]}: {detail}. Повторы и запасная модель не помогли, лид ничего не получил"
-    phrase = next((p for keys, p in _ALERT_CAUSES if any(k in r for k in keys)), FAILURE)
+    phrase = next((p for keys, p in _ALERT_CAUSES if any(k in r for k in keys)), None)
+    if phrase is None:
+        # причины нет в списке фраз — сама причина, а не общее «не получилось» (владелица 2026-11-28)
+        motivo = re.sub(r"^\s*Режим\s+rag(?:\s*\[[^\]]*\])?\s*:\s*", "", r).strip()
+        if motivo.startswith("агент:"):
+            motivo = "бот передал тебе: " + motivo[len("агент:"):].strip()
+        # технические слова в алерт Ане не пускаем — тогда общая фраза
+        tecnico = re.search(r"\brag\b|режим|policy|fuentes|стади|traceback|error", motivo, re.IGNORECASE)
+        phrase = (motivo[:1].upper() + motivo[1:])[:220] if motivo and not tecnico else FAILURE
     return f"{_KIND_PREFIX[kind]}: {phrase}"
 
 

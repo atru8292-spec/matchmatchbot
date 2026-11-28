@@ -1431,6 +1431,11 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
     sis = [b for b in burbujas if agente._SISTEMA_RE.search(b)]
     if sis:
         notas.append(f"No hables del sistema ni de bots: {sis}.")
+    # слово «perfil» лиду не говорим (правка владелицы 2026-08-12); в режиме agent запрет был только в промпте.
+    # «perfiles» (её текст про каталог девушек) — можно
+    perfil = [b for b in burbujas if _PERFIL_RE.search(b)]
+    if perfil:
+        notas.append(f"No digas «perfil»: {perfil}. Pide sus datos directo, sin «perfil».")
     return notas
 
 
@@ -1613,6 +1618,7 @@ _PREF_RE = re.compile(r"\bte\s+gustar[ií]a\b|\bimportante\s+para\s+ti\b|\blo\s+
 _INVITA_LLAMADA_RE = re.compile(r"\b(?:llamada|videollamada)\b[^?]{0,40}\?|\b(?:agendamos|hacemos|tienes\s+tiempo|te\s+parece)"
                                 r"\b[^?]{0,40}\b(?:llamada|videollamada)\b", re.IGNORECASE)
 PREGUNTA_LIGERA = "y para ti que es lo mas importante en una pareja?"
+_PERFIL_RE = re.compile(r"\bperfil\b", re.IGNORECASE)
 
 # Как оплатить / купить билет (ивент). Владелица 2026-11-27: «ссылка пусть отправляется, тут нет ограничений, пусть
 # покупают»; живой прогон 2026-11-27: на «¿y cómo pago?» модель после переписываний ответила только «cuantos años tienes?».

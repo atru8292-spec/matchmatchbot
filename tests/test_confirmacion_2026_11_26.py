@@ -98,12 +98,31 @@ async def test_cambiar_va_al_ai(io):
 
 
 @pytest.mark.asyncio
-async def test_manual_solo_alerta(io):
+async def test_manual_cancelar_bot_responde(io):
+    """Владелица 2026-11-28: после записи чат всегда у человека — кнопки отвечает бот и в ручном режиме."""
     assert await cf.manejar("tg_555", _lead(), "❌ Cancelar", manual=True, now=NOW)
-    io["send"].assert_not_awaited()
+    io["cancel"].assert_awaited()
+    io["clear"].assert_awaited()
+    assert io["send"].call_args.args[1] == [cf.RESP_CANCELAR]
+    assert io["alert"].call_args.args[1] == "cancelar" and not io["alert"].call_args.kwargs.get("manual")
+
+
+@pytest.mark.asyncio
+async def test_manual_confirmo_bot_responde(io):
+    assert await cf.manejar("tg_555", _lead(), "✅ Confirmo", manual=True, now=NOW)
+    assert io["send"].call_args.args[1] == [cf.RESP_CONFIRMO]
+    assert io["alert"].call_args.args[1] == "confirmo" and not io["alert"].call_args.kwargs.get("manual")
+    assert io["set"].call_args.args[1]["estado"] == "confirmado"
+
+
+@pytest.mark.asyncio
+async def test_manual_cambiar_pregunta_hora_y_avisa(io):
+    """Перенос в ручном режиме AI не ведёт: бот спрашивает удобное время, человеку алерт «перенеси сама»."""
+    assert await cf.manejar("tg_555", _lead(), "🕐 Cambiar horario", manual=True, now=NOW)
+    assert io["send"].call_args.args[1] == [cf.RESP_CAMBIAR_MANUAL]
+    assert io["alert"].call_args.args[1] == "cambiar" and io["alert"].call_args.kwargs.get("manual") is True
+    assert io["set"].call_args.args[1]["estado"] == "cambio"
     io["cancel"].assert_not_awaited()
-    io["clear"].assert_not_awaited()
-    assert io["alert"].call_args.kwargs.get("manual") is True
 
 
 @pytest.mark.asyncio
@@ -199,8 +218,10 @@ async def test_respuesta_libre_marca_respondio_y_no_alerta(io, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_manual_tap_repetido_un_alerta(io):
-    for _ in range(3):
-        assert await cf.manejar("tg_777", _lead(phone="tg_777"), "❌ Cancelar", manual=True, now=NOW)
+    """Повторный тап после отмены: бронь уже снята (estado «cancelado») — обычный путь, второго алерта нет."""
+    assert await cf.manejar("tg_777", _lead(phone="tg_777"), "❌ Cancelar", manual=True, now=NOW)
+    assert not await cf.manejar("tg_777", _lead(phone="tg_777", estado="cancelado"), "❌ Cancelar",
+                                manual=True, now=NOW)
     assert io["alert"].await_count == 1
 
 
@@ -227,3 +248,23 @@ def test_sql_2h_sin_telegram_y_reset_limpia():
     assert "- 'videocall_meet'" in inspect.getsource(db.clear_videocall_booking)
     from scripts import reset_test_lead
     assert "- 'call_confirm'" in reset_test_lead.RESET_SQL
+
+
+
+@pytest.mark.asyncio
+async def test_manual_texto_propio_es_de_anya(io):
+    """Ручной режим: «ok» своими словами — ответ Ане, не кнопка; бот не отвечает и ничего не меняет (ревью 2026-11-28)."""
+    for txt in ("ok", "va", "si", "cancelar"):
+        assert not await cf.manejar("tg_555", _lead(), txt, manual=True, now=NOW)
+    io["send"].assert_not_awaited()
+    io["cancel"].assert_not_awaited()
+    io["alert"].assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_cancelar_estado_antes_del_calendario(io):
+    orden = []
+    io["set"].side_effect = lambda *a, **k: orden.append("estado")
+    io["cancel"].side_effect = lambda *a, **k: orden.append("calendario")
+    assert await cf.manejar("tg_555", _lead(), "❌ Cancelar", manual=False, now=NOW)
+    assert orden[:2] == ["estado", "calendario"]
