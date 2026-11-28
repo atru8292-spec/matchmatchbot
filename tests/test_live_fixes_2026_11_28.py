@@ -35,3 +35,14 @@ def test_para_que_kept_when_asked(monkeypatch):
     t = _t("¿para qué quieres mis fotos?", [], monkeypatch)
     b = ["es para uso interno, para conocer a cada asistente del evento"]
     assert at.sin_para_que_fuera(t, b) == b
+
+
+def test_women_count_patch_plan():
+    from scripts import patch_women_count_2026_11_28 as p
+    cur = {k: f"texto {old} fin" for k, (old, new) in p.CAMBIOS.items()}
+    ch, err = p.plan(cur, revert=False)
+    assert not err and all("10,000" in v and "3,000" not in v and "6,000" not in v for v in ch.values())
+    assert p.plan(ch, revert=False) == ({}, [])                       # повторно — нечего менять
+    back, err = p.plan(ch, revert=True)
+    assert not err and back == cur
+    assert p.plan({**cur, ("knowledge", "agency_about"): "otro"}, revert=False)[1]
