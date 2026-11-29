@@ -863,7 +863,11 @@ async def invitar_evento(lead: dict, mem: dict, texto: str) -> dict | None:
     oferta = await _agenda(agenda.slot_para_modelo(lead, texto_hora(texto, mem), agenda.HORA_MIN_LEAD, llamada="evento"))
     if not oferta:
         return None
-    return {**oferta, "messages": [agenda.INVITA_EVENTO] + list(oferta.get("messages") or [])}
+    # спасибо за фото (ставит вызывающий) → ссылка на билет и подробности → отдельным сообщением её приглашение со
+    # временем звонка (владелица 2026-11-29: «сначала спасибо за фото, тут ссылка, и следом отдельно про звонок»)
+    resto = list(oferta.get("messages") or [])
+    llamada = f"{agenda.INVITA_EVENTO} {resto[0]}" if resto else agenda.INVITA_EVENTO
+    return {**oferta, "messages": [agenda.LINK_EVENTO, llamada] + resto[1:]}
 
 
 def boleto_textos(settings: dict) -> list[str]:

@@ -221,7 +221,8 @@ async def test_event_after_anketa_asks_photo_no_link(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_event_after_photo_call_not_link(monkeypatch):
-    """После фото — её приглашение на звонок и время, ссылка только по просьбе или после отказа (2026-10-27)."""
+    """После фото — её приглашение на звонок и время (2026-10-27); с 2026-11-29 перед ним её ссылка на билет
+    (LINK_EVENTO, «тут можете купить билет и подробности»), а не ссылка, которую придумала модель."""
     link = "https://www.rusaencdmx.com/18-11-26-slavic-latino-night-halloween"
     d, g = dialogo(monkeypatch, {**EVENTO, "age": 41, "profession": "ingeniero"},
                    guion={"": [r([f"¡Gracias por las fotos! Aquí apartas tu lugar: {link}"])]})
@@ -229,7 +230,7 @@ async def test_event_after_photo_call_not_link(monkeypatch):
     d._add("anna", servicio.FOTOS)
     res = await d.say("", photo=True)
     t = all_text(res)
-    assert not any(link in x for x in t) and agenda.INVITA_EVENTO in t
+    assert not any(link in x for x in t) and agenda.LINK_EVENTO in t and any(agenda.INVITA_EVENTO in x for x in t)
 
 
 # ───────────────────────── регрессия перепрогона 2026-10-26 ─────────────────────────

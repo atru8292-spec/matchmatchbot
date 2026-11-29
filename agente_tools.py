@@ -61,7 +61,7 @@ def _textos() -> dict[str, list[str]]:
         "para_que_foto_evento": ["es para uso interno, para conocer a cada asistente del evento"],
         "invitacion": [servicio.INVITACION],
         "invitacion_corta": [servicio.INVITACION_CORTA],
-        "invitacion_evento": [agenda.INVITA_EVENTO],
+        "invitacion_evento": [agenda.LINK_EVENTO, agenda.INVITA_EVENTO],
         "invitacion_precio": [agente.INVITA_PRECIO],
         "para_que_llamada": list(servicio.PARA_QUE_LLAMADA),
         "como_funciona": list(servicio.COMO_FUNCIONA),
@@ -951,6 +951,26 @@ def sin_pagina_sin_link(mensajes: list) -> list:
 
 
 _FRASE_RE = re.compile(r"(?<=[.!?])\s+|(?<=[\U0001F300-\U0001FAFF☀-➿❤️])\s+")
+
+
+# Спасибо за фото перед ссылкой на билет: без смайлика — в её приглашении уже ☺️ (не больше одного за ответ)
+GRACIAS_FOTOS_EVENTO = "gracias por las fotos!"
+
+
+async def evento_tras_fotos(t: "Turno") -> dict | None:
+    """Фото пришло в этом сообщении (без вопроса рядом), ветка ивента: её приглашение из agente.invitar_evento —
+    ссылка на билет и отдельно приглашение со временем звонка. Все проверки (анкета, уже звали, ссылку давали,
+    отказался, хочет сразу билет) — там же. Иначе None."""
+    texto = t.texto or ""
+    if t.tipo() != "evento" or "[фото одобрено" not in texto or not interes.evento_vigente(t.settings):
+        return None
+    resto = re.sub(r"\[[^\]]*\]", " ", texto).strip()
+    if resto and agente.has_q(resto):
+        return None                                         # спросил что-то вместе с фото — отвечает модель
+    cita = await agente.invitar_evento(t._lead_q(), t.mem, texto)
+    if not cita or not cita.get("messages") or (cita.get("agenda") or {}).get("falta"):
+        return None
+    return cita
 
 
 def manda_fotos(texto: str, pide_modelo: bool, video: bool, ya: dict) -> bool:
@@ -2140,6 +2160,17 @@ async def preparar(t: Turno) -> dict:
                     t.respuesta_lista = [r["texto"]]           # имя и почта без вопроса — её текст, без модели
         except Exception:
             logger.exception("agent: данные звонка заранее не получились — модель вызовет enviar_link")
+    if not t.respuesta_lista:
+        # Ивент: пришли фото, анкета полная, на звонок не звали и ссылку не давали — её тексты дословно и по порядку,
+        # без модели (владелица 2026-11-29: «сначала спасибо за фото, тут ссылка на билет, и следом отдельно про
+        # звонок»; модель склеивала и путала порядок). Дальше на его ответ — снова модель, своими словами.
+        try:
+            cita = await evento_tras_fotos(t)
+        except Exception:
+            logger.exception("agent: приглашение ивента после фото не собралось — ответит модель")
+            cita = None
+        if cita:
+            t.respuesta_lista = [GRACIAS_FOTOS_EVENTO] + list(cita["messages"])
     if re.search(r"por\s*qu[eé]|para\s+qu[eé]|necesari", t.texto or "", re.IGNORECASE) and any(
             rag.pide_foto(x) for x in (_turnos_bot(t.mem) or [[]])[0]):
         t.listos["para_que_foto"] = _textos()["para_que_foto_evento" if evento else "para_que_foto"]
