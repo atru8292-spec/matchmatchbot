@@ -158,7 +158,10 @@ async def test_event_full_path_to_booking(monkeypatch):
     r1 = await d.say("", photo=True)
     t1 = all_text(r1)
     assert t1[:2] == [agente.GRACIAS_FOTOS, agenda.INVITA_EVENTO]
-    assert t1[2].startswith("estas disponible para una breve video llamada") and t1[2].endswith("hora de Ciudad de México?")
+    # 2026-11-29: после фото цена и ссылка на билет (INVITA_EVENTO), следом мягко звонок с временем
+    assert "[event_link]" in agenda.INVITA_EVENTO and "[event_precio]" in agenda.INVITA_EVENTO
+    assert t1[2].startswith("y si quieres, antes del evento hacemos una breve video llamada") \
+        and t1[2].endswith("hora de Ciudad de México?")
     when = datetime.fromisoformat(r1["agenda"]["when"])
     assert 9 <= when.hour <= 14 and when.weekday() < 5            # окна Риты 07:00–14:00, с 09:00, будни
     r2 = await d.say("sí, perfecto")

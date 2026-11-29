@@ -36,11 +36,14 @@ MAX_CONSULTAS = 60                    # не больше 60 запросов к
 MAX_OFERTAS = 2                       # после двух отказов подряд — вопрос о его времени
 
 OFERTA = "Estás disponible {cuando}, hora de Ciudad de México?"
-# Звонок перед ивентом (решение владелицы 2026-10-27): её приглашение из настоящей переписки дословно,
-# время — слот в окнах Риты (лиду о Рите ни слова, всё от лица Ани).
-INVITA_EVENTO = ("Seleccionamos a los invitados de nuestros eventos con mucho cuidado y nos gustaría conocerte un poco "
-                 "mejor. También queremos *contarte más sobre el evento* y sobre el tipo de mujeres que asistirán ☺️")
-OFERTA_EVENTO = "estas disponible para una breve video llamada {cuando}, hora de Ciudad de México?"
+# После анкеты и фото на ивент (владелица 2026-11-29: «надо ссылку кидать, потом звонок», выбрала «ссылка и звонок
+# вместе»): цена и ссылка на билет, следом мягко короткий звонок — время в окнах Риты (лиду о Рите ни слова).
+# Было (2026-10-27): «Seleccionamos a los invitados de nuestros eventos con mucho cuidado…» и сразу время звонка.
+# [event_precio] и [event_link] подставляет sender из раздела «Ивент» в CRM. «breve video llamada» в предложении
+# времени не менять: по нему бот узнает, что звал на звонок перед ивентом (agente.evento_invitado, tipo_llamada).
+INVITA_EVENTO = "el boleto cuesta [event_precio] y aquí apartas tu lugar: [event_link]"
+OFERTA_EVENTO = ("y si quieres, antes del evento hacemos una breve video llamada de 15 minutos. estas disponible "
+                 "{cuando}, hora de Ciudad de México?")
 # согласие вместе с вопросом или сомнением («Si, cuánto dura?»): ответ и переспрос того же времени (2026-10-27)
 REOFERTA = "¿Te queda bien entonces el {cuando}, hora de Ciudad de México?"
 # сомнение рядом с «sí» — не ясное согласие: время переспрашиваем, не записываем
