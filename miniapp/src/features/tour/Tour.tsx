@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { Button } from "@/components/ui/Button";
 import type { TabId } from "@/components/nav";
 import { cn } from "@/lib/cn";
 import { useT, type Key } from "@/lib/i18n";
@@ -212,7 +211,7 @@ export function Tour({ step, onStep, onClose, left, noTabBar }: Props) {
     <>
       {box && (
         <div aria-hidden
-             className="pointer-events-none fixed z-[41] rounded-control border-2 border-primary ring-4 ring-primary/20 transition-[top,left,width,height] duration-200 ease-standard motion-reduce:transition-none"
+             className="pointer-events-none fixed z-[41] rounded-control border-2 border-accent ring-4 ring-accent/30 transition-[top,left,width,height] duration-200 ease-standard motion-reduce:transition-none"
              style={{ top: box.top - 4, left: box.left - 4, width: box.width + 8, height: box.height + 8 }} />
       )}
       <section
@@ -220,33 +219,39 @@ export function Tour({ step, onStep, onClose, left, noTabBar }: Props) {
         role="dialog"
         aria-modal="false"
         aria-labelledby="tour-title"
-        className={cn("fixed inset-x-3 z-[42] rounded-card border border-line bg-surface p-4 shadow-lift",
+        // темное окно в цвет меню: заметно на любом экране (владелица 2026-11-29: «окошко контрастное»)
+        className={cn("fixed inset-x-3 z-[42] rounded-card border border-on-rail/10 bg-rail p-4 text-on-rail shadow-lift",
                       "lg:inset-x-auto lg:p-5", left ? "lg:left-[264px] lg:w-[336px]" : "lg:right-6 lg:w-[400px]")}
         style={top ? { top: desktop ? 24 : 12 } : { bottom: desktop ? 24 : `calc(env(safe-area-inset-bottom) + ${bottomGap}px)` }}
       >
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
-            <p className="text-[13px] text-muted">{t("tour.step", { n: step + 1, total: STEPS.length })}</p>
-            <h2 id="tour-title" className="mt-0.5 text-[17px] font-semibold text-ink">{t(`tour.${s.key}T` as Key)}</h2>
+            <p className="text-[13px] text-on-rail/60">{t("tour.step", { n: step + 1, total: STEPS.length })}</p>
+            <h2 id="tour-title" className="mt-0.5 text-[17px] font-semibold text-on-rail">{t(`tour.${s.key}T` as Key)}</h2>
           </div>
           <button onClick={close} aria-label={t("tour.skip")} title={t("tour.skip")}
-                  className="-mr-1 -mt-1 grid h-9 w-9 shrink-0 place-items-center rounded-control text-muted hover:bg-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+                  className="-mr-1 -mt-1 grid h-9 w-9 shrink-0 place-items-center rounded-control text-on-rail/60 hover:bg-on-rail/10 hover:text-on-rail focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-on-rail/50">
             <X size={18} />
           </button>
         </div>
-        <p className="mt-2 text-[15px] leading-relaxed text-ink">{t(`tour.${s.key}B` as Key)}</p>
+        <p className="mt-2 text-[15px] leading-relaxed text-on-rail/90">{t(`tour.${s.key}B` as Key)}</p>
         {/* сколько осталось: полоска по шагам */}
-        <div className="mt-4 h-1 overflow-hidden rounded-full bg-line" aria-hidden>
-          <div className="h-full rounded-full bg-primary transition-[width] duration-200 ease-standard"
+        <div className="mt-4 h-1 overflow-hidden rounded-full bg-on-rail/15" aria-hidden>
+          <div className="h-full rounded-full bg-accent transition-[width] duration-200 ease-standard"
                style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
         </div>
         <div className="mt-4 flex items-center justify-end gap-2">
           {step > 0 && (
-            <Button variant="ghost" size="sm" onClick={() => onStep(step - 1)}>{t("tour.prev")}</Button>
+            <button onClick={() => onStep(step - 1)}
+                    className="h-9 rounded-control px-3 text-sm font-medium text-on-rail/75 transition-colors duration-150 ease-standard hover:bg-on-rail/10 hover:text-on-rail focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-on-rail/50">
+              {t("tour.prev")}
+            </button>
           )}
-          <Button ref={next} size="sm" onClick={() => (last ? close() : onStep(step + 1))}>
+          {/* светлая кнопка на темном окне (Button primary того же цвета, что окно) */}
+          <button ref={next} onClick={() => (last ? close() : onStep(step + 1))}
+                  className="h-9 rounded-control bg-surface px-4 text-sm font-semibold text-ink transition-[filter] duration-150 ease-standard hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
             {last ? t("tour.finish") : t("tour.next")}
-          </Button>
+          </button>
         </div>
       </section>
     </>
