@@ -86,7 +86,10 @@ async def test_run_once_per_day_and_window(env):
     sent = env
     assert await digest.run(_at(7)) == 0                                 # до 8 — рано
     n = await digest.run(_at(8))
-    assert n == 3 and {s[0] for s in sent} == {1009982311, 6757251513, 7421556718}
+    # 2026-11-29: Арине (разработка) сводки нет; Ане — её день и итоги одним сообщением
+    assert n == 2 and {s[0] for s in sent} == {6757251513, 7421556718}
+    anya = next(t for i, t in sent if i == 6757251513)
+    assert "📊 Итоги за" in anya and anya.count("🗂 CRM:") == 1
     assert await digest.run(_at(9)) == 0                                 # второй раз в тот же день — нет
     assert await digest.run(_at(13, date(2026, 12, 4))) == 0             # после 12 не шлем
 
@@ -131,11 +134,11 @@ async def test_failed_send_retried_next_tick(env, monkeypatch):
         store.add(k)
         return True
     monkeypatch.setattr(db, "claim_setting", claim)
-    assert await digest.run(_at(8)) == 0 and len(reset) == 3           # Telegram не принял — отметки сняты
+    assert await digest.run(_at(8)) == 0 and len(reset) == 2           # Telegram не принял — отметки сняты
     for k in reset:
         store.discard(k)
     ok["v"] = True
-    assert await digest.run(_at(9)) == 3
+    assert await digest.run(_at(9)) == 2
 
 
 @pytest.mark.asyncio
