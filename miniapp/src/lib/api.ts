@@ -93,6 +93,7 @@ export async function fetchLeads(q: LeadsQuery): Promise<LeadsPage> {
     limit: q.limit, offset: q.offset, view: q.view, owner: q.owner, clients: q.clients ? 1 : undefined,
     source: q.filters?.source, city: q.filters?.city, ageMin: q.filters?.ageMin, ageMax: q.filters?.ageMax,
     callSoon: q.filters?.callSoon ? 1 : undefined, taskOverdue: q.filters?.taskOverdue ? 1 : undefined,
+    archive: q.archive ? 1 : undefined,
   });
 }
 
@@ -367,6 +368,7 @@ export async function downloadExport(path: string, params: Record<string, unknow
 export const downloads = {
   leads: (q: LeadsQuery) => downloadExport("/leads/export", {
     stage: q.stage, mode: q.mode, search: q.search, sort: q.sort, view: q.view, owner: q.owner, format: "xlsx",
+    archive: q.archive ? 1 : undefined,
     source: q.filters?.source, city: q.filters?.city, ageMin: q.filters?.ageMin, ageMax: q.filters?.ageMax,
     callSoon: q.filters?.callSoon ? 1 : undefined, taskOverdue: q.filters?.taskOverdue ? 1 : undefined,
   }, "matchmatch-leads.xlsx"),

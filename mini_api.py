@@ -235,6 +235,7 @@ async def list_leads(
     ageMax: Optional[int] = Query(default=None, ge=18, le=99),
     callSoon: bool = Query(default=False, description="звонок в ближайшие 24 часа"),
     taskOverdue: bool = Query(default=False, description="есть просроченная задача"),
+    archive: bool = Query(default=False, description="раздел «Старые клиенты» (старые лиды WhatsApp, 2026-11-29)"),
 ) -> dict:
     """Список лидов с фильтрами/поиском/сортировкой/пагинацией.
 
@@ -268,6 +269,7 @@ async def list_leads(
             search=search, sort=sort, limit=limit, offset=offset, waiting=view == "waiting", owner=owner or None,
             include_clients=clients, red=view == "red",
             extra=_filters_extra(source, city, ageMin, ageMax, callSoon, taskOverdue),
+            vista="archivo" if archive else "trabajo",
         )
     except Exception as e:
         # Конвенция проекта: сбой не молчит — лог + алерт разработке в Telegram.
@@ -371,6 +373,7 @@ async def export_leads(
     ageMax: Optional[int] = Query(default=None, ge=18, le=99),
     callSoon: bool = Query(default=False),
     taskOverdue: bool = Query(default=False),
+    archive: bool = Query(default=False),
 ) -> Response:
     """Экспорт ТЕКУЩЕЙ отфильтрованной выборки лидов (те же фильтры, что /leads) в CSV.
     Без пагинации — весь набор. UTF-8 с BOM, чтобы Excel корректно показал кириллицу."""
@@ -395,6 +398,7 @@ async def export_leads(
             stages=stage, mode=mode, interest=interest, since=since, search=search, sort=sort,
             waiting=view == "waiting", owner=owner or None,
             extra=_filters_extra(source, city, ageMin, ageMax, callSoon, taskOverdue),
+            vista="archivo" if archive else "trabajo",
         )
     except Exception as e:
         await _alert_500("export_leads", e)

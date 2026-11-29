@@ -9,6 +9,7 @@ POST /api/mini/lead/{phone}/red-social/{ok|foto} — соцсеть вместо
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 from datetime import datetime, timezone
@@ -77,6 +78,18 @@ async def create_lead(body: NewLeadIn, user: dict = Depends(require_admin)) -> d
     try:
         existing = await db.find_lead_by_any_phone(key)
         if existing:
+            # был в «Старых клиентах» — завели снова, значит снова в работе: вернуть в рабочие списки (2026-11-29)
+            ex = existing.get("extra_data") or {}
+            if isinstance(ex, str):
+                try:
+                    ex = json.loads(ex)
+                except ValueError:
+                    ex = {}
+            if isinstance(ex, dict) and ex.get("crm_oculto") == db.CRM_OCULTO_ARCHIVO:
+                try:
+                    await db.sacar_de_archivo(existing["phone"])
+                except Exception:
+                    logger.exception("create_lead: не вернула из архива %s — лид все равно открываем", existing["phone"])
             return {"existed": True, "phone": existing["phone"],
                     "name": existing.get("name") or existing.get("whatsapp_name")}
         row = await db.create_manual_lead(key, name=name, interest=interest, came_from=came_from,

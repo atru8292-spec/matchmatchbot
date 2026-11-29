@@ -1647,7 +1647,8 @@ class TestLeadsWhereExcludeClients:
     def test_exclude_clients_false_by_default(self):
         where_sql, args = db._leads_where(None, None, None, None, None)
         assert "bot_whitelist" not in where_sql
-        assert where_sql == ""
+        # 2026-11-29: рабочие списки — без тестовых и архива WhatsApp
+        assert where_sql == f"WHERE {db.sql_trabajo()}"
 
 
 class TestListLeadsPageExcludesClients:

@@ -14,6 +14,7 @@ import { LeadCard } from "@/features/lead/LeadCard";
 import { ClientsScreen } from "@/features/clients/ClientsScreen";
 import { ReportsScreen } from "@/features/reports/ReportsScreen";
 import { LinksScreen } from "@/features/links/LinksScreen";
+import { ArchiveScreen } from "@/features/archive/ArchiveScreen";
 import { EventScreen } from "@/features/event/EventScreen";
 import { ScheduleScreen } from "@/features/schedule/ScheduleScreen";
 import { STEPS, Tour, tourSeen, useTourOpener } from "@/features/tour/Tour";
@@ -151,7 +152,7 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
   const leadsDesktop = desktop && tab === "leads";
   const bleed = leadsDesktop || (desktop && tab === "deals");   // доски на всю ширину
   return (
-    <AppShell active={tab} onTabChange={setTab} userName={userName} fullBleed={bleed} wide={["stats", "today", "event", "calls", "clients"].includes(tab)}
+    <AppShell active={tab} onTabChange={setTab} userName={userName} fullBleed={bleed} wide={["stats", "today", "event", "calls", "clients", "archive"].includes(tab)}
               onOpenLead={openLead} onNewLead={() => setNewLead(true)}>
       <NewLeadDialog open={newLead} onOpenChange={setNewLead} onOpenLead={openLead} />
       {tourStep !== null && <Tour step={tourStep} onStep={tourGo} onClose={closeTour} left={desktop && !!openPhone} />}
@@ -169,6 +170,7 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
           {tab === "event" && <EventScreen onOpenLead={openLead} />}
           {tab === "more" && <MoreScreen onOpen={setTab} userName={userName} />}
           {tab === "clients" && <ClientsScreen onOpenLead={openLead} />}
+          {tab === "archive" && <ArchiveScreen onOpenLead={openLead} />}
           {tab === "stats" && <ReportsScreen />}
           {tab === "links" && <LinksScreen />}
           {tab === "bot" && <BotScreen />}

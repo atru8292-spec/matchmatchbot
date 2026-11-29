@@ -213,6 +213,7 @@ export interface LeadsQuery {
   owner?: string;            // «Мои»: кто ведёт
   clients?: boolean;         // и клиентов агентства (глобальный поиск, «+ Гость»)
   filters?: LeadFilterValue; // фильтры списка (2026-11-28)
+  archive?: boolean;         // раздел «Старые клиенты»: старые лиды WhatsApp (2026-11-29)
 }
 export interface LeadFilterValue {
   source?: string;           // метка ссылки; "none" — без источника

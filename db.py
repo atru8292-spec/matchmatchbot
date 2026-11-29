@@ -1561,6 +1561,71 @@ async def bypass_phone_set() -> frozenset[str]:
     return settings.silent_bypass_set | canonical_set(crm)
 
 
+# ── Скрытые в CRM (владелица 2026-11-29: «убери тестовых из CRM», «старых клиентов WhatsApp — в отдельную
+# вкладку»). Пометка в extra_data.crm_oculto (схема не меняется): 'test' — тестовые номера, не видны нигде в CRM
+# (списки, доска, задачи, созвоны, сделки, отчёты, сводки); 'archivo_wa' — старые лиды WhatsApp (до запуска
+# Telegram 2026-11-27): не в рабочих списках, но в отчётах, поиске и подсказке дублей остаются, свой раздел.
+CRM_OCULTO_TEST = "test"
+CRM_OCULTO_ARCHIVO = "archivo_wa"
+
+
+def _oculto(a: str) -> str:
+    return f"COALESCE({a}.extra_data->>'crm_oculto', '')"
+
+
+def sql_no_test(a: str = "l") -> str:
+    """Условие: лид не тестовый (для отчётов, задач, созвонов, сделок — архив WhatsApp в них остаётся)."""
+    return f"{_oculto(a)} <> '{CRM_OCULTO_TEST}'"
+
+
+def sql_trabajo(a: str = "l") -> str:
+    """Условие: лид в рабочих списках CRM — не тестовый и не в архиве WhatsApp."""
+    return f"{_oculto(a)} = ''"
+
+
+def sql_archivo(a: str = "l") -> str:
+    return f"{_oculto(a)} = '{CRM_OCULTO_ARCHIVO}'"
+
+
+def sql_no_test_phone(col: str) -> str:
+    """Для таблиц без leads в запросе (deals, funnel_events, lead_calls): номер не тестового лида."""
+    return (f"NOT EXISTS (SELECT 1 FROM leads lt WHERE lt.phone = {col} "
+            f"AND {_oculto('lt')} = '{CRM_OCULTO_TEST}')")
+
+
+async def sacar_de_archivo(phone: str) -> bool:
+    """Лид из «Старых клиентов» снова в работе (команда завела его номер через «+ Лид»). True — был в архиве."""
+    try:
+        r = await _get_pool().execute(
+            "UPDATE leads SET extra_data = extra_data - 'crm_oculto', updated_at = now() "
+            "WHERE phone = $1 AND extra_data->>'crm_oculto' = $2", phone, CRM_OCULTO_ARCHIVO)
+    except Exception:
+        logger.exception("sacar_de_archivo failed: phone=%s", phone)
+        raise
+    return r.endswith(" 1")
+
+
+async def sync_test_flags() -> int:
+    """Пометка 'test' ровно у тестовых номеров (список «Тест» в CRM и ENV): новый тестовый — скрыть, убрали из
+    списка — вернуть. Лид, удаленный кнопкой «Сбросить» и созданный заново, получит пометку на следующем тике.
+    Вернуть, сколько строк поменялось."""
+    phones = sorted(await bypass_phone_set())
+    pool = _get_pool()
+    try:
+        a = await pool.execute(
+            "UPDATE leads SET extra_data = jsonb_set(COALESCE(extra_data, '{}'::jsonb), '{crm_oculto}', to_jsonb($2::text)), "
+            f"updated_at = now() WHERE {sql_canonical('phone')} = ANY($1::text[]) "
+            f"AND COALESCE(extra_data->>'crm_oculto', '') <> $2", phones, CRM_OCULTO_TEST)
+        b = await pool.execute(
+            "UPDATE leads SET extra_data = extra_data - 'crm_oculto', updated_at = now() "
+            f"WHERE extra_data->>'crm_oculto' = $2 AND NOT ({sql_canonical('phone')} = ANY($1::text[]))",
+            phones, CRM_OCULTO_TEST)
+    except Exception:
+        logger.exception("sync_test_flags failed")
+        raise
+    return int(a.split()[-1]) + int(b.split()[-1])
+
+
 async def add_test_bypass_phone(phone: str, label: str) -> list[dict]:
     """Добавить/обновить тестовый номер (по телефону — апсерт). Вернуть новый список."""
     key = canonical_phone(phone)
@@ -1666,7 +1731,7 @@ async def source_counts() -> dict[str, dict]:
             "   AND c.outcome IS NOT NULL AND c.outcome NOT IN ('no_show', 'rescheduled'))) AS calls, "
             " count(*) FILTER (WHERE EXISTS (SELECT 1 FROM deals d WHERE d.lead_phone = l.phone "
             "   AND d.status = 'won')) AS won "
-            "FROM leads l WHERE COALESCE(l.source_campaign, '') <> '' GROUP BY 1")
+            f"FROM leads l WHERE COALESCE(l.source_campaign, '') <> '' AND {sql_no_test('l')} GROUP BY 1")
     except Exception:
         logger.exception("source_counts failed")
         raise
@@ -1679,7 +1744,7 @@ async def pipeline_leads(stages: list[str], limit: int = 50,
     Клиентов из списка тоже показываем: «Купил» часто уже в клиентах.
     active_days — только те, у кого было движение за эти дни (для «Новых»: 1300 старых из WhatsApp
     не забивают колонку, 2026-11-27)."""
-    sql_where = "WHERE l.funnel_stage = ANY($1::text[])"
+    sql_where = f"WHERE l.funnel_stage = ANY($1::text[]) AND {sql_trabajo()}"   # без тестовых и архива WhatsApp
     if without_open_deal:
         # после звонка продажа ведется в «Сделках»: лид с открытой сделкой с доски лидов уходит
         # кроме тех, у кого звонок еще впереди (перенесли, не пришел — созвона по сути не было), ревью 2026-11-28
@@ -1707,27 +1772,29 @@ async def report_month(start, end) -> dict:
     try:
         out["leads"] = dict(await pool.fetchrow(
             "SELECT count(*) AS total, count(*) FILTER (WHERE phone LIKE 'tg\\_%') AS telegram "
-            "FROM leads WHERE created_at >= $1 AND created_at < $2", start, end))
+            f"FROM leads WHERE created_at >= $1 AND created_at < $2 AND {sql_no_test('leads')}", start, end))
         out["reached"] = {r["to_stage"]: int(r["n"]) for r in await pool.fetch(
             "SELECT to_stage, count(DISTINCT lead_phone) AS n FROM funnel_events "
-            "WHERE changed_at >= $1 AND changed_at < $2 GROUP BY to_stage", start, end)}
+            f"WHERE changed_at >= $1 AND changed_at < $2 AND {sql_no_test_phone('funnel_events.lead_phone')} "
+            "GROUP BY to_stage", start, end)}
         # купили — разные лиды (event_attended и client_agency у одного лида — одна покупка)
         out["bought"] = await pool.fetchval(
             "SELECT count(DISTINCT lead_phone) FROM funnel_events WHERE to_stage IN ('client_agency','event_attended') "
-            "AND changed_at >= $1 AND changed_at < $2", start, end)
+            f"AND changed_at >= $1 AND changed_at < $2 AND {sql_no_test_phone('funnel_events.lead_phone')}", start, end)
         out["days_to_buy"] = await pool.fetchval(
             "SELECT avg(EXTRACT(epoch FROM fe.changed_at - l.created_at) / 86400) FROM funnel_events fe "
             "JOIN leads l ON l.phone = fe.lead_phone WHERE fe.to_stage IN ('client_agency','event_attended') "
-            "AND fe.changed_at >= $1 AND fe.changed_at < $2", start, end)
+            f"AND fe.changed_at >= $1 AND fe.changed_at < $2 AND {sql_no_test('l')}", start, end)
         has_calls = await pool.fetchval("SELECT to_regclass('public.lead_calls') IS NOT NULL")
         if has_calls:
             out["calls"] = {(r["outcome"] or "none"): int(r["n"]) for r in await pool.fetch(
-                "SELECT outcome, count(*) AS n FROM lead_calls WHERE call_at >= $1 AND call_at < $2 GROUP BY outcome",
-                start, end)}
+                "SELECT outcome, count(*) AS n FROM lead_calls WHERE call_at >= $1 AND call_at < $2 "
+                f"AND {sql_no_test_phone('lead_calls.lead_phone')} GROUP BY outcome", start, end)}
             out["by_manager"] = [dict(r) for r in await pool.fetch(
                 "SELECT COALESCE(created_by, '—') AS name, count(*) AS calls, "
                 "count(*) FILTER (WHERE outcome = 'bought') AS bought FROM lead_calls "
-                "WHERE call_at >= $1 AND call_at < $2 GROUP BY 1 ORDER BY 2 DESC", start, end)]
+                f"WHERE call_at >= $1 AND call_at < $2 AND {sql_no_test_phone('lead_calls.lead_phone')} "
+                "GROUP BY 1 ORDER BY 2 DESC", start, end)]
             calls_union = ("SELECT lead_phone, outcome_reason AS reason, amount, outcome FROM lead_calls "
                            "WHERE call_at >= $1 AND call_at < $2 AND outcome IS NOT NULL UNION ALL ")
         else:
@@ -1744,10 +1811,11 @@ async def report_month(start, end) -> dict:
             "AND (extra_data->'deal'->>'at')::timestamptz >= $1 AND (extra_data->'deal'->>'at')::timestamptz < $2")
         out["reasons"] = [dict(r) for r in await pool.fetch(
             f"SELECT reason, count(DISTINCT lead_phone) AS n FROM ({deals}) d WHERE outcome = 'not_bought' "
-            "AND reason IS NOT NULL AND reason <> '' GROUP BY reason ORDER BY 2 DESC LIMIT 10", start, end)]
+            f"AND reason IS NOT NULL AND reason <> '' AND {sql_no_test_phone('d.lead_phone')} "
+            "GROUP BY reason ORDER BY 2 DESC LIMIT 10", start, end)]
         out["amount"] = await pool.fetchval(
             f"SELECT COALESCE(sum(a), 0) FROM (SELECT lead_phone, max(amount) AS a FROM ({deals}) d "
-            "WHERE outcome = 'bought' GROUP BY lead_phone) x", start, end)
+            f"WHERE outcome = 'bought' AND {sql_no_test_phone('d.lead_phone')} GROUP BY lead_phone) x", start, end)
     except Exception:
         logger.exception("report_month failed: %s..%s", start, end)
         raise
@@ -1761,10 +1829,11 @@ async def report_trend(since) -> list[dict]:
             # месяцы по Мехико (как в отчёте): границы — местная полночь 1-го числа
             "SELECT to_char(m, 'YYYY-MM') AS month, "
             "(SELECT count(*) FROM leads WHERE created_at >= (m AT TIME ZONE 'America/Mexico_City') "
-            " AND created_at < ((m + interval '1 month') AT TIME ZONE 'America/Mexico_City')) AS leads, "
+            f" AND created_at < ((m + interval '1 month') AT TIME ZONE 'America/Mexico_City') AND {sql_no_test('leads')}) AS leads, "
             "(SELECT count(DISTINCT lead_phone) FROM funnel_events WHERE to_stage IN ('client_agency','event_attended') "
             " AND changed_at >= (m AT TIME ZONE 'America/Mexico_City') "
-            " AND changed_at < ((m + interval '1 month') AT TIME ZONE 'America/Mexico_City')) AS bought "
+            " AND changed_at < ((m + interval '1 month') AT TIME ZONE 'America/Mexico_City') "
+            f" AND {sql_no_test_phone('funnel_events.lead_phone')}) AS bought "
             "FROM generate_series(date_trunc('month', $1::timestamptz AT TIME ZONE 'America/Mexico_City'), "
             "date_trunc('month', now() AT TIME ZONE 'America/Mexico_City'), interval '1 month') m "
             "ORDER BY m", since)
@@ -1792,7 +1861,7 @@ async def count_manual_leads() -> int:
         return await _get_pool().fetchval(
             "SELECT count(*) FROM leads WHERE mode = 'manual' "
             "AND (manual_until IS NULL OR manual_until > now()) "
-            "AND COALESCE(do_not_contact, false) = false"
+            f"AND COALESCE(do_not_contact, false) = false AND {sql_trabajo('leads')}"
         )
     except Exception:
         logger.exception("count_manual_leads failed")
@@ -2135,7 +2204,8 @@ WAITING_SQL = (
 
 
 def _leads_where(stages, mode, interest, since, search, exclude_clients=False,
-                 waiting=False, owner=None, red=False, extra: dict | None = None) -> tuple[str, list]:
+                 waiting=False, owner=None, red=False, extra: dict | None = None,
+                 vista: str = "trabajo") -> tuple[str, list]:
     """Собрать WHERE + args для фильтра лидов (общее для листинга и экспорта).
 
     exclude_clients: не показывать whitelisted-номера (у них свой экран «Клиенты»,
@@ -2146,6 +2216,9 @@ def _leads_where(stages, mode, interest, since, search, exclude_clients=False,
     поиск экранирует LIKE-метасимволы (%, _, \\)."""
     where: list[str] = []
     args: list = []
+    # vista (2026-11-29): «trabajo» — рабочие списки (без тестовых и архива WhatsApp), «archivo» — только архив
+    # WhatsApp, «sin_test» — все, кроме тестовых (поиск по номеру находит и старых)
+    where.append(sql_archivo() if vista == "archivo" else sql_no_test() if vista == "sin_test" else sql_trabajo())
     if waiting:
         where.append(WAITING_SQL)
     if red:
@@ -2218,7 +2291,7 @@ async def lead_cities(limit: int = 30) -> list[str]:
     """Города лидов для фильтра CRM — самые частые сверху."""
     try:
         rows = await _get_pool().fetch(
-            "SELECT min(trim(city)) AS city FROM leads WHERE COALESCE(trim(city), '') <> '' "
+            f"SELECT min(trim(city)) AS city FROM leads WHERE COALESCE(trim(city), '') <> '' AND {sql_trabajo('leads')} "
             "GROUP BY lower(trim(city)) ORDER BY count(*) DESC LIMIT $1", limit)
     except Exception:
         logger.exception("lead_cities failed")
@@ -2241,6 +2314,7 @@ async def list_leads_page(
     include_clients: bool = False,
     red: bool = False,
     extra: dict | None = None,
+    vista: str = "trabajo",
 ) -> dict:
     """Страница лидов для мини-CRM. Возвращает {"leads": [...], "total": int, "waiting": int}.
     waiting=True — только «ждут ответа» (WAITING_SQL), дольше ждущие сверху; "waiting" в ответе — их число
@@ -2260,8 +2334,11 @@ async def list_leads_page(
     «Клиенты» (/api/mini/whitelist), не нужно дублировать.
     """
     # include_clients — глобальный поиск и «+ Гость»: клиента агентства тоже надо найти (2026-11-27)
+    # поиск по имени или номеру в рабочих списках находит и старых из WhatsApp (не тестовых) — 2026-11-29
+    if vista == "trabajo" and search and search.strip():
+        vista = "sin_test"
     where_sql, args = _leads_where(stages, mode, interest, since, search, exclude_clients=not include_clients,
-                                   waiting=waiting, owner=owner, red=red, extra=extra)
+                                   waiting=waiting, owner=owner, red=red, extra=extra, vista=vista)
     order_sql = (_LEADS_SORT_SQL["waiting"] if waiting else _LEADS_SORT_SQL["red"] if red
                  else _LEADS_SORT_SQL.get(sort, _LEADS_SORT_SQL["recent"]))
     waiting_where, _ = _leads_where(None, None, None, None, None, exclude_clients=True, waiting=True)
@@ -2295,7 +2372,8 @@ async def list_upcoming_calls(since, limit: int = 50) -> list[dict]:
             "SELECT phone, name, whatsapp_name, age, profession, city, funnel_stage, videocall_at, "
             "extra_data->>'videocall_assignee' AS videocall_assignee, interest, photo_received, "
             "extra_data->'call_confirm' AS call_confirm "
-            "FROM leads WHERE videocall_at >= $1 ORDER BY videocall_at ASC LIMIT $2", since, limit)
+            f"FROM leads WHERE videocall_at >= $1 AND {sql_no_test('leads')} ORDER BY videocall_at ASC LIMIT $2",
+            since, limit)
     except Exception:
         logger.exception("list_upcoming_calls failed")
         raise
@@ -2314,11 +2392,13 @@ async def list_leads_for_export(
     waiting: bool = False,
     owner: str | None = None,
     extra: dict | None = None,
+    vista: str = "trabajo",
 ) -> list[dict]:
     """Все лиды под фильтром (без пагинации) для CSV-экспорта. Те же фильтры/колонки,
     что и list_leads_page. Жёсткий потолок limit — защита от гигантской выгрузки.
     waiting=True — только «ждут ответа» (как вкладка в CRM)."""
-    where_sql, args = _leads_where(stages, mode, interest, since, search, waiting=waiting, owner=owner, extra=extra)
+    where_sql, args = _leads_where(stages, mode, interest, since, search, waiting=waiting, owner=owner, extra=extra,
+                                   vista=vista)
     order_sql = _LEADS_SORT_SQL.get(sort, _LEADS_SORT_SQL["recent"])
     limit = max(1, min(int(limit), 20000))
     sql = _LEADS_SELECT + f"{where_sql} ORDER BY {order_sql} LIMIT ${len(args)+1}"
@@ -2352,7 +2432,7 @@ async def get_lead_counts() -> dict:
             "SELECT count(*) AS total, "
             "count(*) FILTER (WHERE created_at >= date_trunc('day', now())) AS today, "
             "count(*) FILTER (WHERE created_at >= now() - interval '7 days') AS week "
-            "FROM leads"
+            f"FROM leads WHERE {sql_trabajo('leads')}"
         )
     except Exception:
         logger.exception("get_lead_counts failed")
@@ -2711,7 +2791,7 @@ async def list_calls_awaiting_outcome(now: datetime, days: int = 14, hours: int 
             "  ORDER BY abs(extract(epoch FROM lc.call_at - l.videocall_at)), lc.id DESC LIMIT 1"
             ") c ON true "
             "WHERE l.videocall_at < $1::timestamptz "
-            "AND l.videocall_at >= $1::timestamptz - make_interval(days => $2::int) "
+            f"AND l.videocall_at >= $1::timestamptz - make_interval(days => $2::int) AND {sql_no_test('l')} "
             "AND NOT EXISTS (SELECT 1 FROM lead_calls o WHERE o.lead_phone = l.phone "
             "  AND o.outcome IS NOT NULL "
             "  AND o.call_at BETWEEN l.videocall_at - make_interval(hours => $3::int) "
@@ -2832,7 +2912,7 @@ async def list_tasks(view: str, day_start: datetime, day_end: datetime,
         where += f" AND t.assignee = ${len(args)}"
     args.append(limit)
     sql = (_TASK_SELECT + "FROM lead_tasks t LEFT JOIN leads l ON l.phone = t.lead_phone "
-           f"WHERE {where} ORDER BY {order} LIMIT ${len(args)}")
+           f"WHERE ({where}) AND {sql_no_test('l')} ORDER BY {order} LIMIT ${len(args)}")
     try:
         rows = await _get_pool().fetch(sql, *args)
     except Exception:
@@ -2938,7 +3018,7 @@ async def list_event_guests(event_date: str) -> list[dict]:
             "l.photo_received, l.extra_data->>'tg_username' AS tg_username, "
             "l.extra_data->>'contact_phone' AS contact_phone, "
             "l.extra_data->'event_guests'->$1::text AS guest "
-            "FROM leads l WHERE l.extra_data->'event_guests' ? $1::text "
+            f"FROM leads l WHERE l.extra_data->'event_guests' ? $1::text AND {sql_no_test('l')} "
             "ORDER BY l.extra_data->'event_guests'->$1::text->>'at' DESC NULLS LAST LIMIT 500", event_date)
     except Exception:
         logger.exception("list_event_guests failed: date=%s", event_date)
@@ -2957,12 +3037,12 @@ async def list_past_calls(now: datetime, *, limit: int = 100, offset: int = 0,
         "         c.outcome_reason, c.amount, c.duration_sec, c.created_by, "
         "         l.phone, l.name, l.whatsapp_name, l.age, l.profession, l.city, l.funnel_stage, "
         "         l.extra_data->>'videocall_assignee' AS videocall_assignee, l.interest, l.photo_received "
-        "  FROM lead_calls c JOIN leads l ON l.phone = c.lead_phone WHERE c.call_at < $1 "
+        f"  FROM lead_calls c JOIN leads l ON l.phone = c.lead_phone WHERE c.call_at < $1 AND {sql_no_test('l')} "
         "  UNION ALL "
         "  SELECT NULL, l.videocall_at, NULL, NULL, NULL, NULL, NULL, NULL, "
         "         l.phone, l.name, l.whatsapp_name, l.age, l.profession, l.city, l.funnel_stage, "
         "         l.extra_data->>'videocall_assignee', l.interest, l.photo_received "
-        "  FROM leads l WHERE l.videocall_at < $1 AND NOT EXISTS ("
+        f"  FROM leads l WHERE l.videocall_at < $1 AND {sql_no_test('l')} AND NOT EXISTS ("
         "    SELECT 1 FROM lead_calls o WHERE o.lead_phone = l.phone "
         "    AND o.call_at BETWEEN l.videocall_at - make_interval(hours => $4::int) "
         "    AND l.videocall_at + make_interval(hours => $4::int))"
@@ -3081,11 +3161,11 @@ async def list_deals(product: str, *, limit: int = 300) -> list[dict]:
         pool = _get_pool()
         # открытые — все (лимит только закрытым, иначе старые открытые молча пропадали с доски — ревью)
         rows = list(await pool.fetch(
-            _DEAL_SELECT + "WHERE d.product = $1 AND d.status = ANY($2::text[]) "
+            _DEAL_SELECT + f"WHERE d.product = $1 AND d.status = ANY($2::text[]) AND {sql_no_test('l')} "
             "ORDER BY COALESCE(d.stage_changed_at, d.created_at) DESC LIMIT 5000", product, list(DEAL_OPEN)))
         rows += await pool.fetch(
             _DEAL_SELECT + "WHERE d.product = $1 AND NOT (d.status = ANY($2::text[])) "
-            "AND d.closed_at > now() - interval '90 days' "
+            f"AND d.closed_at > now() - interval '90 days' AND {sql_no_test('l')} "
             "ORDER BY d.closed_at DESC LIMIT $3", product, list(DEAL_OPEN), limit)
     except Exception:
         logger.exception("list_deals failed: product=%s", product)
@@ -3095,10 +3175,10 @@ async def list_deals(product: str, *, limit: int = 300) -> list[dict]:
 
 async def list_deals_export(product: str | None = None) -> list[dict]:
     args: list = []
-    where = ""
+    where = f"WHERE {sql_no_test('l')} "
     if product:
         args.append(product)
-        where = "WHERE d.product = $1 "
+        where += "AND d.product = $1 "
     try:
         rows = await _get_pool().fetch(_DEAL_SELECT + where + "ORDER BY d.created_at DESC LIMIT 20000", *args)
     except Exception:
@@ -3121,26 +3201,28 @@ async def report_deals(start, end) -> dict:
             " count(*) FILTER (WHERE status = 'won' AND closed_at >= $1 AND closed_at < $2 "
             "   AND EXISTS (SELECT 1 FROM leads l WHERE l.phone = deals.lead_phone "
             "   AND l.created_at >= $1 AND l.created_at < $2)) AS won_new_leads "
-            "FROM deals GROUP BY product", start, end, list(DEAL_OPEN))]
+            f"FROM deals WHERE {sql_no_test_phone('deals.lead_phone')} GROUP BY product", start, end, list(DEAL_OPEN))]
         value = [dict(r) for r in await pool.fetch(
             "SELECT product, COALESCE(currency, '') AS currency, sum(amount) AS amount FROM deals "
             "WHERE status = 'won' AND closed_at >= $1 AND closed_at < $2 AND amount IS NOT NULL "
-            "GROUP BY 1, 2", start, end)]
+            f"AND {sql_no_test_phone('deals.lead_phone')} GROUP BY 1, 2", start, end)]
         # получено — по дате КАЖДОЙ оплаты (deal_payments, 2026-11-28): вторая часть оплаты — в месяц, когда пришла
         received = [dict(r) for r in await pool.fetch(
             "SELECT d.product, COALESCE(d.currency, '') AS currency, sum(p.amount) AS amount "
             "FROM deal_payments p JOIN deals d ON d.id = p.deal_id "
-            "WHERE p.paid_at >= $1 AND p.paid_at < $2 GROUP BY 1, 2", start, end)]
+            f"WHERE p.paid_at >= $1 AND p.paid_at < $2 AND {sql_no_test_phone('d.lead_phone')} GROUP BY 1, 2", start, end)]
         speed = [dict(r) for r in await pool.fetch(
             "SELECT d.product, "
             " avg(EXTRACT(epoch FROM d.closed_at - l.created_at) / 86400) AS days_to_close, "
             " avg((SELECT count(*) FROM lead_calls c WHERE c.lead_phone = d.lead_phone AND c.call_at <= d.closed_at "
             "      AND c.outcome IS DISTINCT FROM 'no_show' AND c.outcome IS DISTINCT FROM 'rescheduled')) AS calls_to_close "
             "FROM deals d JOIN leads l ON l.phone = d.lead_phone "
-            "WHERE d.status = 'won' AND d.closed_at >= $1 AND d.closed_at < $2 GROUP BY d.product", start, end)]
+            f"WHERE d.status = 'won' AND d.closed_at >= $1 AND d.closed_at < $2 AND {sql_no_test('l')} "
+            "GROUP BY d.product", start, end)]
         reasons = [dict(r) for r in await pool.fetch(
             "SELECT COALESCE(lost_reason, 'other') AS reason, count(*) AS n FROM deals "
-            "WHERE status = 'lost' AND closed_at >= $1 AND closed_at < $2 GROUP BY 1 ORDER BY 2 DESC", start, end)]
+            f"WHERE status = 'lost' AND closed_at >= $1 AND closed_at < $2 AND {sql_no_test_phone('deals.lead_phone')} "
+            "GROUP BY 1 ORDER BY 2 DESC", start, end)]
     except Exception:
         logger.exception("report_deals failed: %s..%s", start, end)
         raise
@@ -3260,7 +3342,8 @@ async def digest_calls(start, end) -> list[dict]:
         rows = await _get_pool().fetch(
             "SELECT phone, COALESCE(name, whatsapp_name) AS name, videocall_at, "
             "extra_data->>'videocall_assignee' AS assignee, extra_data->>'owner' AS owner "
-            "FROM leads WHERE videocall_at >= $1 AND videocall_at < $2 ORDER BY videocall_at", start, end)
+            f"FROM leads WHERE videocall_at >= $1 AND videocall_at < $2 AND {sql_no_test('leads')} ORDER BY videocall_at",
+            start, end)
     except Exception:
         logger.exception("digest_calls failed")
         raise
@@ -3271,7 +3354,7 @@ async def photo_review_count() -> int:
     """Сколько лидов ждут проверки фото человеком (Vision «manual») или одобрения Instagram вместо фото."""
     try:
         return int(await _get_pool().fetchval(
-            "SELECT count(*) FROM leads l WHERE l.photo_received IS NOT TRUE "
+            f"SELECT count(*) FROM leads l WHERE l.photo_received IS NOT TRUE AND {sql_trabajo('l')} "
             "AND COALESCE(l.do_not_contact, false) = false AND (l.extra_data->'red_pendiente' IS NOT NULL "
             "OR EXISTS (SELECT 1 FROM lead_photos p WHERE p.lead_phone = l.phone AND p.vision_verdict = 'manual' "
             "AND p.received_at > now() - interval '14 days'))") or 0)
@@ -3293,15 +3376,17 @@ async def digest_totals(start, end, exclude_phones: list[str] | None = None) -> 
         # звонки, что были: записанные на этот промежуток (итог могли еще не отметить) или с итогом «был»
         calls = int(await pool.fetchval(
             "SELECT count(DISTINCT phone) FROM ("
-            " SELECT phone FROM leads WHERE videocall_at >= $1 AND videocall_at < $2 "
+            f" SELECT phone FROM leads WHERE videocall_at >= $1 AND videocall_at < $2 AND {sql_no_test('leads')} "
             " UNION SELECT lead_phone FROM lead_calls WHERE call_at >= $1 AND call_at < $2 "
-            "   AND outcome IS NOT NULL AND outcome NOT IN ('no_show', 'rescheduled')) x", start, end) or 0)
+            "   AND outcome IS NOT NULL AND outcome NOT IN ('no_show', 'rescheduled') "
+            f"   AND {sql_no_test_phone('lead_calls.lead_phone')}) x", start, end) or 0)
         won = [dict(r) for r in await pool.fetch(
             "SELECT product, count(*) AS n FROM deals WHERE status = 'won' AND closed_at >= $1 AND closed_at < $2 "
-            "GROUP BY 1", start, end)]
+            f"AND {sql_no_test_phone('deals.lead_phone')} GROUP BY 1", start, end)]
         money = [dict(r) for r in await pool.fetch(
             "SELECT COALESCE(d.currency, '') AS currency, sum(p.amount) AS amount FROM deal_payments p "
-            "JOIN deals d ON d.id = p.deal_id WHERE p.paid_at >= $1 AND p.paid_at < $2 GROUP BY 1", start, end)]
+            "JOIN deals d ON d.id = p.deal_id WHERE p.paid_at >= $1 AND p.paid_at < $2 "
+            f"AND {sql_no_test_phone('d.lead_phone')} GROUP BY 1", start, end)]
         sources = [dict(r) for r in await pool.fetch(
             "SELECT COALESCE(NULLIF(source_campaign, ''), '') AS code, count(*) AS n FROM leads "
             "WHERE created_at >= $1 AND created_at < $2 AND NOT (phone = ANY($3::text[])) GROUP BY 1 ORDER BY 2 DESC",
@@ -3321,7 +3406,7 @@ async def report_confirmations(start, end) -> dict:
         rows = await _get_pool().fetch(
             "WITH ev AS (SELECT lead_phone, meta->>'estado' AS e, meta->>'at' AS at, created_at FROM events "
             # CASE — приведение только у «call_confirm» (Postgres не обещает порядок проверок в AND)
-            "  WHERE event_type = 'call_confirm' "
+            f"  WHERE event_type = 'call_confirm' AND {sql_no_test_phone('events.lead_phone')} "
             "  AND CASE WHEN event_type = 'call_confirm' THEN (meta->>'at')::timestamptz END >= $1 "
             "  AND CASE WHEN event_type = 'call_confirm' THEN (meta->>'at')::timestamptz END < $2), "
             "last AS (SELECT DISTINCT ON (lead_phone, at) e FROM ev WHERE e <> 'enviado' "
@@ -3348,7 +3433,8 @@ async def report_cohort(start, end, exclude_phones: list[str] | None = None) -> 
             " count(*) FILTER (WHERE EXISTS (SELECT 1 FROM deals d WHERE d.lead_phone = l.phone AND d.status = 'won' "
             "   AND d.product = 'event')) AS won_event "
             "FROM leads l WHERE l.created_at >= $1 AND l.created_at < $2 AND NOT (l.phone = ANY($3::text[])) "
-            f"AND NOT EXISTS (SELECT 1 FROM bot_whitelist w WHERE {_WL_JOIN})", start, end, list(exclude_phones or []))
+            f"AND {sql_no_test('l')} AND NOT EXISTS (SELECT 1 FROM bot_whitelist w WHERE {_WL_JOIN})",
+            start, end, list(exclude_phones or []))
     except Exception:
         logger.exception("report_cohort failed")
         raise
@@ -3388,7 +3474,8 @@ async def find_duplicates(phone: str) -> list[dict]:
             "   AND regexp_replace(lower(trim(COALESCE(l.name, l.whatsapp_name))), '\\s+', ' ', 'g') = $4 "
             "   AND l.age = $5) AS by_name "
             # клиентов агентства (whitelist) не предлагаем: их ведет Аня, бот им молчит
-            f"FROM leads l WHERE l.phone <> $1 AND NOT EXISTS (SELECT 1 FROM bot_whitelist w WHERE {_WL_JOIN})",
+            f"FROM leads l WHERE l.phone <> $1 AND {sql_no_test('l')} "
+            f"AND NOT EXISTS (SELECT 1 FROM bot_whitelist w WHERE {_WL_JOIN})",
             phone, nums, email, name, main["age"])
     except Exception:
         logger.exception("find_duplicates failed: phone=%s", phone)

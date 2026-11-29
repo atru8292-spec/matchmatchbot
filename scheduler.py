@@ -499,6 +499,11 @@ async def run_call_reminder_loop() -> None:
         except Exception as e:
             logger.exception("alertar_sin_respuesta упал")
             await escalation.notify_error("scheduler.call_confirm", repr(e))
+        try:
+            await db.sync_test_flags()       # пересозданный тестовый лид скрыт в CRM за 5 минут, а не за час
+        except Exception as e:
+            logger.exception("sync_test_flags упал")
+            await escalation.notify_error("scheduler.test_flags", repr(e))
         await asyncio.sleep(CALL_REMINDER_TICK_SEC)
 
 
@@ -614,6 +619,13 @@ async def run_red_social_reminders(now: datetime | None = None) -> int:
 
 async def tick() -> None:
     """Один проход планировщика. Сбой любой части → лог + technical-алерт, не роняет цикл."""
+    # Тестовые номера скрыты в CRM (2026-11-29): пометка у лидов совпадает со списком «Тест» — до сводок, чтобы
+    # тестовые туда не попали. Лидам ничего не уходит, поэтому и на паузе.
+    try:
+        await db.sync_test_flags()
+    except Exception as e:
+        logger.exception("sync_test_flags упал")
+        await escalation.notify_error("scheduler.test_flags", repr(e))
     # Техсводка админам (расход OpenAI, сроки фактов, описание ивента) — и на паузе: лидам ничего не уходит
     try:
         import tech_report

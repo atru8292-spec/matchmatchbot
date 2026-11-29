@@ -22,7 +22,7 @@ def test_where_builds_params():
 def test_where_no_source_and_empty():
     sql, args = db._leads_where(None, None, None, None, None, extra={"source": "none"})
     assert "COALESCE(l.source_campaign, '') = ''" in sql and args == []
-    assert db._leads_where(None, None, None, None, None, extra={}) == ("", [])
+    assert db._leads_where(None, None, None, None, None, extra={}) == (f"WHERE {db.sql_trabajo()}", [])
 
 
 @pytest.fixture
