@@ -53,6 +53,12 @@ async def _lead_pause(bounds: tuple[float, float]) -> None:
 # Ключи app_settings ивента.
 EVENT_KEYS = ["event_active", "event_date", "event_time", "event_address"]
 REMIND_1D_SCENARIO = 50       # «завтра ивент»
+# За день до ивента тем, кто не купил (владелица 2026-11-29: «сразу ставь ссылку, мы поменяем»): её фразы из №54
+# («todavía estás a tiempo de sumarte», «aquí lo reservas») и №57/№52 («cada evento es diferente», «cupo limitado»).
+# [event_time] и [event_link] подставляются из раздела «Ивент» в CRM, как в №54.
+REMIND_1D_UNPAID = ("Hola! 🤍 mañana es nuestro evento y empieza a las [event_time], todavía estás a tiempo de "
+                    "sumarte.\n\nCada evento es diferente, con nuevas invitadas, y el cupo es limitado.\n\n"
+                    "Si quieres alcanzar lugar, aquí lo reservas: [event_link]")
 REMIND_DAY_SCENARIO = 47      # «сегодня ивент» — Шаблон A (оплатившим, без ссылки)
 REMIND_DAY_UNPAID_SCENARIO = 54  # «сегодня ивент» — Шаблон B (неоплатившим, со ссылкой на билет)
 CHECKIN_MORNING_SCENARIO = 23  # утренний check-in на следующий день после ивента
@@ -236,10 +242,10 @@ async def run_event_reminders(now: datetime | None = None) -> int:
     if today > event_date + timedelta(days=1):
         return 0
     if today == event_date - timedelta(days=1):
-        # T-1: напоминание всем; фото атмосферы прошлых ивентов только неоплатившим (владелица 2026-11-29:
-        # «оплатившим только напоминание, время и адрес, без фото»)
+        # T-1 (владелица 2026-11-29): оплатившим №50, только время и адрес, без фото; остальным продающий текст
+        # со ссылкой на билет и фото прошлых ивентов
         return await _send_event_batch("remind_1d", REMIND_1D_SCENARIO, s, date_str,
-                                       attach_photos=True, photos_unpaid_only=True)
+                                       attach_photos=True, photos_unpaid_only=True, unpaid_text=REMIND_1D_UNPAID)
     if today == event_date:
         return await _send_event_daytime(s, date_str)
     if today == event_date + timedelta(days=1):
@@ -257,7 +263,7 @@ async def run_event_reminders(now: datetime | None = None) -> int:
 async def _send_event_batch(kind: str, scenario_id: int, settings_map: dict,
                             date_str: str, attach_photos: bool = False,
                             only_stages: list[str] | None = None,
-                            photos_unpaid_only: bool = False) -> int:
+                            photos_unpaid_only: bool = False, unpaid_text: str | None = None) -> int:
     tmpl = await db.get_scenario_template(scenario_id)
     if not tmpl:
         logger.error("event reminder: нет template сценария %s", scenario_id)
@@ -265,6 +271,7 @@ async def _send_event_batch(kind: str, scenario_id: int, settings_map: dict,
         return 0
     text = _fill_event(tmpl, settings_map)
     bubbles = _bubbles(text)
+    bubbles_unpaid = _bubbles(_fill_event(unpaid_text, settings_map)) if unpaid_text else None
     # LIMIT + батч (антибан: не всё разом). Остаток уйдёт на следующих тиках — дедуп
     # уже в самом SQL-запросе (event_recipients), LIMIT реально означает «следующие».
     # exclude_phones: тестовые/bypass-номера не должны попадать в реальную рассылку.
@@ -280,7 +287,10 @@ async def _send_event_batch(kind: str, scenario_id: int, settings_map: dict,
                 continue  # WhatsApp без ключа — писать нечем
             if await db.event_reminder_sent(phone, kind, date_str):
                 continue  # уже слали это напоминание на эту дату — идемпотентность
-            ok = await sender.send(phone, bubbles)
+            # не купил и для него свой текст: со ссылкой на билет, ссылку шлем даже если уже видел (как в день ивента)
+            unpaid = bubbles_unpaid is not None and ld.get("funnel_stage") not in PAID_STAGES
+            ok = await (sender.send(phone, bubbles_unpaid, allow_repeat_links=True) if unpaid
+                        else sender.send(phone, bubbles))
             if ok == 0:
                 continue  # Wazzup не принял — не логируем маркер, повторим на след. тике
             await db.log_event_reminder(phone, kind, date_str)

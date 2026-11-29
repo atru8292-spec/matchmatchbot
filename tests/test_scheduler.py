@@ -247,8 +247,16 @@ class TestRunEventReminders:
         ph = AsyncMock(); monkeypatch.setattr(scheduler.actions, "send_event_photos", ph)
         n = await scheduler.run_event_reminders(now=_noon_cdmx(date(2026, 8, 14)))  # за день
         assert n == 3
-        assert [c.args[0] for c in send.await_args_list] == ["wa_paid", "wa_client", "wa_unpaid"]
+        calls = send.await_args_list
+        assert [c.args[0] for c in calls] == ["wa_paid", "wa_client", "wa_unpaid"]
         ph.assert_awaited_once_with("wa_unpaid", event_date="2026-08-15")
+        # оплатившим и клиентам: №50 (шаблон), без повтора ссылок
+        assert calls[0].args[1] == ["mañana [event_time]"] and not calls[0].kwargs.get("allow_repeat_links")
+        assert calls[1].args[1] == ["mañana [event_time]"]
+        # не купил: продающий текст со ссылкой на билет, ссылку можно повторить
+        unpaid = calls[2].args[1]
+        assert "[event_link]" in unpaid[-1] and "cupo es limitado" in " ".join(unpaid)
+        assert calls[2].kwargs.get("allow_repeat_links") is True
 
     async def test_day_of_unpaid_uses_54_with_link(self, monkeypatch):
         """День ивента, неоплативший (обычная стадия) → Шаблон B (#54), ссылка разрешена."""
