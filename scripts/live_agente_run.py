@@ -61,6 +61,9 @@ DIALOGOS = [
     ("sin_dato", None, ["Hola", "busco pareja", "¿tienen oficina en Monterrey?"]),
     ("foto_primero", None, [FOTO, "hola", "busco una pareja seria"]),
     ("frecuencia", {"interest": "event"}, ["novia rusa", "¿cada cuánto hacen eventos? esa fecha no puedo"]),
+    # 2026-11-29: вопрос за вопросом без данных — бот возвращает к анкете (Б — звонок, А — вопрос по связке)
+    ("embudo", None, ["Hola", "busco pareja", "¿de qué países son las chicas?", "¿hablan español?", "¿y es seguro?",
+                      "¿tienen fotos de ellas?", "ok", "¿qué edades tienen?"]),
     # живой тест …8880 2026-10-28 (ветка агентства): вопросы до анкеты, потом согласие на звонок
     ("vivo_8880", None, ["Hola, quiero conocer mujeres rusas, busco pareja", "De qué países son las chicas?",
                          "Y dónde viven, aquí en México?", "Qué edades tienen?", "Soy de Argentina, igual se puede?",

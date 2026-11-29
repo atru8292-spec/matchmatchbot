@@ -619,7 +619,9 @@ def respuestas_sueltas(texto: str, mem: dict, ya: dict) -> dict:
     return out
 
 
+# «¿tienen fotos de ellas?» — тоже про каталог (живой прогон 2026-11-29: ушло про фото ивентов и ссылка на сайт)
 _FOTOS_CHICAS_RE = re.compile(r"\bfotos?\s+(?:de\s+)?(?:las|unas|algunas)?\s*(?:chicas|mujeres|muchachas|candidatas)|"
+                             r"\bfotos?\s+de\s+ellas\b|\bverlas\b|"
                              r"\bver\s+(?:a\s+)?(?:las|unas)\s+(?:chicas|mujeres)|\bcat[aá]logo\b", re.IGNORECASE)
 _COMO_FUNCIONA_SERV_RE = re.compile(r"c[oó]mo\s+funciona\w*\b[^?]{0,40}(?:b[uú]squeda|servicio|agencia|personaliz|"
                                     r"matchmak)|(?:b[uú]squeda|servicio|agencia)\s+personalizad\w*[^?]{0,20}c[oó]mo\s+"
@@ -799,6 +801,82 @@ def sin_redoblar_datos(t: "Turno", burbujas: list) -> list:
     # лёгкий вопрос «что для тебя важно в паре» кодом больше не дописываем (владелица 2026-11-29: у Ани такой
     # фразы нет — «если нет, убери»): ответ на его сообщение и всё
     return out or burbujas
+
+
+# ── Вернуть к воронке (владелица 2026-11-29, «А и Б», «только чтобы без багов»): лёгкий вопрос убран, взамен —
+# Б: три его вопроса с первой анкеты и ни одного данного — один раз позвать на звонок и спросить недостающее;
+# А: вопрос по связке с его же вопросом (про возраст девушек — его возраст, «как это работает» — его работа),
+# не чаще раза в два ответа, каждая фраза — один раз за разговор. Только агентство (у ивента свой путь), только на
+# его вопрос, только если в ответе ещё нет вопросов; не на болтовню, прощание, после записи на звонок.
+LLAMADA_EMBUDO = "si quieres, lo platicamos mejor en una llamada. para agendarla, "
+_LIGADA = {"age": "para buscarte a alguien de tu edad, cuántos años tienes?",
+           "profession": "para mostrarte mujeres que vayan contigo, a qué te dedicas?"}
+_TEMA_LIGADO = {
+    # про возраст девушек, не «¿qué edad tienes tú?» (Ане) и не «mayores de edad» (ревью 2026-11-29)
+    "age": re.compile(r"qu[eé]\s+edades|qu[eé]\s+edad\s+tienen|cu[aá]ntos\s+a[nñ]os\s+tienen|"
+                      r"de\s+qu[eé]\s+edad(?:es)?\s+(?:son|hay)|\bj[oó]venes\b", re.IGNORECASE),
+    # «как это работает» про подбор, не «¿cómo funciona el pago / la llamada / el boleto?» (ревью 2026-11-29)
+    "profession": re.compile(r"c[oó]mo\s+funciona(?!\s+(?:el\s+|la\s+|lo\s+)?(?:pago|llamada|videollamada|boleto|evento|"
+                             r"transferencia|link|enlace))|qu[eé]\s+tipo\s+de\s+(?:mujer|chica)|c[oó]mo\s+(?:eligen|"
+                             r"escogen|seleccionan)|compatib|a\s+qui[eé]n(?:es)?\s+(?:me\s+)?presentan", re.IGNORECASE),
+}
+
+
+# просьба его данных и без «?» («cuéntame tu edad y a qué te dedicas.») — slots_preguntados без «?» её не видит
+_PIDE_DATO_RE = re.compile(r"\btu\s+edad\b|cu[aá]ntos\s+a[nñ]os\s+tienes|a\s+qu[eé]\s+te\s+dedicas|\b(?:eres|est[aá]s)\s+soltero|"
+                           r"plat[ií]came\s+(?:un\s+poco\s+)?de\s+ti|cu[eé]ntame\s+(?:un\s+poco\s+)?de\s+ti", re.IGNORECASE)
+
+
+def _es_pregunta(texto: str) -> bool:
+    """Явный вопрос: «?» или «¿» (has_q считает вопросом и «como tú digas», «es bueno» — ревью 2026-11-29)."""
+    return "?" in (texto or "") or "¿" in (texto or "")
+
+
+def _preguntas_desde_anketa(t: "Turno") -> int:
+    """Сколько его сообщений с вопросом с тех пор, как бот впервые спросил данные (вместе с этим сообщением)."""
+    prior = list(t.mem.get("prior") or [])
+    while prior and memory.autor(prior[-1]) == "lead":
+        prior.pop()          # его последние сообщения (этот залп, с пометками фото/голоса) — считаем как одно ниже
+    inicio = next((i for i, m in enumerate(prior) if memory.autor(m) in ("anna_bot", "anya_manual", "auto_saludo")
+                   and _pide_datos(m.get("text") or "", set(_DATOS))), None)
+    if inicio is None:
+        return 0
+    n = sum(1 for m in prior[inicio + 1:] if memory.autor(m) == "lead" and _es_pregunta(m.get("text") or ""))
+    return n + (1 if _es_pregunta(t.texto or "") else 0)
+
+
+def vuelta_al_embudo(t: "Turno", burbujas: list, sin_venta: bool) -> list:
+    """Добавить к ответу шаг обратно к анкете (Б — звонок, А — вопрос по связке) или вернуть ответ как есть."""
+    lead = t._lead_q()
+    if sin_venta or not burbujas or t.respuesta_lista or t.link or t.reserva or lead.get("videocall_event_id"):
+        return burbujas
+    if t.ruta == "evento" or lead.get("interest") == "event" or t.tipo() == "evento":
+        return burbujas
+    texto = t.texto or ""
+    if not _es_pregunta(texto) or _DESPIDE_RE.search(texto) or agente.quiso_llamada(t.mem, texto):
+        return burbujas                                   # просит звонок — недостающее спросит её правило
+    falta = [k for k in _DATOS if k in set(agente.faltan_datos(lead))]
+    if not falta or any(k in (t.mem.get("datos_turno") or {}) or k in t.datos for k in _DATOS):
+        return burbujas
+    if any(isinstance(b, str) and ("?" in b or _PIDE_DATO_RE.search(b) or _pide_datos(b, set(_DATOS)) or rag.pide_foto(b))
+           for b in burbujas):
+        return burbujas          # в ответе уже есть вопрос или просьба (данные, фото — и без «?») — второй не добавляем
+    salientes = " ".join(antirepeticion.normalizar(x) for x in rag._salientes(t.mem, 60))
+    veces = datos_pedidos_veces(t, set(falta))
+    # Б: три его вопроса с первой анкеты и ничего о себе — один раз за разговор; её правило «анкету не больше двух
+    # раз» в силе: звонок с анкетой — только если данные спрашивали не больше одного раза
+    if veces < 2 and antirepeticion.normalizar(LLAMADA_EMBUDO)[:40] not in salientes and _preguntas_desde_anketa(t) >= 3:
+        partes = [p for k, p in agenda._PARTES_ANKETA if k in falta]
+        return burbujas + [LLAMADA_EMBUDO + " ".join(partes)]
+    # А: вопрос по связке — не сразу после вопроса о данных (в двух прошлых ответах его не было) и не больше одного
+    # такого вопроса сверх её двух раз
+    if veces >= 3 or any(_pide_datos(b, set(falta)) for turno in (_turnos_bot(t.mem) or [])[:2] for b in turno):
+        return burbujas
+    for k in falta:
+        frase = _LIGADA.get(k)
+        if frase and _TEMA_LIGADO[k].search(texto) and antirepeticion.normalizar(frase)[:30] not in salientes:
+            return burbujas + [frase]
+    return burbujas
 
 
 # Живая проверка 2026-11-28: «y para ti que es lo mas importante en una pareja?» трижды за диалог (модель брала его из
@@ -2491,6 +2569,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     burb = sin_ligera_repetida(t, sin_para_que_fuera(t, burb))
     burb = await con_valor_evento(t, burb)
     burb = con_hecho_literal(t, burb)
+    burb = vuelta_al_embudo(t, burb, es_charla or es_saludo)   # вернуть к анкете: звонок или вопрос по связке
     if "precio_generico" in t.listos and any(re.search(r"6[,.]?000|boleto", b) for b in burb if isinstance(b, str)):
         # «сколько стоит» без контекста — как Аня, только ивент: цену подбора и «что интереснее» модель не добавляет
         # (живая проверка 2026-11-26: снова вышли обе цены)
