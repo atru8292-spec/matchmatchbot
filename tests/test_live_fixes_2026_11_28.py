@@ -121,3 +121,27 @@ def test_button_press_sends_video_without_photos():
     assert at.manda_fotos("¿qué hay en el evento?", False, True, {}) is True
     assert at.manda_fotos("🎉 El evento", True, True, {}) is True          # модель решила сама (спросил «что там»)
     assert at.manda_fotos("¿qué hay en el evento?", True, True, {"foto_enviada": True}) is False
+
+
+@pytest.mark.asyncio
+async def test_que_hay_adds_new_facts_and_drops_repeat(monkeypatch):
+    """«que hay en el evento?», когда «es una noche…» и «Van 30…» уже звучали: повтор убираем, добавляем новое."""
+    import knowledge
+    monkeypatch.setattr(at.interes, "evento_vigente", lambda settings: True)
+    dicho = ["Es una noche para conocer en persona a mujeres eslavas solteras que buscan una relación seria.",
+             "Van 30 mujeres eslavas solteras y 30 hombres solteros."]
+    monkeypatch.setattr(at, "_turnos_bot", lambda mem: [dicho])
+
+    async def recs():
+        return [{"id": "event_what", "contenido_es": dicho[0]}, {"id": "event_attendees", "contenido_es": dicho[1]},
+                {"id": "event_includes", "contenido_es": "Incluye bebida de bienvenida y botanas."},
+                {"id": "event_same_intention", "contenido_es": "Todos van con la misma intención: conocer a alguien."}]
+    monkeypatch.setattr(knowledge, "records", recs)
+    t = SimpleNamespace(ruta="evento", settings={}, texto="que hay en el evento?", mem={})
+    out = await at.con_valor_evento(t, ["es una noche para conocer en persona a mujeres eslavas solteras que buscan "
+                                        "una relación seria.", "y para ti que es lo mas importante en una pareja?"])
+    texto = " ".join(out).lower()
+    assert "es una noche" not in texto
+    assert "bebida de bienvenida" in texto and "misma intención" in texto
+    assert out[-1] == "y para ti que es lo mas importante en una pareja?"
+    assert at.manda_fotos("que hay en el evento?", False, False, {}) is True

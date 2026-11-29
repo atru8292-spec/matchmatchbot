@@ -832,15 +832,19 @@ def duda_evento(texto: str, ruta: str, ya: dict, settings: dict) -> tuple[list[s
     return ["claro, sin prisa 🤍"], {}
 
 
+# Что рассказать на вопрос про ивент: её факты по порядку, каждый — один раз за разговор
+VALOR_EVENTO = ("event_what", "event_attendees", "event_includes", "event_same_intention")
+_QUE_HAY_RE = re.compile(r"qu[eé]\s+(?:hay|incluye|se\s+hace)|c[oó]mo\s+es\b|de\s+qu[eé]\s+se\s+trata",
+                         re.IGNORECASE)
+
+
 async def con_valor_evento(t: "Turno", burbujas: list) -> list:
-    """Вопрос про ивент в ветке ивента: после даты и места — что там (ее факты из базы), если это еще не звучало."""
+    """Вопрос про ивент в ветке ивента: после даты и места — что там (ее факты из базы), то, что еще не звучало
+    (до двух фактов). Свой повтор уже сказанного факта модель не шлет (тест владелицы 2026-11-29: на «que hay en el
+    evento?» повторила «es una noche para conocer…» и больше ничего)."""
     if t.ruta != "evento" or not interes.evento_vigente(t.settings) or not burbujas:
         return burbujas
     if not (interes.pregunta_evento(t.texto or "") or _PREGUNTA_EVENTO_RE.search(t.texto or "")):
-        return burbujas
-    dicho = " ".join(x for turno in (_turnos_bot(t.mem) or []) for x in turno) + " " + \
-        " ".join(b for b in burbujas if isinstance(b, str))
-    if "mujeres eslavas solteras" in dicho.lower():
         return burbujas
     try:
         import knowledge
@@ -848,10 +852,28 @@ async def con_valor_evento(t: "Turno", burbujas: list) -> list:
     except Exception:
         logger.exception("agent: факты ивента не прочитались — без рассказа")
         return burbujas
-    partes = [(por_id.get(k) or {}).get("contenido_es") or "" for k in ("event_what", "event_attendees")]
-    valor = " ".join(p.strip() for p in partes if p.strip())
-    if not valor:
+    norm = antirepeticion.normalizar
+    antes = norm(" ".join(x for turno in (_turnos_bot(t.mem) or []) for x in turno))
+    hechos = [((por_id.get(k) or {}).get("contenido_es") or "").strip() for k in VALOR_EVENTO]
+    hechos = [h for h in hechos if h]
+    dichos = [h for h in hechos if norm(h)[:40] in antes]
+    # модель повторила факт, который уже звучал раньше, — этот пузырь (или предложение) убираем
+    if dichos:
+        limpias = []
+        for b in burbujas:
+            if not isinstance(b, str):
+                limpias.append(b)
+                continue
+            frases = [f for f in re.split(r"(?<=[.!?])\s+", b)
+                      if f.strip() and not any(norm(h)[:40] in norm(f) for h in dichos)]
+            if frases:
+                limpias.append(" ".join(frases))
+        burbujas = limpias or burbujas
+    ahora = norm(" ".join(b for b in burbujas if isinstance(b, str)))
+    nuevos = [h for h in hechos if h not in dichos and norm(h)[:40] not in ahora][:2]
+    if not nuevos:
         return burbujas
+    valor = " ".join(nuevos)
     # после даты и места; их нет в ответе модели (на кнопку «El evento» дату ставит код перед ним) — первым, до ее
     # вопроса «platicame de ti…» (было после вопроса: тест владелицы 2026-11-29)
     i = next((n + 1 for n, b in enumerate(burbujas) if isinstance(b, str)
@@ -938,7 +960,8 @@ def manda_fotos(texto: str, pide_modelo: bool, video: bool, ya: dict) -> bool:
     if ya.get("foto_enviada"):
         return False
     boton = (texto or "").strip() in tg_keyboards.INTEREST_LABELS
-    return pide_modelo or (video and not boton)
+    # «что там будет?» — рассказать и показать (владелица 2026-11-28), даже если видео уже было
+    return pide_modelo or (video and not boton) or bool(_QUE_HAY_RE.search(texto or ""))
 
 
 def pregunta_al_final(result: dict) -> None:
