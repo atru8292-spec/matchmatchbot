@@ -21,6 +21,7 @@ export function Sidebar({ active, onChange, className }: Props) {
       <li key={id}>
         <button
           onClick={() => onChange(id)}
+          data-tour={`nav-${id}`}
           aria-current={on ? "page" : undefined}
           className={cn(
             "flex w-full items-center gap-3 rounded-control px-3 font-medium transition-colors duration-150 ease-standard",

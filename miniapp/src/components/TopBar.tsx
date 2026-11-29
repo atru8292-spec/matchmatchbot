@@ -38,11 +38,11 @@ export function TopActions({ onNewLead, onAccount, userName }: { onNewLead: () =
   const t = useT();
   return (
     <>
-      <Button size="sm" variant="secondary" icon={<Plus size={16} />} onClick={onNewLead} className="max-sm:px-2.5" aria-label={t("nl.title")}>
+      <Button size="sm" variant="secondary" icon={<Plus size={16} />} onClick={onNewLead} className="max-sm:px-2.5" aria-label={t("nl.title")} data-tour="new-lead">
         <span className="max-sm:hidden">{t("top.newLead")}</span>
       </Button>
       {/* инструкция по CRM (2026-11-28): первый вход открывает ее сама, потом по этой кнопке */}
-      <button onClick={openTour} aria-label={t("tour.help")} title={t("tour.help")}
+      <button onClick={openTour} aria-label={t("tour.help")} title={t("tour.help")} data-tour="tour-help"
               className="grid h-9 w-9 shrink-0 place-items-center rounded-control text-muted hover:bg-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
         <CircleHelp size={19} />
       </button>

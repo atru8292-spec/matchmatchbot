@@ -13,6 +13,7 @@ import { useMediaQuery, WIDE } from "@/lib/useMediaQuery";
 import { useT } from "@/lib/i18n";
 import type { LeadDetail, LeadDuplicate, LeadMode, LeadPhoto, TimelineItem } from "@/lib/types";
 import { LeadSide, OwnerPicker } from "./LeadSide";
+import { useTourCardTab } from "@/features/tour/Tour";
 import { OutcomeDialog } from "@/features/calls/callUi";
 import { Timeline } from "./Timeline";
 
@@ -113,6 +114,7 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
   const phone = detail.phone;
   const key = ["lead", phone];
   const [tab, setTab] = useState<"chat" | "profile">("chat");
+  useTourCardTab(setTab);   // инструкция по CRM показывает «О нем» или переписку
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [outcomeOpen, setOutcomeOpen] = useState(false);
 
@@ -201,7 +203,7 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
 
   return (
     <>
-      <header className={cn("border-b border-line bg-paper", embedded ? "px-5 py-3" : "px-2 py-2")}>
+      <header data-tour="card-head" className={cn("border-b border-line bg-paper", embedded ? "px-5 py-3" : "px-2 py-2")}>
         <div className="flex items-center gap-3">
           {onBack && <BackButton onBack={onBack} />}
           {avatarUrl ? (
@@ -280,6 +282,7 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
           <div role="tablist" className="flex border-b border-line px-2">
             {([["chat", "card.tabChat"], ["profile", "card.tabProfile"]] as const).map(([id, labelKey]) => (
               <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+                      data-tour={id === "profile" ? "card-tab-profile" : undefined}
                       className={cn("relative h-11 px-4 text-[14px] font-medium transition-colors duration-150 ease-standard",
                                     tab === id ? "text-ink" : "text-muted hover:text-ink")}>
                 {t(labelKey)}
@@ -399,7 +402,7 @@ function Notice({ tone, text, icon, action }: { tone: "danger"; text: string; ic
 function ModeSwitch({ mode, disabled, onChange, full }: { mode: LeadMode; disabled?: boolean; onChange: (m: LeadMode) => void; full?: boolean }) {
   const t = useT();
   return (
-    <div role="radiogroup" aria-label={t("card.whoReplies")} className={cn("flex shrink-0 rounded-control bg-elevated p-0.5", full && "w-full")}>
+    <div role="radiogroup" aria-label={t("card.whoReplies")} data-tour="card-mode" className={cn("flex shrink-0 rounded-control bg-elevated p-0.5", full && "w-full")}>
       {([["auto", "card.modeBot", "card.modeBotHint"], ["manual", "card.modeMe", "card.modeMeHint"]] as const).map(([m, labelKey, hintKey]) => (
         <button key={m} role="radio" aria-checked={mode === m} disabled={disabled} onClick={() => onChange(m)} title={t(hintKey)}
                 className={cn(
@@ -435,7 +438,7 @@ function Menu({ isClient, stopped, onClient, onStop }: {
   const item = "flex h-10 w-full items-center gap-2.5 rounded-[0.5rem] px-3 text-left text-[14px] text-ink hover:bg-elevated";
   return (
     <div ref={ref} className="relative">
-      <button aria-label={t("nav.more")} aria-expanded={open} onClick={() => setOpen((o) => !o)}
+      <button aria-label={t("nav.more")} aria-expanded={open} onClick={() => setOpen((o) => !o)} data-tour="card-menu"
               className="grid h-9 w-9 place-items-center rounded-control text-muted hover:bg-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
         <MoreHorizontal size={20} />
       </button>
@@ -498,7 +501,7 @@ function Composer({ onSend, onNote, sending, autoMode }: {
     setText("");
   };
   return (
-    <div className="border-t border-line bg-surface" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
+    <div data-tour="composer" className="border-t border-line bg-surface" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
       <div className="flex gap-1 px-3 pt-2">
         {([["reply", "composer.reply"], ["note", "composer.note"]] as const).map(([m, labelKey]) => (
           <button key={m} onClick={() => setMode(m)} aria-pressed={mode === m}

@@ -326,7 +326,7 @@ export function UploadRecording({ phone, callAt, size = "sm", variant = "seconda
     <div className="flex flex-wrap items-center gap-3">
       <input ref={input} type="file" accept={ACCEPT} className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
       <Button variant={variant} size={size} icon={<Upload size={16} />} disabled={pct !== null}
-              onClick={() => input.current?.click()}>
+              onClick={() => input.current?.click()} data-tour="upload-rec">
         {label ?? t("upload.label")}
       </Button>
       {state}

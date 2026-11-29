@@ -23,6 +23,7 @@ export function TabBar({ active, onChange, className }: Props) {
             <li key={id} className="flex-1">
               <button
                 onClick={() => onChange(id)}
+                data-tour={`nav-${id}`}
                 aria-current={on ? "page" : undefined}
                 className={cn(
                   "flex h-14 w-full flex-col items-center justify-center gap-0.5 transition-colors duration-150 ease-standard",

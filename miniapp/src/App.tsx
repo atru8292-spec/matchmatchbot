@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { ALL_TABS, type TabId } from "@/components/nav";
 import { CallsScreen } from "@/features/calls/CallsScreen";
@@ -19,7 +19,7 @@ import { ScheduleScreen } from "@/features/schedule/ScheduleScreen";
 import { STEPS, Tour, tourSeen, useTourOpener } from "@/features/tour/Tour";
 import { initTelegram, applyColorScheme } from "@/lib/telegram";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchMe, UNAUTHORIZED_EVENT } from "@/lib/api";
+import { fetchLeads, fetchMe, UNAUTHORIZED_EVENT } from "@/lib/api";
 import { clearInvite, readInvite } from "@/lib/auth";
 import { LoginScreen, SetPasswordScreen } from "@/features/auth/LoginScreen";
 import { AccountScreen } from "@/features/auth/AccountScreen";
@@ -87,7 +87,7 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
   useEffect(() => {
     if (isTelegram) return;
     // «Назад» в браузере посреди инструкции: закрываем ее, иначе текст шага не совпадет с экраном
-    const onPop = () => { const l = readLocation(); setTabState(l.tab); setOpenPhoneState(l.lead); setTourStep(null); };
+    const onPop = () => { const l = readLocation(); setTabState(l.tab); setOpenPhoneState(l.lead); setTourStep(null); tourAt.current = null; };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [isTelegram]);
@@ -106,12 +106,32 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
     else history.pushState(null, "", url);
   };
 
-  // шаг инструкции открывает свой раздел (карточку лида, если была открыта, закрываем)
+  // Шаг инструкции открывает свой раздел. Шаги про карточку открывают лида: уже открытого (человек сам нажал)
+  // или первого из списка. Остальные шаги карточку закрывают.
+  const qc = useQueryClient();
+  const tourAt = useRef<number | null>(null);
+  tourAt.current = tourStep;
+  const openRef = useRef<string | null>(openPhone);
+  openRef.current = openPhone;
   const tourGo = (n: number) => {
     setTourStep(n);
-    go(STEPS[n].tab, null, true);
+    tourAt.current = n;
+    const st = STEPS[n];
+    if (!st.lead) { go(st.tab, null, true); return; }
+    if (openPhone) { go(st.tab, openPhone, true); return; }
+    go(st.tab, null, true);
+    openRef.current = null;
+    // для показа берем обычного лида: не клиента агентства и с ботом (у остановленного нет переключателя «Кто отвечает»)
+    qc.fetchQuery({ queryKey: ["tourLead"], queryFn: () => fetchLeads({ limit: 20 }), staleTime: 60_000 })
+      .then((page) => {
+        const pick = page.leads.find((l) => !l.isClient && l.mode === "auto") ?? page.leads[0];
+        // пока грузилось, человек мог уйти на другой шаг, закрыть инструкцию или сам открыть лида
+        if (pick && tourAt.current === n && openRef.current === null) go(st.tab, pick.phone, true);
+      })
+      .catch(() => { /* лидов не загрузилось: шаг покажет текст без карточки */ });
   };
   useTourOpener(() => tourGo(0));
+  const closeTour = () => { setTourStep(null); tourAt.current = null; };
 
   // Открыть лида, не уходя со страницы: на компьютере — панелью справа поверх текущего раздела
   // (в «Лидах» — рядом со списком), на телефоне — на весь экран. Как превью записи в HubSpot/Luma.
@@ -120,7 +140,12 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
   const setTab = (t: TabId) => go(t, desktop && t === "leads" ? openPhone : null);
 
   if (openPhone && !desktop) {
-    return <LeadCard phone={openPhone} onBack={closeLead} />;
+    return (
+      <>
+        <LeadCard phone={openPhone} onBack={closeLead} />
+        {tourStep !== null && <Tour step={tourStep} onStep={tourGo} onClose={closeTour} noTabBar />}
+      </>
+    );
   }
 
   const leadsDesktop = desktop && tab === "leads";
@@ -129,7 +154,7 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
     <AppShell active={tab} onTabChange={setTab} userName={userName} fullBleed={bleed} wide={["stats", "today", "event", "calls", "clients"].includes(tab)}
               onOpenLead={openLead} onNewLead={() => setNewLead(true)}>
       <NewLeadDialog open={newLead} onOpenChange={setNewLead} onOpenLead={openLead} />
-      {tourStep !== null && <Tour step={tourStep} onStep={tourGo} onClose={() => setTourStep(null)} left={desktop && !!openPhone} />}
+      {tourStep !== null && <Tour step={tourStep} onStep={tourGo} onClose={closeTour} left={desktop && !!openPhone} />}
       {desktop && !leadsDesktop && openPhone && <LeadDrawer phone={openPhone} onClose={closeLead} />}
       {leadsDesktop ? (
         <LeadsWorkspace openPhone={openPhone} onOpen={openLead} onClose={closeLead} userName={userName}

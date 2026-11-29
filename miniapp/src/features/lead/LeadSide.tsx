@@ -19,7 +19,7 @@ const TEAM = HANDLERS;   // кто ведёт: Аня и Рита (lib/team.ts)
 // сделки. «Кто ведет», телефон и «Написать» в шапке (UX-ревью 2026-11-27: колонка помещается без прокрутки).
 export function LeadSide({ lead, roomy, showOwner }: { lead: LeadDetail; roomy?: boolean; showOwner?: boolean }) {
   return (
-    <div className="space-y-5">
+    <div data-tour="card-side" className="space-y-5">
       <LeadAbout lead={lead} defaultOpen={roomy} />
       <CallBlock lead={lead} />
       <TasksBlock lead={lead} />
