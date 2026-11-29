@@ -688,6 +688,37 @@ _DETALLES_LLAMADA_RE = re.compile(r"[^.!?]*\b(?:detalles|m[aá]s)\b[^.!?]*\bllam
                                   r"[^.!?]*\bllamada\b[^.!?]*\b(?:detalles|m[aá]s)\b[^.!?]*[.!?]?\s*", re.IGNORECASE)
 
 
+def con_hecho_idioma(t: "Turno", burbujas: list) -> list:
+    """Вопрос про язык: её факт дословно, своих фраз про язык модель не добавляет («hablamos español» — про нас, не
+    про девушек; «todas hablan inglés» — без факта). Остальное в ответе остается."""
+    hecho = next((t.listos[k][0] for k in HECHO_IDIOMA.values() if t.listos.get(k)), None)
+    if not hecho:
+        return burbujas
+    lengua = re.compile(r"espa[nñ]ol|ingl[eé]s|\bruso\b|idioma|\bhabla", re.IGNORECASE)
+    norm = antirepeticion.normalizar
+    clave = norm(hecho)[:40]
+    out, puesto = [], False
+    for b in burbujas:
+        if not isinstance(b, str):
+            out.append(b)
+            continue
+        frases = [f for f in re.split(r"(?<=[.!?])\s+", b) if f.strip()]
+        if clave in norm(b):
+            # факт модель вставила сама — рядом её фразы про язык («si, hablamos español») убираем (прогон 2026-11-29)
+            puesto = True
+            out.append(" ".join(f for f in frases if not lengua.search(f) or norm(f)[:30] in norm(hecho)))
+            continue
+        quedan = [f for f in frases if not lengua.search(f)]
+        if len(quedan) < len(frases) and not puesto:
+            out.append(hecho)
+            puesto = True
+        if quedan:
+            out.append(" ".join(quedan))
+    if not puesto:
+        out.insert(0, hecho)
+    return out
+
+
 def con_hecho_literal(t: "Turno", burbujas: list) -> list:
     """«Где живут»: модель обрезала факт (10,000 и подбор) и отсылала «детали на звонке» — тогда кодом ее факт целиком
     вместо пузыря про то, где живут; отсылку к звонку убираем (вопрос шага остается)."""
@@ -708,12 +739,21 @@ def con_hecho_literal(t: "Turno", burbujas: list) -> list:
     return out
 
 
+# вопрос про язык девушек (живой прогон 2026-11-29: «¿hablan español?» → «si, hablamos español» — про себя, а не про них)
+_IDIOMA_RE = re.compile(r"\bhabla(?:n)?\s+(?:espa[nñ]ol|ingl[eé]s|ruso)|\bidioma|\bno\s+hablo\s+(?:ruso|ingl[eé]s)|"
+                        r"c[oó]mo\s+nos\s+(?:vamos\s+a\s+)?comunica|(?:saber|aprender)\s+ruso", re.IGNORECASE)
+# её решение 2026-11-03: язык в агентстве — agency_women_language, на ивенте — event_women_language, каждый в своей ветке
+HECHO_IDIOMA = {"agencia": "agency_women_language", "evento": "event_women_language"}
+
+
 async def textos_de_base(texto: str, tipo: str) -> dict:
-    """Факты агентства дословно на «где живут» и «сколько лет» (не в ветке ивента: там свои факты)."""
-    if tipo == "evento":
-        return {}
-    claves = [k for k, rx in (("agency_women_location", _DONDE_VIVEN_RE), ("agency_women_ages", _EDADES_RE))
-              if rx.search(texto or "")]
+    """Факты дословно: агентство — «где живут», «сколько лет», язык; ивент — язык (остальное у ивента своё)."""
+    rama = "evento" if tipo == "evento" else "agencia"
+    claves = [] if tipo == "evento" else \
+        [k for k, rx in (("agency_women_location", _DONDE_VIVEN_RE), ("agency_women_ages", _EDADES_RE))
+         if rx.search(texto or "")]
+    if _IDIOMA_RE.search(texto or ""):
+        claves.append(HECHO_IDIOMA[rama])
     if not claves:
         return {}
     try:
@@ -1268,6 +1308,42 @@ def difiere_a_llamada(b: str) -> bool:
     return bool(LLAMADA_DIFIERE_RE.search(b or ""))
 
 
+def eco_tras_si(t: "Turno", b: str) -> bool:
+    """Он ответил коротко («ok», «sí», «va»), а пузырь пересказывает прошлое сообщение бота (живой прогон 2026-11-29:
+    на «ok» повторил «no tenemos catálogo… te muestro perfiles»)."""
+    if not isinstance(b, str) or not _RESPUESTA_CORTA_RE.match((t.texto or "").strip()):
+        return False
+    limpio = lambda x: {w.strip(".,;:!?¿¡…'\"") for w in _palabras(x)} - {""}      # noqa: E731
+    pb = limpio(b)
+    if len(pb) < 4:
+        return False
+    return any(len(pb & limpio(x)) >= 0.5 * len(pb) for x in (_turnos_bot(t.mem) or [[]])[0])
+
+
+_SI_CORTO_RE = re.compile(r"^\W*(?:s[ií]+|sip|claro|va|dale|perfecto|de\s+acuerdo|listo|sale|por\s+supuesto|ok|okay|"
+                          r"me\s+parece|esta\s+bien|est[aá]\s+bien|bueno)\W*$", re.IGNORECASE)
+
+
+def catalogo_si(t: "Turno") -> list[str] | None:
+    """Её «no manejamos un catalogo… Que te parece si te enseño los perfiles…» — он согласился («ok», «sí»): её
+    следующий шаг дословно, без модели (живой прогон 2026-11-29: на «ok» модель пересказала каталог своими словами).
+    Нет данных — недостающее с причиной; нет фото — её просьба о фото; всё есть — её «estas disponible…?»."""
+    if not _SI_CORTO_RE.match((t.texto or "").strip()):
+        return None
+    clave = antirepeticion.normalizar(servicio.CATALOGO)[:50]
+    if not any(clave in antirepeticion.normalizar(x) for x in (_turnos_bot(t.mem) or [[]])[0]):
+        return None
+    lead = t._lead_q()
+    if lead.get("videocall_event_id"):
+        return None
+    falta = [k for k in _DATOS if k in set(agente.faltan_datos(lead))]
+    if falta:
+        return ["para enseñártelos, " + " ".join(p for k, p in agenda._PARTES_ANKETA if k in falta)]
+    if not lead.get("photo_received"):
+        return [servicio.FOTOS]
+    return [servicio.CATALOGO_LLAMADA]
+
+
 def _tono_turno(t: "Turno", propios: list[str]) -> list[str]:
     """Роботное из прогонов (задача 3 владелицы 2026-11-03): «jaja gracias» без комплимента, «¿cómo estás?» без ответа,
     её приветствие своими словами второй раз, «обсудим на звонке» чаще раза в три ответа."""
@@ -1287,6 +1363,10 @@ def _tono_turno(t: "Turno", propios: list[str]) -> list[str]:
             notas.append(f"Ya te presentaste (agencia, mujeres de Rusia, Ucrania y Bielorrusia…): no lo repitas con otras "
                          f"palabras: «{b[:80]}». Contesta lo que preguntó.")
             break
+    eco = [b for b in propios if eco_tras_si(t, b)]
+    if eco:
+        notas.append(f"Te contestó «{texto.strip()[:20]}» a lo que le dijiste: no le repitas lo mismo ({eco[0][:80]}). "
+                     "Tómalo como un sí y sigue con el paso que falta, corto.")
     if _OBJECION_RE.search(texto) and any(re.search(r"\bllamada\b", b, re.IGNORECASE) for b in propios):
         notas.append("Ante una duda no lo mandes a la llamada: reconócelo corto, un dato si lo hay y un paso ligero.")
     if re.search(r"\bc[oó]mo\s+funciona", texto, re.IGNORECASE) and any(difiere_a_llamada(b) for b in propios):
@@ -2234,6 +2314,10 @@ async def preparar(t: Turno) -> dict:
         except Exception:
             logger.exception("agent: данные звонка заранее не получились — модель вызовет enviar_link")
     if not t.respuesta_lista:
+        paso_cat = catalogo_si(t)
+        if paso_cat:
+            t.respuesta_lista = paso_cat
+    if not t.respuesta_lista:
         # Ивент: пришли фото, анкета полная, на звонок не звали и ссылку не давали — её тексты дословно и по порядку,
         # без модели (владелица 2026-11-29: «сначала спасибо за фото, тут ссылка на билет, и следом отдельно про
         # звонок»; модель склеивала и путала порядок). Дальше на его ответ — снова модель, своими словами.
@@ -2569,6 +2653,10 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     burb = sin_ligera_repetida(t, sin_para_que_fuera(t, burb))
     burb = await con_valor_evento(t, burb)
     burb = con_hecho_literal(t, burb)
+    burb = con_hecho_idioma(t, burb)
+    # страховка: самопроверка не убрала пересказ прошлого на «ok» — пузырь не шлем (её тексты дословно не трогаем)
+    literales_eco = {x for ts in _textos().values() for x in ts} | set(t.suyos)
+    burb = [b for b in burb if b in literales_eco or not eco_tras_si(t, b)]   # пусто — на «ok» молчим, это нормально
     burb = vuelta_al_embudo(t, burb, es_charla or es_saludo)   # вернуть к анкете: звонок или вопрос по связке
     if "precio_generico" in t.listos and any(re.search(r"6[,.]?000|boleto", b) for b in burb if isinstance(b, str)):
         # «сколько стоит» без контекста — как Аня, только ивент: цену подбора и «что интереснее» модель не добавляет

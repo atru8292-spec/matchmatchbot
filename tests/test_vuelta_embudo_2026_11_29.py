@@ -116,3 +116,56 @@ def test_review_fixes():
     assert at.vuelta_al_embudo(_t("¿qué edad tienes tú?", h4), ["jaja secreto."], False) == ["jaja secreto."]
     assert at.vuelta_al_embudo(_t("¿y qué edad tienen las chicas?", h4), ["de 25 a 45."], False)[-1] == at._LIGADA["age"]
     assert "perfil" not in " ".join(at._LIGADA.values())
+
+
+# ── язык девушек и эхо на «ok» (живой прогон 2026-11-29) ──
+import pytest  # noqa: E402
+
+AG_IDIOMA = "Podemos encontrarte a una chica que te quede bien en todo, también en el idioma."
+EV_IDIOMA = "La mayoría de las chicas que van al evento habla otros idiomas además del ruso, como inglés o español."
+
+
+@pytest.mark.asyncio
+async def test_language_fact_by_branch(monkeypatch):
+    import knowledge
+
+    async def recs():
+        return [{"id": "agency_women_language", "contenido_es": AG_IDIOMA},
+                {"id": "event_women_language", "contenido_es": EV_IDIOMA}]
+    monkeypatch.setattr(knowledge, "records", recs)
+    assert await at.textos_de_base("¿hablan español?", "agencia") == {"agency_women_language": [AG_IDIOMA]}
+    assert await at.textos_de_base("¿hablan español?", "sin_definir") == {"agency_women_language": [AG_IDIOMA]}
+    assert await at.textos_de_base("¿las chicas hablan inglés?", "evento") == {"event_women_language": [EV_IDIOMA]}
+    assert await at.textos_de_base("¿de qué países son?", "agencia") == {}
+
+
+def test_language_fact_replaces_model_claim():
+    t = SimpleNamespace(listos={"agency_women_language": [AG_IDIOMA]})
+    out = at.con_hecho_idioma(t, ["si, hablamos español. te buscamos a alguien que te quede bien. eres soltero?"])
+    assert out[0] == AG_IDIOMA and "hablamos" not in " ".join(out).lower()
+    assert out[-1].endswith("eres soltero?")
+    # факт уже в пузыре модели, а перед ним её «si, hablamos español» (живой прогон 2026-11-29)
+    out = at.con_hecho_idioma(t, ["si, hablamos español. " + AG_IDIOMA + " eres soltero?"])
+    assert out == [AG_IDIOMA + " eres soltero?"]
+    t2 = SimpleNamespace(listos={})
+    assert at.con_hecho_idioma(t2, ["x"]) == ["x"]
+
+
+def test_echo_after_ok_detected():
+    prev = "Ya te dije que buscamos según lo que tú prefieres y que te presento mujeres que van contigo."
+    t = _t("ok", ANK + [("lead", "¿cómo eligen?"), ("anna", prev)])
+    assert at.eco_tras_si(t, "como te dije, buscamos según lo que prefieres y te presento mujeres que van contigo.")
+    assert not at.eco_tras_si(t, "va! para enseñártelos, cuántos años tienes?")
+    t2 = _t("¿y cuánto cuesta?", ANK + [("lead", "¿cómo eligen?"), ("anna", prev)])
+    assert not at.eco_tras_si(t2, "buscamos según lo que prefieres y te presento mujeres que van contigo.")
+
+
+def test_ok_after_catalog_gives_her_next_step():
+    h = ANK + [("lead", "¿tienen fotos de ellas?"), ("anna", servicio.CATALOGO)]
+    assert at.catalogo_si(_t("ok", h)) == ["para enseñártelos, eres soltero? tu edad? a que te dedicas?"]
+    assert at.catalogo_si(_t("sí, va", h)) is None                # не одно слово — отвечает модель
+    assert at.catalogo_si(_t("ok", h, {"is_single": True, "age": 40, "profession": "x"})) == [servicio.FOTOS]
+    todo = {"is_single": True, "age": 40, "profession": "x", "photo_received": True}
+    assert at.catalogo_si(_t("dale", h, todo)) == [servicio.CATALOGO_LLAMADA]
+    assert at.catalogo_si(_t("no", h)) is None
+    assert at.catalogo_si(_t("ok", ANK)) is None                  # прошлый ответ — не её каталог
