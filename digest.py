@@ -3,7 +3,7 @@
 Каждое утро с 8:00 по Мехико, один раз в день, в личный чат ботом «Лиды»:
 - Рите — её день: звонки на сегодня, задачи на сегодня и просроченные, кто из её лидов ждет ответа.
   Пустой день — сообщения нет.
-- Ане — её день (и сколько фото или Instagram ждут проверки) и итоги вчера (новые лиды, звонки, покупки, деньги,
+- Ане — её звонки, кто ждет ответа, сколько фото или Instagram ждут проверки (без задач) и итоги вчера (новые лиды, звонки, покупки, деньги,
   откуда пришли, команда сегодня) одним сообщением, каждый день.
 1-го числа Ане — итоги прошлого месяца со ссылкой на отчет. Арине (разработка) утренних сводок нет (2026-11-29).
 
@@ -66,12 +66,17 @@ async def _labels() -> dict[str, str]:
     return {x["code"]: x["label"] for x in await lead_links.get_links()}
 
 
+# Ане задачи в сводке не нужны (владелица 2026-11-29: «Ане не надо задачи, только алерты и важное»)
+SIN_TAREAS = frozenset({PHOTOS_BY})
+
+
 async def person_text(name: str, today: date) -> str | None:
     """Утро человека из команды. Ничего нет — None (не пишем)."""
     start, end = _bounds(today)
     calls = [c for c in await db.digest_calls(start, end) if (c.get("assignee") or c.get("owner")) == name]
-    t_today = await db.list_tasks("today", start, end, assignee=name)
-    t_over = await db.list_tasks("overdue", start, end, assignee=name)
+    con_tareas = name not in SIN_TAREAS
+    t_today = await db.list_tasks("today", start, end, assignee=name) if con_tareas else []
+    t_over = await db.list_tasks("overdue", start, end, assignee=name) if con_tareas else []
     waiting = (await db.list_leads_page(waiting=True, owner=name, limit=1))["total"]
     photos = await db.photo_review_count() if name == PHOTOS_BY else 0   # фото проверяет Аня
     if not (calls or t_today or t_over or waiting or photos):

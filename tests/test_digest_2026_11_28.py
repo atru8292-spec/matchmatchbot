@@ -64,7 +64,8 @@ async def test_anya_gets_her_day(env):
     t = await digest.person_text("Аня", TODAY)
     assert t.startswith("☀️ Аня, доброе утро! План на 3 декабря")
     assert "10:00 Juan" in t and "16:30 Luis" not in t                  # звонок Риты — не ей
-    assert "Отправить договор, Juan" in t and "Перезвонить, Pedro (с 30 ноября)" in t
+    # 2026-11-29 (владелица): Ане задачи не нужны — только звонки, ответы, фото и итоги
+    assert "Задачи" not in t and "Просрочено" not in t and "Отправить договор" not in t
     assert "Ждут твоего ответа: 2" in t and "Ждут проверки фото или Instagram: 1" in t
 
 
