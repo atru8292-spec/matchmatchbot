@@ -232,6 +232,24 @@ class TestRunEventReminders:
         # FOMO: T-1 прикрепляет фото с датой этого ивента (дедуп вар. B)
         ph.assert_awaited_once_with("wa_1", event_date="2026-08-15")
 
+    async def test_t_minus_1_photos_only_unpaid(self, monkeypatch):
+        """T-1 (владелица 2026-11-29): напоминание всем, фото прошлых ивентов только неоплатившим."""
+        monkeypatch.setattr(db, "get_settings", AsyncMock(return_value=_event_settings()))
+        monkeypatch.setattr(db, "get_scenario_template", AsyncMock(return_value="mañana [event_time]"))
+        monkeypatch.setattr(db, "event_recipients", AsyncMock(return_value=[
+            {"phone": "wa_paid", "whatsapp_name": None, "name": None, "funnel_stage": "event_attended"},
+            {"phone": "wa_client", "whatsapp_name": None, "name": None, "funnel_stage": "client_agency"},
+            {"phone": "wa_unpaid", "whatsapp_name": None, "name": None, "funnel_stage": "qualified"}]))
+        monkeypatch.setattr(db, "event_reminder_sent", AsyncMock(return_value=False))
+        monkeypatch.setattr(db, "log_event_reminder", AsyncMock())
+        monkeypatch.setattr(scheduler, "_lead_pause", AsyncMock())
+        send = AsyncMock(return_value=1); monkeypatch.setattr(sender, "send", send)
+        ph = AsyncMock(); monkeypatch.setattr(scheduler.actions, "send_event_photos", ph)
+        n = await scheduler.run_event_reminders(now=_noon_cdmx(date(2026, 8, 14)))  # за день
+        assert n == 3
+        assert [c.args[0] for c in send.await_args_list] == ["wa_paid", "wa_client", "wa_unpaid"]
+        ph.assert_awaited_once_with("wa_unpaid", event_date="2026-08-15")
+
     async def test_day_of_unpaid_uses_54_with_link(self, monkeypatch):
         """День ивента, неоплативший (обычная стадия) → Шаблон B (#54), ссылка разрешена."""
         monkeypatch.setattr(db, "get_settings", AsyncMock(return_value=_event_settings()))

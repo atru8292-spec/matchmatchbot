@@ -236,9 +236,10 @@ async def run_event_reminders(now: datetime | None = None) -> int:
     if today > event_date + timedelta(days=1):
         return 0
     if today == event_date - timedelta(days=1):
-        # T-1: разогрев + FOMO-фото атмосферы прошлых ивентов.
+        # T-1: напоминание всем; фото атмосферы прошлых ивентов только неоплатившим (владелица 2026-11-29:
+        # «оплатившим только напоминание, время и адрес, без фото»)
         return await _send_event_batch("remind_1d", REMIND_1D_SCENARIO, s, date_str,
-                                       attach_photos=True)
+                                       attach_photos=True, photos_unpaid_only=True)
     if today == event_date:
         return await _send_event_daytime(s, date_str)
     if today == event_date + timedelta(days=1):
@@ -255,7 +256,8 @@ async def run_event_reminders(now: datetime | None = None) -> int:
 
 async def _send_event_batch(kind: str, scenario_id: int, settings_map: dict,
                             date_str: str, attach_photos: bool = False,
-                            only_stages: list[str] | None = None) -> int:
+                            only_stages: list[str] | None = None,
+                            photos_unpaid_only: bool = False) -> int:
     tmpl = await db.get_scenario_template(scenario_id)
     if not tmpl:
         logger.error("event reminder: нет template сценария %s", scenario_id)
@@ -283,7 +285,7 @@ async def _send_event_batch(kind: str, scenario_id: int, settings_map: dict,
                 continue  # Wazzup не принял — не логируем маркер, повторим на след. тике
             await db.log_event_reminder(phone, kind, date_str)
             sent += 1
-            if attach_photos:
+            if attach_photos and not (photos_unpaid_only and ld.get("funnel_stage") in PAID_STAGES):
                 # FOMO: фото атмосферы после текста. Дедуп по дате ивента (вар. B) — не
                 # повторяем этому лиду в рамках этого ивента. Сбой не роняет напоминание.
                 try:
