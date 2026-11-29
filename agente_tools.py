@@ -852,8 +852,10 @@ async def con_valor_evento(t: "Turno", burbujas: list) -> list:
     valor = " ".join(p.strip() for p in partes if p.strip())
     if not valor:
         return burbujas
+    # после даты и места; их нет в ответе модели (на кнопку «El evento» дату ставит код перед ним) — первым, до ее
+    # вопроса «platicame de ti…» (было после вопроса: тест владелицы 2026-11-29)
     i = next((n + 1 for n, b in enumerate(burbujas) if isinstance(b, str)
-              and re.search(r"\d|diciembre|enero|cdmx|canc[uú]n", b, re.IGNORECASE)), 1)
+              and re.search(r"\d|diciembre|enero|cdmx|canc[uú]n", b, re.IGNORECASE)), 0)
     return burbujas[:i] + [valor] + burbujas[i:]
 
 
@@ -927,6 +929,16 @@ def sin_pagina_sin_link(mensajes: list) -> list:
 
 
 _FRASE_RE = re.compile(r"(?<=[.!?])\s+|(?<=[\U0001F300-\U0001FAFF☀-➿❤️])\s+")
+
+
+def manda_fotos(texto: str, pide_modelo: bool, video: bool, ya: dict) -> bool:
+    """Слать ли фото прошлых ивентов в этом ответе. Модель решила сама — да. С первым видео — тоже, когда он сам
+    спросил про ивент (2026-11-28); на нажатие кнопки «El evento» только видео (владелица 2026-11-29: «зачем фото
+    кинул»). Уже слали — нет."""
+    if ya.get("foto_enviada"):
+        return False
+    boton = (texto or "").strip() in tg_keyboards.INTEREST_LABELS
+    return pide_modelo or (video and not boton)
 
 
 def pregunta_al_final(result: dict) -> None:
@@ -2492,8 +2504,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     if interes.evento_vigente(settings):
         if not ya.get("video_enviado") and out.get("video_evento"):
             result["send_event_video"] = True
-        if not ya.get("foto_enviada") and (out.get("foto_evento") or result.get("send_event_video")):
-            result["send_event_photo"] = True              # с первым видео — и фото прошлых ивентов (2026-11-28)
+        if manda_fotos(texto, bool(out.get("foto_evento")), bool(result.get("send_event_video")), ya):
+            result["send_event_photo"] = True
         await rag._attach_media_captions(result, lead)
     pregunta_al_final(result)
     return result

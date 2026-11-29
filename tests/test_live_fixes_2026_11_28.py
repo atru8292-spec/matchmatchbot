@@ -95,3 +95,29 @@ def test_where_they_live_uses_full_fact():
     assert out[0] == hecho and out[1] == "eres soltero?" and not any("llamada" in x for x in out)
     assert at.con_hecho_literal(t, [hecho]) == [hecho]                      # уже целиком — не трогаем
     assert at.con_hecho_literal(SimpleNamespace(listos={}), ["x"]) == ["x"]
+
+
+@pytest.mark.asyncio
+async def test_event_value_before_question_on_button(monkeypatch):
+    """Кнопка «El evento»: дату ставит код до ответа модели, в ответе модели только вопрос — факт про ивент идет
+    первым, вопрос последним (тест владелицы 2026-11-29: «Van 30…» пришло после «platicame de ti…»)."""
+    import knowledge
+    monkeypatch.setattr(at.interes, "evento_vigente", lambda settings: True)
+    monkeypatch.setattr(at, "_turnos_bot", lambda mem: [])
+
+    async def recs():
+        return [{"id": "event_what", "contenido_es": "Es una noche para conocer en persona a mujeres eslavas solteras."},
+                {"id": "event_attendees", "contenido_es": "Van 30 mujeres eslavas solteras y 30 hombres solteros."}]
+    monkeypatch.setattr(knowledge, "records", recs)
+    t = SimpleNamespace(ruta="evento", settings={}, texto="🎉 El evento", mem={})
+    pregunta = "platicame de ti - como te llamas, eres soltero? tu edad? a que te dedicas?"
+    out = await at.con_valor_evento(t, [pregunta])
+    assert "30 mujeres" in out[0] and out[-1] == pregunta
+
+
+def test_button_press_sends_video_without_photos():
+    """На кнопку «El evento» с первым видео фото не шлем; на вопрос про ивент — шлем; уже слали — нет."""
+    assert at.manda_fotos("🎉 El evento", False, True, {}) is False
+    assert at.manda_fotos("¿qué hay en el evento?", False, True, {}) is True
+    assert at.manda_fotos("🎉 El evento", True, True, {}) is True          # модель решила сама (спросил «что там»)
+    assert at.manda_fotos("¿qué hay en el evento?", True, True, {"foto_enviada": True}) is False
