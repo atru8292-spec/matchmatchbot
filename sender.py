@@ -47,8 +47,19 @@ MEDIA_MIN_DELAY = 0.5
 MEDIA_MAX_DELAY = 1.2
 
 
-def compute_delay(text: str) -> float:
-    """Антибан-задержка перед сообщением (сек): clamp(len/25, 2, 8) + рандом 1.5-3.5."""
+# Telegram (владелица 2026-11-29: «очень долго отвечает»): антибан WhatsApp тут не нужен — «печатает» короче:
+# clamp(len/40, 1, 4) + рандом 0.5-1.5 → 1.5-5.5 с на пузырь (WhatsApp: 3.5-11.5 с, как было)
+TG_CHARS_PER_SEC = 40.0
+TG_MIN_DELAY, TG_MAX_DELAY = 1.0, 4.0
+TG_RANDOM_MIN, TG_RANDOM_MAX = 0.5, 1.5
+
+
+def compute_delay(text: str, tg: bool = False) -> float:
+    """Пауза перед сообщением (сек). WhatsApp — антибан: clamp(len/25, 2, 8) + рандом 1.5-3.5.
+    Telegram — короче: clamp(len/40, 1, 4) + рандом 0.5-1.5."""
+    if tg:
+        base = max(TG_MIN_DELAY, min(TG_MAX_DELAY, len(text or "") / TG_CHARS_PER_SEC))
+        return round((base + random.uniform(TG_RANDOM_MIN, TG_RANDOM_MAX)) * 10) / 10
     base = len(text or "") / CHARS_PER_SEC
     base = max(MIN_DELAY, min(MAX_DELAY, base))
     total = base + random.uniform(RANDOM_MIN, RANDOM_MAX)
@@ -654,7 +665,7 @@ async def send(phone: str, messages: list, allow_repeat_links: bool = False,
     # клавиатура Telegram к последнему сообщению; без своей — убрать оставшуюся открытой
     markup = tg_keyboards.for_send(phone, keyboard)
     for i, text in enumerate(bubbles):
-        await _pause(phone, compute_delay(text))
+        await _pause(phone, compute_delay(text, tg=is_tg(phone)))
         # Лид написал ещё раз, пока бот отвечал: устаревшие пузыри не шлём, уже ушедшие —
         # в истории; новый разбор возьмёт их в память (решение владелицы 2026-10-23).
         if interrupted():

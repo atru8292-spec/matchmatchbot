@@ -784,7 +784,7 @@ async def send_manual_message(phone: str, body: MessageIn, user: dict = Depends(
                 took_over = True
         # реальная отправка: антибан-пауза + Wazzup через sender.py
         chat_id = p.replace("wa_", "", 1)
-        await asyncio.sleep(sender.compute_delay(text))
+        await asyncio.sleep(sender.compute_delay(text, tg=is_tg(p)))   # Telegram — короче (2026-11-29)
         delivered = await sender.send_one(chat_id, text)
         msg = await db.save_manual_message(p, text, delivered, by=_team_name(user))
     except HTTPException:
@@ -1481,7 +1481,7 @@ async def day_of_send(body: DayOfSendIn, user: dict = Depends(require_admin)) ->
             chat_id = phone.replace("wa_", "", 1)
             delivered_any = False
             for b in bubbles:
-                await asyncio.sleep(sender.compute_delay(b))
+                await asyncio.sleep(sender.compute_delay(b, tg=is_tg(phone)))
                 ok = await sender.send_one(chat_id, b)
                 await db.save_manual_message(phone, b, ok)
                 delivered_any = delivered_any or ok

@@ -259,7 +259,7 @@ async def test_race_new_message_stops_stale_reply(monkeypatch):
     новый проход разбирает новое сообщение (одна обработка на лида одновременно)."""
     sent: list[str] = []
     passes: list[int] = []
-    monkeypatch.setattr(sender, "compute_delay", lambda t: 0)
+    monkeypatch.setattr(sender, "compute_delay", lambda t, tg=False: 0)
     monkeypatch.setattr(sender, "render_bubbles", AsyncMock(side_effect=lambda m, p, a: list(m)))
     monkeypatch.setattr(db, "save_outbound", AsyncMock())
 

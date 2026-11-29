@@ -150,11 +150,12 @@ class TestSend:
         monkeypatch.setattr(tg_channel, "send_typing", typing)
         monkeypatch.setattr(sender.asyncio, "sleep", AsyncMock())
         monkeypatch.setattr(db, "save_outbound", AsyncMock())
-        monkeypatch.setattr(sender.random, "uniform", lambda a, b: 3.0)  # пауза 5 с → 2 «печатает»
+        monkeypatch.setattr(sender.random, "uniform", lambda a, b: 3.0)
         n = await sender.send("tg_777", ["Hola guapo", "¿Cómo estás?"])
         assert n == 2
         assert [c.args[0] for c in one.await_args_list] == ["tg_777", "tg_777"]
-        assert typing.await_count >= 4
+        # «печатает» перед каждым пузырём (пауза в Telegram короче с 2026-11-29 — одно обновление на пузырь)
+        assert typing.await_count >= 2
 
     async def test_wa_no_typing(self, monkeypatch):
         monkeypatch.setattr(sender, "send_one", AsyncMock(return_value=True))

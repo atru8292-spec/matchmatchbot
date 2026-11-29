@@ -426,7 +426,7 @@ class TestSendMessage:
     @pytest.fixture(autouse=True)
     def _no_sleep(self, monkeypatch):
         # не ждём реальную антибан-задержку в тестах
-        monkeypatch.setattr(sender, "compute_delay", lambda t: 0)
+        monkeypatch.setattr(sender, "compute_delay", lambda t, tg=False: 0)
 
     def test_send_from_auto_takes_over(self, client, monkeypatch):
         setm = AsyncMock(return_value=True)
@@ -999,7 +999,7 @@ class TestDayOf:
         monkeypatch.setattr(db, "get_settings", fake_settings)
         monkeypatch.setattr(db, "get_scenario_template", fake_tmpl)
         monkeypatch.setattr(db, "is_whitelisted", AsyncMock(return_value=False))
-        monkeypatch.setattr(sender, "compute_delay", lambda t: 0)  # без реальных пауз в тестах
+        monkeypatch.setattr(sender, "compute_delay", lambda t, tg=False: 0)  # без реальных пауз в тестах
 
     def test_preview_renders_both_templates(self, client):
         d = client.get("/api/mini/event/day-of/preview").json()

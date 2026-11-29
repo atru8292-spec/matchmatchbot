@@ -1714,6 +1714,7 @@ async def _ingest(nm) -> None:
             return
     if inserted and debouncer is not None:
         delay, cap = (TG_QUICK_DELAY, TG_QUICK_CAP) if _tg_no_more_coming(nm) \
+            else _tg_window(nm.content_type) if getattr(nm, "channel", "whatsapp") == "telegram" \
             else await _debounce_window(nm.content_type)
         await debouncer.trigger(nm.phone, delay, cap)
 
@@ -1722,6 +1723,17 @@ async def _ingest(nm) -> None:
 # через пару секунд, а не через минуту тишины (живой тест 2026-11-26: «Начать» → ответ через 1,5 мин)
 TG_QUICK_DELAY = 2.0
 TG_QUICK_CAP = 5.0
+
+
+# Telegram: сколько ждать, не допишет ли еще (владелица 2026-11-29: «очень долго отвечает», «давай 45» — было 60 с
+# после текста и 90 с после фото, как в WhatsApp). Дописал, пока бот отвечает, — отправка прерывается и ответ будет
+# на все вместе.
+TG_TEXT_DELAY, TG_TEXT_CAP = 45.0, 120.0
+TG_PHOTO_DELAY, TG_PHOTO_CAP = 45.0, 120.0
+
+
+def _tg_window(content_type: str | None) -> tuple[float, float]:
+    return (TG_PHOTO_DELAY, TG_PHOTO_CAP) if content_type == "photo" else (TG_TEXT_DELAY, TG_TEXT_CAP)
 
 
 def _tg_no_more_coming(nm) -> bool:
