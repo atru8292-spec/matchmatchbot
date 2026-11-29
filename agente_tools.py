@@ -796,11 +796,8 @@ def sin_redoblar_datos(t: "Turno", burbujas: list) -> list:
                 out.append(resto)
             continue
         out.append(b)
-    # лёгкий вопрос — только если не было двух вопросов-данных подряд (решение 2026-11-03: после двух — без шага)
-    if out and not tiene_paso(t, out) and not insiste_datos(t, falta):
-        nrec = " ".join(antirepeticion.normalizar(x) for x in previo)
-        if antirepeticion.normalizar(PREGUNTA_LIGERA)[:30] not in nrec:
-            out.append(PREGUNTA_LIGERA)
+    # лёгкий вопрос «что для тебя важно в паре» кодом больше не дописываем (владелица 2026-11-29: у Ани такой
+    # фразы нет — «если нет, убери»): ответ на его сообщение и всё
     return out or burbujas
 
 
@@ -897,19 +894,18 @@ def sin_para_que_fuera(t: "Turno", burbujas: list) -> list:
     return out or burbujas
 
 
+# «что для тебя самое важное в паре» в любых словах модели (владелица 2026-11-29: у Ани такой фразы нет — убрать)
+_LIGERA_RE = re.compile(r"(?:qu[eé]\s+es\s+)?lo\s+m[aá]s\s+importante\s+(?:para\s+ti\s+)?(?:en|de)\s+una\s+(?:pareja|relaci[oó]n)",
+                        re.IGNORECASE)
+
+
 def sin_ligera_repetida(t: "Turno", burbujas: list) -> list:
-    """Легкий вопрос «что для тебя важно в паре» — не чаще раза в три ответа (было трижды подряд в одном диалоге)."""
-    clave = antirepeticion.normalizar(PREGUNTA_LIGERA)[:30]
-    recientes = " ".join(antirepeticion.normalizar(x) for turno in (_turnos_bot(t.mem) or [])[:3] for x in turno)
-    # после ссылки на билет — без «что для тебя важно в паре» (владелица 2026-11-28: «зачем это»)
-    con_link = any(isinstance(b, str) and rag._URL_RE.search(b) for b in burbujas)
-    if clave not in recientes and not con_link:
-        return burbujas
+    """Вопрос «что для тебя важно в паре» не шлем совсем (владелица 2026-11-29: у Ани такой фразы нет): предложение с ним
+    вырезаем, остальной текст пузыря оставляем. Раньше — не чаще раза в три ответа и не после ссылки (2026-11-28)."""
     out = []
     for b in burbujas:
-        if isinstance(b, str) and clave in antirepeticion.normalizar(b):
-            resto = " ".join(f for f in re.split(r"(?<=[.!?])\s+", b)
-                             if f.strip() and clave not in antirepeticion.normalizar(f)).strip()
+        if isinstance(b, str) and _LIGERA_RE.search(b):
+            resto = " ".join(f for f in re.split(r"(?<=[.!?])\s+", b) if f.strip() and not _LIGERA_RE.search(f)).strip()
             if resto:
                 out.append(resto)
             continue
@@ -1896,8 +1892,7 @@ async def paso_que_falta(t: "Turno", burbujas: list[str]) -> str | None:
     paso = [b for b in await _paso_respaldo(t) if b not in burbujas]
     recientes = [x for turno in (_turnos_bot(t.mem) or [])[:3] for x in turno]
     nrec = " ".join(antirepeticion.normalizar(x) for x in recientes)
-    ligera = PREGUNTA_LIGERA if (_OBJECION_RE.search(t.texto or "")
-                                 and antirepeticion.normalizar(PREGUNTA_LIGERA)[:30] not in nrec) else None
+    ligera = None      # «что для тебя важно в паре» убран (владелица 2026-11-29: у Ани такой фразы нет)
     if not paso:
         return ligera                                # на возражение — лёгкий вопрос о нём (D2 2026-11-03)
     if _OBJECION_RE.search(t.texto or "") and (paso[0] in t.textos_slot or _es_oferta(paso[0], t)):
@@ -1908,14 +1903,14 @@ async def paso_que_falta(t: "Turno", burbujas: list[str]) -> str | None:
     if falta and insiste_datos(t, falta):
         return None
     if falta and ya_no_pedir_datos(t, falta):
-        # спросили дважды и он не дал — шагом лёгкий вопрос о нём (если не было недавно), не та же анкета
-        return PREGUNTA_LIGERA if antirepeticion.normalizar(PREGUNTA_LIGERA)[:30] not in nrec else None
+        # спросили дважды и он не дал — без шага (лёгкий вопрос о нём убран 2026-11-29), не та же анкета
+        return None
     # данные спрашивали в прошлом ответе, а он на это ничего не дал (шутит, спрашивает своё, предлагает час) — кодом
     # не дожимаем, ответ на его сообщение и всё (владелица 2026-11-26: «робот-хвост» анкеты в каждом ответе)
     dio_algo = any(k in (t.mem.get("datos_turno") or {}) or k in t.datos for k in _DATOS)
     if falta and not dio_algo and any(_pide_datos(b, falta) for b in ((_turnos_bot(t.mem) or [[]])[0])):
-        # шаг всё равно нужен (решение владелицы 2026-11-03) — лёгкий вопрос о нём, а не та же анкета
-        return PREGUNTA_LIGERA if antirepeticion.normalizar(PREGUNTA_LIGERA)[:30] not in nrec else None
+        # раньше — лёгкий вопрос о нём (2026-11-03); убран 2026-11-29: ответ на его сообщение, без шага
+        return None
     return paso[0]
 
 

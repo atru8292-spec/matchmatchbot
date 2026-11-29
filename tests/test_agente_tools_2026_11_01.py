@@ -164,7 +164,8 @@ async def test_anketa_not_repeated_right_after_greeting(monkeypatch):
     # её лёгкий вопрос о нём
     # 2026-11-28 (владелица): на «где живут» — её факт целиком (10,000 и подбор), а не пересказ модели
     assert all_text(res)[0].startswith("Muchas viven en México") and "10,000" in all_text(res)[0]
-    assert at.PREGUNTA_LIGERA in all_text(res) and not any("cuántos años" in b for b in all_text(res))
+    # 2026-11-29 (владелица): «что для тебя важно в паре» убран совсем — у Ани такой фразы нет
+    assert at.PREGUNTA_LIGERA not in all_text(res) and not any("cuántos años" in b for b in all_text(res))
     assert not g.correcciones
 
 

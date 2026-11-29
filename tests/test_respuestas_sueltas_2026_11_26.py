@@ -210,7 +210,8 @@ def test_no_reask_after_unanswered(monkeypatch):
     t = _turno("ok creo que me retiro de molestarte jaja", ANK)
     out = at.sin_redoblar_datos(t, ["jaja no es molestia, tranquilo", "eres soltero?"])
     assert out[0] == "jaja no es molestia, tranquilo" and "eres soltero?" not in out
-    assert out[-1] == at.PREGUNTA_LIGERA
+    # 2026-11-29 (владелица): «что для тебя важно в паре» убран совсем — у Ани такой фразы нет
+    assert out == ["jaja no es molestia, tranquilo"]
 
 
 def test_reask_ok_when_he_asks_for_call():

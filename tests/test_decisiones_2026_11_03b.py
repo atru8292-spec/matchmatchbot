@@ -78,10 +78,11 @@ def test_call_twice_in_three_is_hard_check():
 
 
 @pytest.mark.asyncio
-async def test_objection_without_step_gets_light_question(monkeypatch):
+async def test_objection_without_step_no_light_question(monkeypatch):
     d, g = dialogo(monkeypatch, SIN_FOTO, {"pensar": [fin(["claro, piénsalo con calma 😊"])]})
     _prep(d, "sin_foto")
     d._add("lead", "ok")
     d._add("anna", servicio.FOTOS)
     res = await d.say("lo voy a pensar")
-    assert res["messages"][-1] == at.PREGUNTA_LIGERA
+    # 2026-11-29 (владелица): «что для тебя важно в паре» убран совсем — у Ани такой фразы нет: на возражение — ответ модели, без шага кодом
+    assert res["messages"] == ["claro, piénsalo con calma 😊"]

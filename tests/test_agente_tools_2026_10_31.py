@@ -369,7 +369,8 @@ async def test_hard_check_not_trusted_to_model(monkeypatch):
     res = await d.say("¿cuántas parejas han formado?")
     # 2026-11-26 (владелица: «не дожимать»): данные спросили в прошлом ответе и он не ответил — не та же анкета,
     # а её лёгкий вопрос о нём
-    assert all_text(res) == [at.NO_SE, at.PREGUNTA_LIGERA] and len(g.correcciones) == 2 and res.get("sin_respuesta")
+    # 2026-11-29 (владелица): «что для тебя важно в паре» убран совсем — у Ани такой фразы нет
+    assert all_text(res) == [at.NO_SE] and len(g.correcciones) == 2 and res.get("sin_respuesta")
 
 
 @pytest.mark.asyncio

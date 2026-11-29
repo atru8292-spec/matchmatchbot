@@ -19,9 +19,12 @@ def test_ligera_not_again_within_three_turns(monkeypatch):
         ["si, si es posible aunque estes en argentina."]
 
 
-def test_ligera_ok_if_not_recent(monkeypatch):
-    t = _t("ok", [["a"], ["b"], ["c"], [L]], monkeypatch)
-    assert at.sin_ligera_repetida(t, [L]) == [L]
+def test_ligera_removed_always(monkeypatch):
+    """2026-11-29 (владелица): у Ани такой фразы нет — вырезаем всегда и в любых словах модели."""
+    t = _t("ok", [["a"], ["b"], ["c"], ["d"]], monkeypatch)
+    assert at.sin_ligera_repetida(t, ["claro! " + L]) == ["claro!"]
+    assert at.sin_ligera_repetida(t, ["te entiendo. que es lo más importante para ti en una pareja?", "x"]) == \
+        ["te entiendo.", "x"]
 
 
 def test_para_que_dropped_when_not_asked(monkeypatch):
@@ -139,9 +142,9 @@ async def test_que_hay_adds_new_facts_and_drops_repeat(monkeypatch):
     monkeypatch.setattr(knowledge, "records", recs)
     t = SimpleNamespace(ruta="evento", settings={}, texto="que hay en el evento?", mem={})
     out = await at.con_valor_evento(t, ["es una noche para conocer en persona a mujeres eslavas solteras que buscan "
-                                        "una relación seria.", "y para ti que es lo mas importante en una pareja?"])
+                                        "una relación seria.", "te dejo unas fotos"])
     texto = " ".join(out).lower()
     assert "es una noche" not in texto
     assert "bebida de bienvenida" in texto and "misma intención" in texto
-    assert out[-1] == "y para ti que es lo mas importante en una pareja?"
+    assert out[-1] == "te dejo unas fotos"
     assert at.manda_fotos("que hay en el evento?", False, False, {}) is True

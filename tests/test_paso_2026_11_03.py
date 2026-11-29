@@ -101,6 +101,11 @@ async def test_every_answer_has_next_step(monkeypatch, ctx, texto, sin_paso):
         # 2026-11-26 (владелица): на болтовню («¿cómo estás?», комплимент) — по-человечески, ничего не продавать
         assert not any(at._pide_datos(b, set(at._DATOS)) for b in t), t
         return
+    if ctx == "anketa":
+        # анкету только что спросили (приветствие) — снова её не просим, а шагом раньше был «что для тебя важно в
+        # паре»; 2026-11-29 (владелица): у Ани такой фразы нет — убран, ответ без шага
+        assert not any(at._LIGERA_RE.search(b) for b in t), t
+        return
     assert _tiene_paso(d, res), f"нет шага: {t}"
     assert any("siguiente paso" in c for c in g.correcciones)          # самопроверка просила шаг
 
