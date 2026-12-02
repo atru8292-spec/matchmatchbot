@@ -155,6 +155,8 @@ export const leadActions = {
   // вместо фото прислал Instagram, бот ждёт одобрения: «Подходит» / «Попросить фото» (2026-11-27)
   redSocial: (phone: string, accion: "ok" | "foto") =>
     post(`/lead/${enc(phone)}/red-social/${accion}`) as Promise<{ status?: string }>,
+  // тестовый чат с чистого листа: переписка, анкета, фото, сделки, звонок в календаре (2026-12-02)
+  resetTest: (phone: string) => post(`/lead/${enc(phone)}/reset-test`),
 };
 
 function post(path: string, body?: unknown) {

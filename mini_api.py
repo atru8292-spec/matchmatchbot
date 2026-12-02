@@ -33,6 +33,7 @@ import escalation
 import funnel
 import gcal
 import media
+import reset_prueba
 import scheduler
 import sender
 import tg_channel
@@ -518,7 +519,7 @@ def _telegram_profile(lead: dict) -> dict:
 
 
 def _serialize_lead_detail(lead: dict, wl: Optional[dict], photos: list, last_direction: str | None = None,
-                           pending_outcome: bool = False, open_tasks: int = 0) -> dict:
+                           pending_outcome: bool = False, open_tasks: int = 0, is_test: bool = False) -> dict:
     """Факты лида для карточки (без таймлайна — его отдаёт /history)."""
     stage = lead.get("funnel_stage")
     extra = lead.get("extra_data") if isinstance(lead.get("extra_data"), dict) else {}
@@ -562,6 +563,7 @@ def _serialize_lead_detail(lead: dict, wl: Optional[dict], photos: list, last_di
         # фото одобрено (или одобрен Instagram вместо фото) — для строки «Фото» в анкете (2026-11-27)
         "photoReceived": bool(lead.get("photo_received")),
         "source": lead.get("source_campaign") or None,    # метка ссылки, откуда пришел (lead_links)
+        "isTest": bool(is_test),        # тестовый чат: в карточке кнопка «Сбросить тест» (2026-12-02)
     }
 
 
@@ -685,8 +687,9 @@ async def get_lead(phone: str, _: dict = Depends(require_admin)) -> dict:
         pending = not await _soft("lead_pending_outcome",
                                   db.has_call_outcome_near(stored, _aware(lead["videocall_at"])), True)
     open_tasks = await _soft("lead_open_tasks", db.count_open_tasks(stored), 0)
+    is_test = await _soft("lead_is_test", reset_prueba.is_test_phone(stored), False)
     return _serialize_lead_detail(lead, wl, photos, last_direction=last_direction,
-                                  pending_outcome=pending, open_tasks=open_tasks)
+                                  pending_outcome=pending, open_tasks=open_tasks, is_test=is_test)
 
 
 @router.get("/lead/{phone}/history")
@@ -1015,24 +1018,19 @@ async def remove_test_number(phone: str, user: dict = Depends(require_admin)) ->
 
 
 @router.post("/test-numbers/{phone}/reset")
+@router.post("/lead/{phone}/reset-test")
 async def reset_test_number(phone: str, user: dict = Depends(require_admin)) -> dict:
-    """С чистого листа: снести лида и ВСЮ его историю (messages/фото/стадии/…) — но
-    НЕ убирать сам номер из bypass-списка (чтобы дальше тестировать тем же номером)."""
+    """С чистого листа: снести тестового лида и ВСЮ его историю (сообщения, фото, стадии, сделки, звонок в
+    календаре), номер остается тестовым. Из «Тестовых номеров» и из карточки тестового лида (2026-12-02).
+    Настоящего лида не сбрасываем: 403."""
     p = _norm_phone(phone)
-    evento = None
     try:
-        # событие брони — из календаря до удаления лида (только тестовые номера, 2026-10-28)
-        evento = await booking.borrar_evento_de_prueba(await db.get_lead_by_phone(p))
-    except Exception as e:
-        logger.exception("reset_test_number: событие в календаре не удалилось [%s]", p)
-        await escalation.notify_error("mini_api.reset_test_number.calendar", repr(e), p)
-    try:
-        deleted = await db.reset_lead_history(p)
-        await db.log_manager_action(p, "test_number_reset", _actor(user),
-                                    {"had_history": deleted, "calendar_event_deleted": evento})
+        res = await reset_prueba.reset(p, _actor(user))
+    except reset_prueba.NotATestLead:
+        raise HTTPException(status_code=403, detail="Not a test number")
     except Exception as e:
         await _alert_500("reset_test_number", e)
-    return {"ok": True, "phone": p, "hadHistory": deleted}
+    return {"ok": True, "phone": p, "hadHistory": res["hadHistory"]}
 
 
 # ===== Статистика (дашборд, /api/mini/stats) =====

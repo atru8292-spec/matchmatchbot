@@ -953,6 +953,7 @@ class TestTestNumbers:
         rm.assert_awaited_once_with("wa_1")
 
     def test_reset(self, client, monkeypatch):
+        monkeypatch.setattr(db, "bypass_phone_set", AsyncMock(return_value=frozenset({"wa_1"})))
         monkeypatch.setattr(db, "get_lead_by_phone", AsyncMock(return_value=None))
         reset_mock = AsyncMock(return_value=True)
         monkeypatch.setattr(db, "reset_lead_history", reset_mock)
@@ -964,6 +965,7 @@ class TestTestNumbers:
         reset_mock.assert_awaited_once_with("wa_1")
 
     def test_reset_no_history_still_ok(self, client, monkeypatch):
+        monkeypatch.setattr(db, "bypass_phone_set", AsyncMock(return_value=frozenset({"wa_1"})))
         monkeypatch.setattr(db, "get_lead_by_phone", AsyncMock(return_value=None))
         monkeypatch.setattr(db, "reset_lead_history", AsyncMock(return_value=False))
         monkeypatch.setattr(db, "log_manager_action", AsyncMock())

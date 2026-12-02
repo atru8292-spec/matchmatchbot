@@ -91,8 +91,10 @@ def test_mini_crm_reset_without_event(client, cal, monkeypatch):
 
 def test_mini_crm_reset_real_lead_calendar_untouched(client, cal, monkeypatch):
     monkeypatch.setattr(db, "get_lead_by_phone", AsyncMock(return_value=_lead("wa_5215512345678")))
-    assert client.post("/api/mini/test-numbers/wa_5215512345678/reset").status_code == 200
+    # настоящего лида не сбрасываем вовсе (2026-12-02): 403, ни календаря, ни удаления
+    assert client.post("/api/mini/test-numbers/wa_5215512345678/reset").status_code == 403
     cal.assert_not_awaited()
+    db.reset_lead_history.assert_not_awaited()
 
 
 def test_mini_crm_reset_calendar_error_still_resets(client, cal, monkeypatch):

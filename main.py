@@ -44,6 +44,7 @@ import google_oauth
 import manager_bot
 import mini_api
 import pago_recibo
+import reset_prueba
 import scheduler
 import sender
 import tg_channel
@@ -78,6 +79,7 @@ def _parse_dob(s: str):
             continue
     return None
 
+_menu_task: asyncio.Task | None = None   # меню /reset тестеров (ссылка, чтобы задачу не съел GC)
 # Debouncer создаётся в lifespan (склейка серии быстрых сообщений одного лида).
 debouncer: Debouncer | None = None
 # Таск планировщика (блок 13): фоллоу-апы + напоминания об ивенте. Отменяется в shutdown.
@@ -1244,7 +1246,7 @@ async def _handle_videocall_booking(phone: str, lead: dict, combined: str,
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Поднять пул БД и debouncer при старте, аккуратно закрыть при остановке."""
-    global debouncer, scheduler_task, call_reminder_task
+    global debouncer, scheduler_task, call_reminder_task, _menu_task
     if settings.supabase_db_dsn:
         await db.init_pool()
     else:
@@ -1274,6 +1276,8 @@ async def lifespan(app: FastAPI):
     # не только короткая раздражённая серия), прежде чем AI вообще увидит текст и ответит.
     # 120.0 max_wait — потолок для непрерывно печатающего лида (не ждём бесконечно).
     debouncer = Debouncer(_process_burst, delay=REPLY_DEBOUNCE_DEFAULT, max_wait=REPLY_MAX_WAIT)
+    # /reset в меню бота для лидов — только у тестеров (фоном: Telegram не должен задерживать старт)
+    _menu_task = asyncio.create_task(reset_prueba.set_tester_menu())
     # Startup-sweep: debounce-таймеры теряются при рестарте — прогоняем лидов с
     # непроцессенными inbound заново, чтобы их сообщения не зависли (blocks 12).
     if db.is_ready():
@@ -1497,6 +1501,9 @@ async def _handle_tg_update(update: dict) -> None:
         if allowed:
             await escalation.notify_tg_closed(uid, nm.user_name if nm else "",
                                               nm.user_text if nm else "", skipped)
+        return
+    # /reset тестера: сброс своего тестового чата (2026-12-02), боту и в базу не идет
+    if await reset_prueba.handle_tg(update, uid):
         return
     nm = tg_channel.normalize_update(update)
     if nm is None:

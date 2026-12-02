@@ -84,6 +84,7 @@ export interface LeadDetail extends Lead {
   pendingOutcome: boolean;       // созвон прошёл, итог не отмечен
   openTasks: number;
   photoReceived?: boolean;       // фото одобрено (или одобрен Instagram вместо фото)
+  isTest?: boolean;              // тестовый чат (наши номера): в карточке «Сбросить тест»
   timeline: TimelineItem[];
   photos: LeadPhoto[];
 }

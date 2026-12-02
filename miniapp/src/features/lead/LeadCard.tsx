@@ -262,6 +262,7 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
                   {detail.mode === "manual" && <Button size="sm" variant="secondary" disabled={busy} onClick={() => releaseM.mutate()}>{t("card.backToBot")}</Button>}
                 </div>} />
       ) : null}
+      {detail.isTest && <TestResetNotice phone={phone} onDone={onClose ?? onBack} />}
       {detail.redPendiente && !detail.doNotContact && <RedSocialNotice phone={phone} red={detail.redPendiente} />}
       <DuplicateNotice phone={phone} />
       {detail.pendingOutcome && !wide && tab === "chat" && (
@@ -349,6 +350,34 @@ function RedSocialNotice({ phone, red }: { phone: string; red: string }) {
         </Button>
       </div>
     </div>
+  );
+}
+
+// Тестовый чат (наши номера, 2026-12-02: «сделай удобно Рите сбрасывать историю, понятно где-то»): сброс
+// с подтверждением. После сброса лида больше нет, карточка закрывается. Сервер сбрасывает только тестовые номера.
+function TestResetNotice({ phone, onDone }: { phone: string; onDone?: () => void }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const [ask, setAsk] = useState(false);
+  const m = useMutation({
+    mutationFn: () => leadActions.resetTest(phone),
+    onSuccess: () => {
+      qc.removeQueries({ queryKey: ["lead", phone] });
+      for (const k of ["leads", "pipeline", "deals", "calls", "tasks"]) qc.invalidateQueries({ queryKey: [k] });
+      if (onDone) onDone(); else window.location.search = "";
+    },
+  });
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-elevated px-4 py-2 text-[14px] text-ink">
+        <span className="min-w-0 flex-1">{m.isError ? t("card.resetTestFailed") : t("card.testNotice")}</span>
+        <Button size="sm" variant="secondary" icon={m.isPending ? <Loader2 size={15} className="animate-spin" /> : <RotateCcw size={15} />}
+                disabled={m.isPending} onClick={() => setAsk(true)}>{t("card.resetTest")}</Button>
+      </div>
+      <ConfirmDialog open={ask} onOpenChange={setAsk} danger
+                     title={t("card.resetTestTitle")} description={t("card.resetTestDesc")}
+                     confirmLabel={t("card.resetTest")} onConfirm={() => { setAsk(false); m.mutate(); }} />
+    </>
   );
 }
 

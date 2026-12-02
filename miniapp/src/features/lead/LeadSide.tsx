@@ -106,7 +106,13 @@ export function OwnerPicker({ lead }: { lead: LeadDetail }) {
 }
 
 const DUE: { labelKey: Key; days: number }[] = [
-  { labelKey: "time.today", days: 0 }, { labelKey: "time.tomorrow", days: 1 }, { labelKey: "due.in3", days: 3 }, { labelKey: "due.week", days: 7 },
+  { labelKey: "time.today", days: 0 }, { labelKey: "time.tomorrow", days: 1 }, { labelKey: "due.in2", days: 2 },
+  { labelKey: "due.in3", days: 3 }, { labelKey: "due.week", days: 7 },
+];
+
+// Готовые задачи в один тап (2026-12-02): подставляют текст и срок, текст можно поправить.
+const PRESETS: { labelKey: Key; days: number }[] = [
+  { labelKey: "preset.followup", days: 2 }, { labelKey: "preset.payment", days: 1 }, { labelKey: "preset.callBack", days: 1 },
 ];
 
 const dueAt = dueInDaysCdmx;   // 18:00 по Мехико
@@ -158,6 +164,16 @@ function TasksBlock({ lead }: { lead: LeadDetail }) {
       </ul>
       {adding && (
         <form onSubmit={(e) => { e.preventDefault(); if (title.trim()) addM.mutate(); }} className="mt-1 space-y-2">
+          <div className="flex flex-wrap gap-1.5">
+            {PRESETS.map((p) => (
+              <button type="button" key={p.labelKey} onClick={() => { setTitle(t(p.labelKey)); setDays(p.days); }}
+                      aria-pressed={title === t(p.labelKey)}
+                      className={cn("h-7 rounded-control border px-2.5 text-[12px] font-medium",
+                                    title === t(p.labelKey) ? "border-ink bg-ink text-paper" : "border-line text-ink hover:border-ink/40")}>
+                {t(p.labelKey)}
+              </button>
+            ))}
+          </div>
           <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("side.whatToDo")}
                  className="h-10 w-full rounded-control border border-line bg-paper px-3 text-[14px] outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/20" />
           <div className="flex flex-wrap gap-1.5">
