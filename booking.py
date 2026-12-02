@@ -33,7 +33,8 @@ TEST_MARK = "ТЕСТ, не звонить"
 
 
 DESCRIPCION = "Videollamada con Anna, MatchMatch"     # описание события — его видит лид в приглашении
-_SUFIJO = {True: "Slavic Latino Night", False: "MatchMatch"}
+# название события: ивент — «Slavic Latino Night», агентство — «MatchMatch Agency» (Арина 2026-12-02)
+_SUFIJO = {True: "Slavic Latino Night", False: "MatchMatch Agency"}
 
 
 def _nombre_limpio(nombre: str | None) -> str | None:
@@ -56,6 +57,14 @@ def propiedades_privadas(phone: str | None, evento: bool, assignee: str | None) 
     """extendedProperties.private события: видит только календарь Ани, не гости. mm_assignee — кто звонит
     (по нему занятость слота, gcal.slot_taken_names), mm_tipo — evento/agencia (звонок перед ивентом — Рита)."""
     return {"mm_assignee": assignee or "", "mm_tipo": "evento" if evento else "agencia", "mm_phone": phone or ""}
+
+
+def tipo_guardado(lead: dict) -> str | None:
+    """Тип записанного звонка: evento или agencia (extra_data.videocall_tipo); бронь до 2026-12-02 — None. Название
+    события при приглашении лида — по брони: Рита 2026-12-02 записалась на звонок ивента, интерес потом сменился
+    на агентство, и с почтой событие переименовалось в «+ MatchMatch»."""
+    extra = lead.get("extra_data") if isinstance(lead.get("extra_data"), dict) else {}
+    return extra.get("videocall_tipo") or None
 
 
 def calendario_de(lead: dict) -> str | None:
@@ -142,8 +151,9 @@ def _zone(tz_str: str) -> ZoneInfo:
         return CDMX  # битый/пустой tz из БД → не падаем, считаем как CDMX
 
 
-# Звонок перед ивентом (решение владелицы 2026-10-27): 15 минут, ведёт Рита, в календаре пометка «Ивент».
-EVENTO_MIN = 15
+# Звонок перед ивентом (решение владелицы 2026-10-27): ведёт Рита, в календаре пометка «Ивент». В календаре
+# 30 минут (Арина 2026-12-02, было 15); лиду бот по-прежнему говорит «unos 15 minutos» (факт в базе знаний).
+EVENTO_MIN = 30
 EVENTO_ASSIGNEE = "Рита"
 
 
@@ -323,7 +333,7 @@ async def _find_next_free(after: datetime, now: datetime,
 
 async def resolve_and_book(lead: dict, proposed_iso, now: datetime, tipo: str = "agencia") -> Result:
     """Полный цикл автозаписи. Никогда не бросает — сбой → Outcome.ERROR (фолбэк).
-    tipo="evento" — звонок перед ивентом: 15 минут, окна Риты (не заданы — Ани), в названии «Ивент» и имя."""
+    tipo="evento" — звонок перед ивентом: EVENTO_MIN минут, окна Риты (не заданы — Ани), в названии «Ивент» и имя."""
     evento = tipo == "evento"
     sin_rita = False
     if evento:
@@ -387,7 +397,7 @@ async def resolve_and_book(lead: dict, proposed_iso, now: datetime, tipo: str = 
                 meet = ev.get("meet_link")        # Google Meet (только с google_meet_enabled)
                 await db.set_videocall_booking(lead["phone"], dt, ev["event_id"], link,
                                                assignee=assignee_name, conn=conn, meet=meet,
-                                               calendar=ev.get("calendar_id"))
+                                               calendar=ev.get("calendar_id"), tipo="evento" if evento else "agencia")
                 return Result(outcome, when=dt, link=link, assignee=assignee_name, sin_rita=sin_rita, meet_link=meet,
                               event_id=ev["event_id"])
     except Exception:

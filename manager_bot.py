@@ -529,6 +529,10 @@ async def _cmd_leads(chat_id, args, frm) -> None:
     await _reply(chat_id, format_leads_list(leads, stage))
 
 
+# вердикты Vision, при которых бот попросил другое фото или отклонил его
+REJECTED_PHOTO = ("retry", "reject")
+
+
 async def _show_card(chat_id, phone: str) -> None:
     """Отправить карточку лида (текст+кнопки) + его фото ОДНИМ альбомом, если больше
     одного (2026-08-15, было — N отдельных сообщений "ещё фото"). Общее для /lead и
@@ -548,11 +552,17 @@ async def _show_card(chat_id, phone: str) -> None:
     text, kb = format_lead_card(lead, history, whitelisted)
     await _reply(chat_id, text, kb)
     photos = await db.get_lead_photos(phone)
-    urls = [p.get("storage_url") for p in photos if p.get("storage_url")]
+    # фото, которые бот не принял (дети, женщина, размыто), не показываем как фото лида:
+    # в альбоме они выглядели одобренными (Рита 2026-12-02, «фото детей пропустил»)
+    shown = [p for p in photos if p.get("storage_url") and p.get("vision_verdict") not in REJECTED_PHOTO]
+    hidden = sum(1 for p in photos if p.get("storage_url") and p.get("vision_verdict") in REJECTED_PHOTO)
+    urls = [p["storage_url"] for p in shown]
     if len(urls) == 1:
         await _send_photo(chat_id, urls[0])
     elif urls:
         await _send_media_group(chat_id, urls)
+    if hidden:
+        await _reply(chat_id, f"Еще фото, которые бот не принял: {hidden}. Они в CRM с пометкой «Не подошло».")
 
 
 async def _cmd_lead(chat_id, args, frm) -> None:

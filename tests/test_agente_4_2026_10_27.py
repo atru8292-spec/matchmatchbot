@@ -166,7 +166,7 @@ async def test_event_full_path_to_booking(monkeypatch):
     r2 = await d.say("sí, perfecto")
     assert cal.created and cal.created[0][0].endswith("Raúl + Slavic Latino Night")
     assert cal.privates[0]["mm_tipo"] == "evento" and cal.privates[0]["mm_assignee"] == "Рита"
-    assert cal.minutes == [15] and cal.saved[0]["assignee"] == "Рита"
+    assert cal.minutes == [booking.EVENTO_MIN] and cal.saved[0]["assignee"] == "Рита"
     assert all_text(r2)[0].startswith("¡Listo! Te confirmo la videollamada") and all_text(r2)[-1] == servicio.NOMBRE_EMAIL
     r3 = await d.say("Raúl Pérez García raul.perez@ejemplo.com")
     assert all_text(r3) == [agenda.LINK_LUEGO] and r3["llamada_lista"] and r3["llamada_evento"]   # ссылки Meet нет (2026-10-27)
@@ -194,7 +194,7 @@ async def test_real_answer_si_and_duration_asks_again_then_books(monkeypatch):
     assert t == ["Son unos 15 minutos 😊", "¿Te queda bien entonces el martes 27 de octubre a las 11:00 AM, hora de Ciudad de México?"]
     assert not cal.created
     r2 = await d.say("sí")
-    assert cal.created and cal.minutes == [15] and all_text(r2)[-1] == servicio.NOMBRE_EMAIL
+    assert cal.created and cal.minutes == [booking.EVENTO_MIN] and all_text(r2)[-1] == servicio.NOMBRE_EMAIL
 
 
 @pytest.mark.asyncio
@@ -307,7 +307,7 @@ async def test_booking_event_15_min_rita_only(monkeypatch):
     assert res.outcome == booking.Outcome.OUT_OF_HOURS
     res = await booking.resolve_and_book(lead, when.replace(hour=10).isoformat(), st.NOW, tipo="evento")
     assert res.outcome == booking.Outcome.BOOKED and res.assignee == "Рита"
-    assert cal.created[0][0].endswith("+ Slavic Latino Night") and "Raúl" in cal.created[0][0] and cal.minutes == [15]
+    assert cal.created[0][0].endswith("+ Slavic Latino Night") and "Raúl" in cal.created[0][0] and cal.minutes == [30]   # 30 минут с 2026-12-02
     assert cal.privates[0]["mm_tipo"] == "evento"
 
 
@@ -361,7 +361,7 @@ async def test_event_offer_booked_as_event_even_if_route_changes(monkeypatch):
     d._add("anna", agenda.INVITA_EVENTO)
     d._add("anna", agenda.oferta_texto(datetime(2026, 10, 27, 11, 0, tzinfo=agenda.CDMX), "evento"))
     await d.say("sí")
-    assert cal.created and cal.created[0][0].endswith("+ Slavic Latino Night") and cal.minutes == [15]
+    assert cal.created and cal.created[0][0].endswith("+ Slavic Latino Night") and cal.minutes == [booking.EVENTO_MIN]
     assert cal.privates[0]["mm_tipo"] == "evento"
 
 

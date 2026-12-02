@@ -508,6 +508,7 @@ const RU = {
   "verdict.payment_ok": "Оплата ок",
   "verdict.reject": "Отклонено",
   "verdict.manual": "На проверке",
+  "verdict.retry": "Не подошло",
   "photo.lead": "Фото лида",
 
   // ===== лента =====
@@ -1290,6 +1291,7 @@ const EN: Record<Key, string> = {
   "verdict.payment_ok": "Payment OK",
   "verdict.reject": "Rejected",
   "verdict.manual": "In review",
+  "verdict.retry": "Not accepted",
   "photo.lead": "Lead photo",
 
   "tl.bot": "Bot",

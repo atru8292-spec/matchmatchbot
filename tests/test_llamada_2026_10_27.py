@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+import booking
 import agenda
 import db
 import escalation
@@ -46,7 +47,7 @@ async def test_si_with_duration_question_asks_again(monkeypatch):
     res = await d.say("Si, cuánto dura la llamada?")
     assert all_text(res) == ["Son unos 15 minutos 😊", REOFERTA] and not _cal().created
     res2 = await d.say("sí")
-    assert _cal().created and _cal().minutes == [15]
+    assert _cal().created and _cal().minutes == [booking.EVENTO_MIN]
     assert all_text(res2)[0].startswith("¡Listo! Te confirmo la videollamada")
 
 

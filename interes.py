@@ -171,6 +171,25 @@ def senales(text: str) -> tuple[bool, bool]:
     return bool(_EVENTO_RE.search(t)), bool(_SERVICIO_RE.search(t))
 
 
+# Бот спросил анкету: имя, холост, возраст, чем занимается
+_PIDE_ANKETA_RE = re.compile(r"a\s+qu[eé]\s+te\s+dedicas|en\s+qu[eé]\s+trabajas|tu\s+profesi[oó]n|tu\s+(?:trabajo|ocupaci[oó]n)|"
+                             r"c[oó]mo\s+te\s+llamas|tu\s+nombre|cu[aá]ntos\s+a[nñ]os|tu\s+edad|eres\s+solter",
+                             re.IGNORECASE)
+
+
+# явное название ветки в коротком ответе (профессия «Matchmaking» сюда не входит)
+_RAMA_RE = re.compile(r"\b(?:evento|fiesta|servicio|agencia|personalizad[ao]|b[uú]squeda|ambos|los\s+dos)\b", re.IGNORECASE)
+
+
+def respuesta_de_anketa(text: str, last_bot: str) -> bool:
+    """Короткий ответ без вопроса на вопрос анкеты: это данные, а не выбор ветки. Рита 2026-12-02 выбрала ивент, на
+    «a que te dedicas?» ответила «Matchmaking», и интерес переключился на агентство."""
+    t = (text or "").strip()
+    if _RAMA_RE.search(t):
+        return False                      # «mejor el servicio personalizado» — выбор ветки, модель нужна (ревью)
+    return bool(_PIDE_ANKETA_RE.search(last_bot or "")) and len(t.split()) <= 4 and "?" not in t and "¿" not in t
+
+
 def necesita_modelo(text: str, interest: str | None, last_bot: str) -> bool:
     """Звать ли модель интереса. Кодовое слово, реакции, данные, фото, «sí» — нет."""
     t = (text or "").strip()
@@ -178,6 +197,8 @@ def necesita_modelo(text: str, interest: str | None, last_bot: str) -> bool:
         return False
     if PREGUNTA_PREFERENCIA in (last_bot or ""):
         return True
+    if respuesta_de_anketa(t, last_bot):
+        return False
     ev, srv = senales(t)
     if not interest:
         return ev and srv                 # первое сообщение: только если названы обе ветки

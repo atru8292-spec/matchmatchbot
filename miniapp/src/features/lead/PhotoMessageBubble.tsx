@@ -3,7 +3,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { formatClock, relativeTime } from "@/lib/format";
-import { VERDICT } from "@/lib/photoVerdict";
+import { VERDICT, isRejectedPhoto } from "@/lib/photoVerdict";
 import { useT } from "@/lib/i18n";
 import type { LeadPhoto } from "@/lib/types";
 
@@ -22,7 +22,8 @@ export function PhotoMessageBubble({ photo, createdAt }: { photo: LeadPhoto; cre
           onClick={() => setOpen(true)}
           className="block overflow-hidden rounded-2xl rounded-bl-md border border-line bg-elevated shadow-soft"
         >
-          <img src={photo.url} alt={t("photo.lead")} loading="lazy" className="max-h-64 w-full object-cover" />
+          <img src={photo.url} alt={t("photo.lead")} loading="lazy"
+               className={cn("max-h-64 w-full object-cover", isRejectedPhoto(photo.verdict) && "opacity-50")} />
         </button>
         <div className="mt-1 flex items-center gap-1.5 px-1">
           {v && (

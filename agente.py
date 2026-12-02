@@ -335,6 +335,17 @@ def sin_inventar(bubbles: list[str], fuentes: str, fichas: list[str] | None = No
 
 # ───────────────────────── шаги кодом ─────────────────────────
 
+# просьба без «?»: «cuéntame más», «explícame cómo funciona», «no entiendo» (ревью 2026-12-02)
+_PIDE_MAS_RE = re.compile(r"\b(?:cu[eé]ntame|expl[ií]came|inf[oó]rmame|plat[ií]came|no\s+entiendo)\b", re.IGNORECASE)
+
+
+def pregunto(texto: str | None) -> bool:
+    """Лид о чем-то спросил или попросил, а не просто ответил («Si», «41», «Abogado»): только тогда «ℹ️ Бот ответил
+    не на всё» (решение 2026-10-26; Рита 2026-12-02: «Si» на «y eres soltero?» ушел команде как вопрос без ответа)."""
+    t = texto or ""
+    return rag.pregunta_real(t) or has_q(t) or bool(_PIDE_MAS_RE.search(t))
+
+
 def has_q(t: str) -> bool:
     return rag.has_question(t)
 
@@ -1381,8 +1392,10 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
                     r["messages"] = [agenda.datos_llamada_texto(lead["videocall_at"], meet)]
                     datos = r.get("llamada_datos") or {}
                     # в приглашении — полное имя, которое лид только что написал (название как у Ани, 2026-10-28)
+                    guardado = booking.tipo_guardado(lead)         # тип брони важнее текущего интереса
                     titulo = booking.titulo_evento(datos.get("nombre") or lead.get("name"),
-                                                   bool(r.get("llamada_evento")), lead.get("phone"))
+                                                   (guardado == "evento") if guardado else bool(r.get("llamada_evento")),
+                                                   lead.get("phone"))
                     await agenda.invitar_lead(lead.get("videocall_event_id"), datos.get("email"),
                                               lead.get("phone"), booking.calendario_de(lead), titulo)
                 else:
@@ -1849,7 +1862,10 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     if quitadas:
         meta["notas"].append(f"вырезано без источника: {quitadas}")
 
-    sin_dato = [str(q) for q in (out.get("sin_dato") or []) if str(q).strip()] + pago_sin_respuesta + duracion_sin_dato
+    # «ℹ️ Бот ответил не на всё» — только если лид спрашивал или просил: «Si» на «y eres soltero?» модель положила
+    # в sin_dato как «si es soltero» (Рита 2026-12-02)
+    del_modelo = [str(q) for q in (out.get("sin_dato") or []) if str(q).strip()] if pregunto(texto) else []
+    sin_dato = del_modelo + pago_sin_respuesta + duracion_sin_dato
     if quitadas and cobertura.preguntas(texto):
         sin_dato += [q for q in cobertura.preguntas(texto) if not cobertura.cubierta(q, " ".join(burbujas))]
     pregunta_al_final = [interes.PREGUNTA_PREFERENCIA] if edad_sin_ruta and interes.PREGUNTA_PREFERENCIA in extra_codigo else []

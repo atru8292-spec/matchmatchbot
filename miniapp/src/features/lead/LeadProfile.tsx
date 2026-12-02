@@ -5,7 +5,7 @@ import { Check, ChevronDown, Pencil, X } from "lucide-react";
 import { fetchLinks, patchLeadFields, type LeadFieldsPatch } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { isTelegramLead } from "@/lib/format";
-import { VERDICT } from "@/lib/photoVerdict";
+import { VERDICT, isRejectedPhoto } from "@/lib/photoVerdict";
 import { locale, useT, type Key } from "@/lib/i18n";
 import type { CallSummary, LeadDetail, LeadPhoto, TimelineItem } from "@/lib/types";
 
@@ -239,7 +239,8 @@ function Photos({ photos }: { photos: LeadPhoto[] }) {
           return (
             <button key={p.url + i} onClick={() => setOpen(p)} className="group text-left focus-visible:outline-none">
               <div className="h-12 w-12 overflow-hidden rounded-control bg-elevated ring-primary/40 group-focus-visible:ring-2">
-                <img src={p.url} alt="" loading="lazy" className="h-full w-full object-cover" />
+                <img src={p.url} alt="" loading="lazy"
+                     className={cn("h-full w-full object-cover", isRejectedPhoto(p.verdict) && "opacity-40")} />
               </div>
               {v && <span className={cn("mt-1 inline-block rounded-md px-1.5 py-0.5 text-[11px] font-medium", v.cls)}>{t(v.labelKey)}</span>}
             </button>

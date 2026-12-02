@@ -395,7 +395,9 @@ class Turno:
         meet = self.reserva_extra.get("meet_link") or extra.get("videocall_meet")
         when = datetime.fromisoformat(self.reserva["when"]) if self.reserva and self.reserva.get("when") else \
             lead.get("videocall_at")
-        evento = (self.reserva or {}).get("tipo") == "evento" or agente.tipo_llamada(self.ruta, self.mem) == "evento"
+        guardado = booking.tipo_guardado(lead)
+        evento = (self.reserva or {}).get("tipo") == "evento" or (
+            guardado == "evento" if guardado else agente.tipo_llamada(self.ruta, self.mem) == "evento")
         if meet and isinstance(when, datetime):
             titulo = booking.titulo_evento(lead.get("name"), evento, lead.get("phone"))
             await agenda.invitar_lead(event_id, email, lead.get("phone"), booking.calendario_de(lead), titulo)
@@ -1653,7 +1655,7 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
         prom = [x for b in burbujas for x in (rag._sentences(b) or [b])
                 if _promete(_sin_hora_evento(x, t), t) and not _es_oferta(x, t) and not sobre_evento(x)]
         if agendado:      # записан — «nos vemos el martes 😊» можно; новый час или «ya quedó» без reservar — нет
-            prom = [x for x in prom if _HORA_TXT_RE.search(x) or _CAMBIO_RE.search(x)]
+            prom = [x for x in prom if (_HORA_TXT_RE.search(x) and not _hora_agendada(x, t)) or _CAMBIO_RE.search(x)]
         if prom:
             notas.append(f"Prometes hora o cita sin reservar: {prom}. La hora sale de horarios_libres y la cita solo "
                          "existe si reservar dijo que sí.")
@@ -1667,7 +1669,7 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
                          "exactamente lo que falta.")
     if not t.reserva:
         conf = [b for b in propios if _CONFIRMA_RE.search(b) and not _es_oferta(b, t) and not sobre_evento(b)
-                and not (agendado and not (_HORA_TXT_RE.search(b) or _CAMBIO_RE.search(b)))
+                and not (agendado and not _CAMBIO_RE.search(b) and (not _HORA_TXT_RE.search(b) or _hora_agendada(b, t)))
                 and any(_CONFIRMA_RE.search(x) and "?" not in x for x in (rag._sentences(b) or [b]))]
         conf += [b for b in propios if b not in conf and _CAMBIO_RE.search(b) and _HORA_TXT_RE.search(b)
                  and not _es_oferta(b, t)]                     # «ya quedó a las 5» без reservar (ревью 2026-11-03)
@@ -1927,6 +1929,52 @@ def _sin_hora_evento(x: str, t: Turno) -> str:
 
 
 _CAMBIO_RE = re.compile(r"\bya\s+qued|\bcambi|\bmov(?:í|i|emos)|\breagend|\bnueva\s+hora", re.IGNORECASE)
+
+
+_HORA_PARTES_RE = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\b", re.IGNORECASE)
+_DIAS_ES = ("lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo")
+_MESES_ES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+             "noviembre", "diciembre")
+_MANANA_DIA_RE = re.compile(r"(?<!de la )(?<!en la )(?<!por la )\bmanana\b")      # «mañana» = завтра, не «утро»
+
+
+def _hora_agendada(b: str, t: Turno) -> bool:
+    """В тексте ровно тот день и час, на который звонок уже записан («nos vemos en la llamada a la 1pm» после записи
+    на 13:00). Это не новая запись без reservar: Рита 2026-12-02, защита сказала модели «звонок не записан», и бот
+    предложил тот же час заново («te ofrezco la llamada hoy a la 1pm, te queda bien?»). Каждый час в тексте должен
+    совпасть с записью до минуты; день недели, «hoy», «mañana» и «2 de diciembre», если есть, тоже; прошедший звонок
+    и слова переноса — не в счет."""
+    lead = t._lead_q()
+    when = lead.get("videocall_at")
+    if isinstance(when, str):
+        try:
+            when = datetime.fromisoformat(when)
+        except ValueError:
+            return False
+    if not (lead.get("videocall_event_id") and isinstance(when, datetime)) or _CAMBIO_RE.search(b):
+        return False
+    local = when.astimezone(booking.CDMX) if when.tzinfo else when.replace(tzinfo=booking.CDMX)
+    ahora = agenda.ahora().astimezone(booking.CDMX)
+    if local < ahora:
+        return False
+    horas = _HORA_PARTES_RE.findall(b)
+    if not horas:
+        return False
+    for h, m, ap in horas:
+        if int(h) % 12 + (12 if ap.lower() == "p" else 0) != local.hour or int(m or 0) != local.minute:
+            return False
+    nb = antirepeticion.normalizar(b)
+    dias = {d for d in _DIAS_ES if re.search(rf"\b{d}\b", nb)}
+    if dias and dias != {_DIAS_ES[local.weekday()]}:
+        return False
+    if _MANANA_DIA_RE.search(nb) and local.date() != (ahora + timedelta(days=1)).date():
+        return False
+    if re.search(r"\bhoy\b", nb) and local.date() != ahora.date():
+        return False
+    for d, mes in re.findall(r"\b(\d{1,2})\s+de\s+(" + "|".join(_MESES_ES) + r")\b", nb):
+        if int(d) != local.day or _MESES_ES.index(mes) + 1 != local.month:
+            return False
+    return True
 
 
 def _misma_hora(b: str, dt: datetime) -> bool:
@@ -2198,6 +2246,9 @@ async def _paso_respaldo(t: Turno) -> list[str]:
         if not any(rag.pide_foto(x) for x in (_turnos_bot(t.mem) or [[]])[0]):
             return [agente.FOTOS_CORTA]
     return []
+
+
+pregunto = agente.pregunto       # лид спросил или попросил (не просто «Si», «41»)
 
 
 async def respaldo(t: Turno, limpio: list[str], out: dict, card: dict) -> dict:
@@ -2706,7 +2757,10 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         extra["rag_estado"] = {**prev, "busca": list(dict.fromkeys(list(prev.get("busca") or []) + t.busca))[-10:]}
     # три вопроса подряд без ответа в фактах — Ане «подключись» (задача 2 владелицы 2026-11-03), без тишины
     prev = extra.get("rag_estado") or (lead.get("rag_estado") if isinstance(lead.get("rag_estado"), dict) else {})
-    seguidos = (int(prev.get("sin_dato_seguidos") or 0) + 1) if (out.get("sin_dato") or []) else 0
+    # «ℹ️ Бот ответил не на всё» — только если лид спрашивал или просил (решение 2026-10-26, как в rag): ответ
+    # «Si» на «y eres soltero?» модель положила в sin_dato как «si es soltero», и команде ушел алерт (Рита 2026-12-02)
+    sin_dato = [str(q) for q in (out.get("sin_dato") or []) if str(q).strip()] if pregunto(user_text) else []
+    seguidos = (int(prev.get("sin_dato_seguidos") or 0) + 1) if sin_dato else 0
     if seguidos or prev.get("sin_dato_seguidos"):
         extra["rag_estado"] = {**prev, "sin_dato_seguidos": seguidos}
     if seguidos == 3:
@@ -2714,7 +2768,6 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     if not mensajes:
         return {**rag._result([], extracted=extracted, **extra), "sin_envio": True, "rag_meta": meta}
     result = rag._result(mensajes, extracted=extracted, rag_meta=meta, **extra)
-    sin_dato = [str(q) for q in (out.get("sin_dato") or []) if str(q).strip()]
     if sin_dato:
         result["sin_respuesta"] = sin_dato
     if interes.evento_vigente(settings):

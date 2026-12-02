@@ -844,7 +844,7 @@ async def set_videocall_at(phone: str, when) -> None:
 
 async def set_videocall_booking(phone: str, when, event_id: str, link: str,
                                 assignee: str | None = None, conn=None, meet: str | None = None,
-                                calendar: str | None = None) -> None:
+                                calendar: str | None = None, tipo: str | None = None) -> None:
     """Сохранить автозабронированный звонок: время + id события Google + ссылка на событие.
 
     videocall_event_id нужен для переноса/отмены (patch/delete). calendar_link — ссылка
@@ -860,7 +860,9 @@ async def set_videocall_booking(phone: str, when, event_id: str, link: str,
     # брони остались в прежнем — напоминание, перенос и отмена ищут событие там, где оно создано)
     args = [phone, when, event_id, link, assignee]
     meet_sql = ""
-    for key, val in (("videocall_meet", meet), ("videocall_calendar", calendar)):
+    # tipo — evento/agencia (extra_data.videocall_tipo, 2026-12-02): название события при приглашении лида берется
+    # из брони, а не из интереса, который мог смениться позже
+    for key, val in (("videocall_meet", meet), ("videocall_calendar", calendar), ("videocall_tipo", tipo)):
         if val:
             args.append(val)
             meet_sql += f"  || jsonb_build_object('{key}', ${len(args)}::text) "

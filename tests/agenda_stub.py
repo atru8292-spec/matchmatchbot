@@ -98,9 +98,9 @@ class Calendario:
                     "meet_link": f"https://meet.google.com/abc-defg-{event_id}" if self.meet else None,
                     "calendar_id": calendar_id or self.calendar}
 
-        async def save(phone, when, event_id, link, assignee=None, conn=None, meet=None, calendar=None):
+        async def save(phone, when, event_id, link, assignee=None, conn=None, meet=None, calendar=None, tipo=None):
             self.saved.append({"when": when, "event_id": event_id, "assignee": assignee, "meet": meet,
-                               "calendar": calendar})
+                               "calendar": calendar, "tipo": tipo})
             if self.lead is not None:
                 self.lead.update(videocall_at=when, videocall_event_id=event_id, calendar_link=link)
                 extra = dict(self.lead.get("extra_data") or {})
@@ -109,6 +109,8 @@ class Calendario:
                     extra["videocall_meet"] = meet
                 if calendar:
                     extra["videocall_calendar"] = calendar
+                if tipo:
+                    extra["videocall_tipo"] = tipo
                 self.lead["extra_data"] = extra
 
         async def attendee(event_id, email, calendar_id=None, summary=None):

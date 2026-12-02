@@ -31,12 +31,12 @@ def _interno(texto: str) -> bool:
 
 @pytest.mark.parametrize("nombre,evento,titulo", [
     ("Carlos Pérez", True, "Carlos Pérez + Slavic Latino Night"),
-    ("Carlos Pérez", False, "Carlos Pérez + MatchMatch"),
+    ("Carlos Pérez", False, "Carlos Pérez + MatchMatch Agency"),
     (None, True, "Videollamada + Slavic Latino Night"),
-    ("", False, "Videollamada + MatchMatch"),
-    ("  carlos   pérez ", False, "Carlos Pérez + MatchMatch"),
+    ("", False, "Videollamada + MatchMatch Agency"),
+    ("  carlos   pérez ", False, "Carlos Pérez + MatchMatch Agency"),
     ("carlos.prueba@ejemplo.com", True, "Videollamada + Slavic Latino Night"),
-    ("5512345678", False, "Videollamada + MatchMatch"),
+    ("5512345678", False, "Videollamada + MatchMatch Agency"),
 ])
 def test_title_like_anna(nombre, evento, titulo):
     assert booking.titulo_evento(nombre, evento, REAL) == titulo and not _interno(titulo)
@@ -45,7 +45,7 @@ def test_title_like_anna(nombre, evento, titulo):
 @pytest.mark.parametrize("phone", ["wa_79635708880", "wa_5215525098289", "wa_79150981866"])
 def test_test_numbers_keep_mark(phone):
     assert booking.titulo_evento("Carlos", True, phone) == "ТЕСТ, не звонить — Carlos + Slavic Latino Night"
-    assert booking.titulo_evento(None, False, phone) == "ТЕСТ, не звонить — Videollamada + MatchMatch"
+    assert booking.titulo_evento(None, False, phone) == "ТЕСТ, не звонить — Videollamada + MatchMatch Agency"
 
 
 def test_description_clean():
@@ -87,7 +87,7 @@ async def test_agency_booking_title_without_name(monkeypatch):
     d._add("anna", agenda.oferta_texto(CUANDO))
     await d.say("sí")
     cal = agenda_stub.Calendario.ultimo
-    assert cal.created[0][0] == "Videollamada + MatchMatch" and cal.privates[0]["mm_tipo"] == "agencia"
+    assert cal.created[0][0] == "Videollamada + MatchMatch Agency" and cal.privates[0]["mm_tipo"] == "agencia"
 
 
 @pytest.mark.asyncio

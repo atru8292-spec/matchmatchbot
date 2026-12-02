@@ -13,7 +13,7 @@ CDMX = booking.CDMX
 
 def test_duracion_agencia_45_evento_15():
     assert booking.DURATION == timedelta(minutes=45)
-    assert booking.EVENTO_MIN == 15
+    assert booking.EVENTO_MIN == 30      # в календаре 30 минут (Арина 2026-12-02)
 
 
 @pytest.mark.asyncio

@@ -11,6 +11,7 @@ import { tr, useT, type Key } from "@/lib/i18n";
 import { stageName } from "@/lib/stages";
 import type { CallOutcome, CallSummary, LeadDetail } from "@/lib/types";
 import { HANDLERS } from "@/lib/team";
+import { isRejectedPhoto } from "@/lib/photoVerdict";
 
 // Итоги созвона в порядке показа → ключ подписи (словарь i18n).
 const OUTCOME_KEY: Record<CallOutcome, Key> = {
@@ -371,7 +372,9 @@ export function PrepDialog({ phone, open, onOpenChange }: { phone: string; open:
 
 function PrepFacts({ d }: { d: LeadDetail }) {
   const t = useT();
-  const photo = d.photos.find((p) => p.verdict === "ok") ?? d.photos[0];
+  // фото, которые бот не принял (дети, женщина, размыто), не выдаем за фото лида
+  const good = d.photos.filter((p) => !isRejectedPhoto(p.verdict));
+  const photo = good.find((p) => p.verdict === "ok") ?? good[0];
   const facts = [profileLine(d), d.maritalStatus].filter(Boolean).join(", ");
   const call = d.videocallAt ? callWhen(d.videocallAt) : null;
   return (
@@ -381,7 +384,7 @@ function PrepFacts({ d }: { d: LeadDetail }) {
         {facts && <p className="font-medium text-ink">{facts}</p>}
         <p className="text-muted">{stageName(d.funnelStage, d.funnelStageLabel)}{d.interest ? `, ${t(d.interest === "event" ? "interestLc.event" : d.interest === "both" ? "interestLc.both" : "interestLc.agency")}` : ""}</p>
         {call && <p className="text-muted">{t("prep.call", { when: call })}{d.videocallAssignee ? t("prep.handledBy", { name: d.videocallAssignee }) : ""}</p>}
-        {d.photos.length > 1 && <p className="text-muted">{t("prep.photosN", { n: d.photos.length })}</p>}
+        {good.length > 1 && <p className="text-muted">{t("prep.photosN", { n: good.length })}</p>}
       </div>
     </div>
   );
