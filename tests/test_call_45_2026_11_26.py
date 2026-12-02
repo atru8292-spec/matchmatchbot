@@ -12,7 +12,8 @@ CDMX = booking.CDMX
 
 
 def test_duracion_agencia_45_evento_15():
-    assert booking.DURATION == timedelta(minutes=45)
+    # лиду 45 минут, в календаре окно на час (владелица 2026-12-02)
+    assert booking.DURATION == timedelta(minutes=60)
     assert booking.EVENTO_MIN == 30      # в календаре 30 минут (Арина 2026-12-02)
 
 
@@ -37,7 +38,7 @@ async def test_pick_assignee_mira_45_minutos(monkeypatch):
     monkeypatch.setattr(gcal, "slot_taken_names", m)
     dt = datetime(2026, 12, 1, 10, 0, tzinfo=CDMX)
     await booking._pick_assignee(dt, {"Аня": ("America/Mexico_City", "07:00", "14:00")})
-    assert m.call_args.args == (dt, dt + timedelta(minutes=45))
+    assert m.call_args.args == (dt, dt + timedelta(minutes=60))      # окно на час
 
 
 def test_textos_sin_30_minutos():

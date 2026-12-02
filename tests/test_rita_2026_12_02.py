@@ -126,7 +126,7 @@ def test_past_booking_does_not_cover(monkeypatch):
 def test_calendar_titles_and_length():
     assert booking.titulo_evento("Rita", True, None) == "Rita + Slavic Latino Night"
     assert booking.titulo_evento("Rita", False, None) == "Rita + MatchMatch Agency"
-    assert booking.EVENTO_MIN == 30 and booking.AGENCIA_MIN == 45
+    assert booking.EVENTO_MIN == 30 and booking.AGENCIA_MIN == 60      # агентство: лиду 45, в календаре час
 
 
 def test_tipo_guardado():

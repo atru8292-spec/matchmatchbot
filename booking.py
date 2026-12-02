@@ -26,8 +26,10 @@ import gcal
 logger = logging.getLogger("matchmatch.booking")
 
 CDMX = ZoneInfo("America/Mexico_City")
-# звонок агентства (подбор) — 45 минут (владелица 2026-11-26, план Риты); перед ивентом — EVENTO_MIN
-AGENCIA_MIN = 45
+# звонок агентства (подбор): лиду говорим 45 минут (владелица 2026-11-26, план Риты), а в календаре окно на час —
+# событие 60 минут и следующую запись не ближе часа (владелица 2026-12-02: «агентство 45, но в календаре на час
+# окошко»). Перед ивентом — EVENTO_MIN
+AGENCIA_MIN = 60
 DURATION = timedelta(minutes=AGENCIA_MIN)
 TEST_MARK = "ТЕСТ, не звонить"
 

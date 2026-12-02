@@ -139,11 +139,23 @@ async def _send_business_alert(text: str, reply_markup: dict | None = None, *,
         text = f"{text[:3900]}\n🗂 В CRM: {crm_link(phone)}"
     # also_dev (копия разработке по оплате, «готов к созвону», решение 2026-10-24) больше не шлем: владелица
     # 2026-12-02 «мне — техничку». Параметр остался, чтобы вызовы не менять.
-    ok = 0
-    for chat_id in chats:
-        if await _send_telegram(settings.tg_manager_bot_token, chat_id, text, reply_markup):
-            ok += 1
+    # у кого в CRM включен английский — алерт и кнопки по-английски (traduccion, 2026-12-02); переводы параллельно,
+    # и каждому отправка сразу, как готов его текст: русскоязычные перевод не ждут
+    async def one(chat_id) -> bool:
+        t, kb = await _for_chat(chat_id, text, reply_markup)
+        return await _send_telegram(settings.tg_manager_bot_token, chat_id, t, kb)
+    results = await asyncio.gather(*(one(c) for c in chats), return_exceptions=True)
+    ok = sum(1 for r in results if r is True)
     return ok          # сколько получателей получили (список при включении проверяет, 2026-10-26)
+
+
+async def _for_chat(chat_id, text: str, reply_markup: dict | None) -> tuple[str, dict | None]:
+    try:
+        import traduccion
+        return await traduccion.for_chat(chat_id, text, reply_markup)
+    except Exception:
+        logger.warning("перевод алерта: сбой — шлю как есть", exc_info=True)
+        return text, reply_markup
 
 
 async def send_to_manager(text: str, reply_markup: dict | None = None) -> None:
@@ -772,8 +784,10 @@ async def notify_calendar_change(lead: dict, new_start) -> None:
 
 
 async def send_personal(tg_id: int, text: str) -> bool:
-    """В личный чат человека из команды ботом «Лиды» (утренняя сводка, digest.py). True — дошло."""
-    return await _send_telegram(settings.tg_manager_bot_token, str(tg_id), text)
+    """В личный чат человека из команды ботом «Лиды» (утренняя сводка, digest.py). True — дошло.
+    EN в CRM — по-английски (traduccion, 2026-12-02)."""
+    t, _ = await _for_chat(tg_id, text, None)
+    return await _send_telegram(settings.tg_manager_bot_token, str(tg_id), t)
 
 
 async def send_dev(text: str, reply_markup: dict | None = None) -> bool:
