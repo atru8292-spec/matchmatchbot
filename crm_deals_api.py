@@ -165,6 +165,11 @@ async def create_deal(phone: str, body: DealIn, user: dict = Depends(require_adm
         raise
     except Exception as e:
         await _alert_500("create_deal", e)
+    try:
+        # старого клиента WhatsApp добавили в «Лиды» — он снова в работе, виден во «Все люди» (2026-12-02)
+        await db.sacar_de_archivo(lead["phone"])
+    except Exception:
+        logger.exception("create_deal: не вернула из «Старых клиентов» %s", lead["phone"])
     return {"deal": deal_out(row)}
 
 

@@ -375,3 +375,14 @@ async def test_concurrent_results_one_deal(monkeypatch):
     monkeypatch.setattr(db, "log_manager_action", AsyncMock())
     await asyncio.gather(deals.record_result(PHONE, result="won"), deals.record_result(PHONE, result="won"))
     assert len(created) == 1
+
+
+def test_api_create_brings_old_client_back(client, monkeypatch):
+    # старого клиента WhatsApp добавили в «Лиды» — он снова во «Все люди» (2026-12-02)
+    monkeypatch.setattr(db, "create_deal", AsyncMock(return_value=_deal(status="open")))
+    back = AsyncMock(return_value=True)
+    monkeypatch.setattr(db, "sacar_de_archivo", back)
+    assert client.post(f"/api/mini/lead/{PHONE}/deals", json={"product": "agency"}).status_code == 200
+    back.assert_awaited_once_with(PHONE)
+    back.side_effect = RuntimeError("db")                 # сбой возврата не ломает добавление
+    assert client.post(f"/api/mini/lead/{PHONE}/deals", json={"product": "agency"}).status_code == 200

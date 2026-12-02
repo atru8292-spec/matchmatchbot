@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check } from "lucide-react";
+import { Check, Plus } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -9,6 +9,7 @@ import { doneTask, fetchTasks } from "@/lib/api";
 import { locale, useT, type Key } from "@/lib/i18n";
 import { isHandler } from "@/lib/team";
 import { PageHeader } from "@/components/PageHeader";
+import { NewTaskDialog } from "./NewTaskDialog";
 import type { TaskItem } from "@/lib/types";
 
 type View = "today" | "overdue" | "upcoming" | "done";
@@ -21,6 +22,7 @@ export function dueLabel(iso: string | null): string {
 // Задачи одним списком по группам: Просрочено, Сегодня, Позже (по Мехико); сделанные — отдельной кнопкой.
 // Нажатие — карточка лида; кружок — сделано.
 export function TasksScreen({ onOpenLead, userName }: { onOpenLead: (phone: string) => void; userName: string | null }) {
+  const [adding, setAdding] = useState(false);   // «+ Задача»: выбрать человека и поставить задачу (2026-12-02)
   const t = useT();
   const [showDone, setShowDone] = useState(false);
   // «Мои» — только у тех, кто ведёт созвоны (Аня, Рита); Арина видит все задачи
@@ -41,6 +43,7 @@ export function TasksScreen({ onOpenLead, userName }: { onOpenLead: (phone: stri
   return (
     <div className="pb-6">
       <PageHeader title={t("nav.tasks")} actions={<>
+        <Button size="sm" icon={<Plus size={15} />} onClick={() => setAdding(true)}>{t("tasks.add")}</Button>
         {handler && (
           <button onClick={() => setMine((m) => !m)} aria-pressed={mine}
                   className={cn("h-8 rounded-control border px-3 text-[13px] font-medium",
@@ -65,6 +68,7 @@ export function TasksScreen({ onOpenLead, userName }: { onOpenLead: (phone: stri
           </section>
         ))}
       </div>
+      <NewTaskDialog open={adding} onOpenChange={setAdding} userName={userName} />
     </div>
   );
 }
