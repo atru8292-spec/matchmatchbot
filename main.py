@@ -1714,7 +1714,7 @@ async def _ingest(nm) -> None:
             return
     if inserted and debouncer is not None:
         delay, cap = (TG_QUICK_DELAY, TG_QUICK_CAP) if _tg_no_more_coming(nm) \
-            else _tg_window(nm.content_type) if getattr(nm, "channel", "whatsapp") == "telegram" \
+            else await _tg_window_lead(nm) if getattr(nm, "channel", "whatsapp") == "telegram" \
             else await _debounce_window(nm.content_type)
         await debouncer.trigger(nm.phone, delay, cap)
 
@@ -1734,6 +1734,19 @@ TG_PHOTO_DELAY, TG_PHOTO_CAP = 45.0, 120.0
 
 def _tg_window(content_type: str | None) -> tuple[float, float]:
     return (TG_PHOTO_DELAY, TG_PHOTO_CAP) if content_type == "photo" else (TG_TEXT_DELAY, TG_TEXT_CAP)
+
+
+# Тестовым (Аня, Рита, разработка — список «Тест» в CRM) ждём меньше: тестировать удобнее (владелица 2026-12-02)
+TG_TEST_DELAY, TG_TEST_CAP = 8.0, 20.0
+
+
+async def _tg_window_lead(nm) -> tuple[float, float]:
+    try:
+        if canonical_phone(nm.phone) in await db.bypass_phone_set():
+            return TG_TEST_DELAY, TG_TEST_CAP
+    except Exception:
+        logger.exception("тестовые номера не прочитались — обычное ожидание")
+    return _tg_window(nm.content_type)
 
 
 def _tg_no_more_coming(nm) -> bool:

@@ -210,7 +210,7 @@ async def test_payment_alert_text_and_buttons(monkeypatch):
     monkeypatch.setattr(escalation.settings, "tg_manager_chat_id", "222")
     send = AsyncMock(); monkeypatch.setattr(escalation, "_send_telegram", send)
     await escalation.notify_payment({"phone": "wa_5215512345678"}, posible=True, detalle="Прислал фото")
-    assert {c.args[1] for c in send.await_args_list} == {"111", "222"}
+    assert {c.args[1] for c in send.await_args_list} == {"222"}     # 2026-12-02: копии разработке нет
     text, kb = send.await_args_list[0].args[2], send.await_args_list[0].args[3]
     assert text.startswith("💰 Возможно, лид оплатил, проверь")
     assert kb == escalation.payment_action_kb("wa_5215512345678")

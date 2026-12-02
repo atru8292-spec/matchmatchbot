@@ -105,17 +105,27 @@ async def _send_telegram(token: str, chat_id: str, text: str,
 DEV_TEST_PHONES = frozenset({"wa_79635708880"})
 
 
+def _dev_phones() -> frozenset[str]:
+    """Лиды самой разработки: старый тестовый номер WhatsApp и её Telegram (tg_<TG_ALERTS_CHAT_ID>)."""
+    from phones import canonical_set
+    dev = (settings.tg_alerts_chat_id or "").strip()
+    return canonical_set(DEV_TEST_PHONES | ({f"tg_{dev}"} if dev.isdigit() else set()))
+
+
 def alert_recipients(phone: str | None) -> tuple[str, ...]:
-    """Кому business-алерт по лиду: номер разработки — только её чат; остальные — команде
-    (TG_MANAGER_CHAT_ID). Никогда не в оба для одного события."""
-    from phones import canonical_phone, canonical_set
-    if phone and canonical_phone(phone) in canonical_set(DEV_TEST_PHONES):
-        tester = (settings.tg_alerts_chat_id or "").strip()
-        if not tester:
+    """Кому business-алерт по лиду. Лид разработки — только её чат. Остальные (и тестовые Аня и Рита) — команде
+    (TG_MANAGER_CHAT_ID) без чата разработки: владелица 2026-12-02 «сделай на всех, мне — техничку». Если в списке
+    команды только разработка — ей (чтобы алерт не потерялся)."""
+    from phones import canonical_phone
+    dev = (settings.tg_alerts_chat_id or "").strip()
+    if phone and canonical_phone(phone) in _dev_phones():
+        if not dev:
             logger.warning("алерт по номеру разработки %s: нет TG_ALERTS_CHAT_ID — не шлю", phone)
             return ()
-        return (tester,)
-    return settings.tg_manager_chat_ids
+        return (dev,)
+    team = settings.tg_manager_chat_ids
+    # команды нет в настройках — разработке, чтобы алерт не потерялся
+    return tuple(c for c in team if c != dev) or team or ((dev,) if dev else ())
 
 
 async def _send_business_alert(text: str, reply_markup: dict | None = None, *,
@@ -127,9 +137,8 @@ async def _send_business_alert(text: str, reply_markup: dict | None = None, *,
     if phone and "/app/?lead=" not in text:
         # сразу в карточку лида (2026-11-26); лимит Telegram 4096 — длинный текст подрезаем, ссылка важнее
         text = f"{text[:3900]}\n🗂 В CRM: {crm_link(phone)}"
-    dev = (settings.tg_alerts_chat_id or "").strip()
-    if also_dev and dev and dev not in chats:
-        chats.append(dev)
+    # also_dev (копия разработке по оплате, «готов к созвону», решение 2026-10-24) больше не шлем: владелица
+    # 2026-12-02 «мне — техничку». Параметр остался, чтобы вызовы не менять.
     ok = 0
     for chat_id in chats:
         if await _send_telegram(settings.tg_manager_bot_token, chat_id, text, reply_markup):
@@ -696,18 +705,9 @@ _CONFIRM_TITULO = {
 
 
 async def _confirm_recipients(phone: str | None) -> tuple[str, ...]:
-    """Подтверждение звонка: всем (команде); лид-тестер (SILENT_BYPASS_PHONES, тестеры TG, тестовые номера из
-    мини-CRM) — только в чат разработки («на тестах только мне», владелица 2026-11-26)."""
-    import db
-    from phones import canonical_phone
-    try:
-        testers = await db.bypass_phone_set()
-    except Exception:
-        logger.exception("тестовые номера не прочитались — только ENV")
-        testers = settings.silent_bypass_set
-    if phone and canonical_phone(phone) in testers:
-        dev = (settings.tg_alerts_chat_id or "").strip()
-        return (dev,) if dev else ()
+    """Подтверждение звонка — как остальные алерты: команде, лид разработки — только ей. Было: любой тестер — только
+    разработке («на тестах только мне», 2026-11-26); владелица 2026-12-02: Аня и Рита тестируют как лиды и видят
+    всё сами, «мне — техничку»."""
     return alert_recipients(phone)
 
 

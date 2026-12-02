@@ -636,7 +636,8 @@ class TestAlert:
         assert text == "📞 Разбор созвона готов: Luis\nРешил подумать.\nИтог по разбору: думает"
         assert sent[0][2]["inline_keyboard"][0][0]["callback_data"] == f"mb:card:{PHONE}"
 
-    async def test_tester_only_dev_chat(self, monkeypatch):
+    async def test_tester_goes_to_team(self, monkeypatch):
+        """2026-12-02: тестовый лид (не разработки) — команде, как настоящий."""
         sent = []
 
         async def fake(token, chat, text, markup=None):
@@ -644,10 +645,9 @@ class TestAlert:
             return True
         monkeypatch.setattr(escalation, "_send_telegram", fake)
         monkeypatch.setattr(settings, "tg_alerts_chat_id", "999")
-        monkeypatch.setattr(db, "bypass_phone_set", AsyncMock(return_value=frozenset({"tg_555"})))
         monkeypatch.setattr(escalation, "alert_recipients", lambda p: ("111", "222"))
         await escalation.notify_call_analysis({"phone": "tg_555", "name": "Test"}, "b", "купил")
-        assert sent == ["999"]
+        assert sent == ["111", "222"]
 
 
 # ───────────────────────── API: загрузка и список ─────────────────────────

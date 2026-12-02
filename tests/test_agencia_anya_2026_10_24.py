@@ -154,7 +154,7 @@ async def test_call_ready_alert_text(monkeypatch):
     monkeypatch.setattr(escalation.settings, "tg_manager_chat_id", "222")
     send = AsyncMock(); monkeypatch.setattr(escalation, "_send_telegram", send)
     await escalation.notify_call_ready({"phone": "wa_5215512345678"}, "x", nombre="Luis Pérez", email="l@x.com")
-    assert {c.args[1] for c in send.await_args_list} == {"111", "222"}
+    assert {c.args[1] for c in send.await_args_list} == {"222"}     # 2026-12-02: копии разработке нет
     text = send.await_args_list[0].args[2]
     assert "📞 Лид готов к созвону" in text and "Luis Pérez" in text and "l@x.com" in text
     assert "+5215512345678" in text

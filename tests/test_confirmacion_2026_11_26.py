@@ -149,13 +149,13 @@ async def test_sin_respuesta_una_vez_y_no_antes_de_30_min(io, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_recipients_tester_solo_dev(monkeypatch):
+async def test_recipients_like_other_alerts(monkeypatch):
+    """2026-12-02: подтверждение звонка — как остальные алерты (тестовые Аня и Рита видят сами, разработке — нет)."""
     monkeypatch.setattr(settings, "tg_alerts_chat_id", "111")
-    monkeypatch.setattr(db, "bypass_phone_set", AsyncMock(return_value=frozenset({"tg_1009982311", "wa_5215511112222"})))
-    monkeypatch.setattr(escalation, "alert_recipients", lambda p: ("111", "222"))
-    assert await escalation._confirm_recipients("tg_1009982311") == ("111",)
-    assert await escalation._confirm_recipients("wa_5215511112222") == ("111",)     # тестовый номер из мини-CRM
-    assert await escalation._confirm_recipients("tg_999") == ("111", "222")
+    monkeypatch.setattr(settings, "tg_manager_chat_id", "111,222,333")
+    assert await escalation._confirm_recipients("tg_111") == ("111",)               # лид разработки — ей
+    assert await escalation._confirm_recipients("tg_222") == ("222", "333")         # тестовый лид Ани — команде
+    assert await escalation._confirm_recipients("tg_999") == ("222", "333")
 
 
 @pytest.mark.asyncio
