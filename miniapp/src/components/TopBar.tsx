@@ -19,28 +19,31 @@ interface Props {
   userName?: string | null;
   className?: string;
   hideSearch?: boolean;
+  hideNew?: boolean;      // «Лиды» и «Задачи»: у экрана своя кнопка, вторая «+ Человек» путала (2026-12-02)
 }
 
 // Верхняя панель на всех страницах (как в HubSpot): поиск по всей CRM, «+ Лид», язык, кто вошёл.
 // Поиск — по имени и телефону; «/» или Ctrl+K — сразу в поиск. На телефоне то же, без имени (оно в «Ещё»).
-export function TopBar({ onOpenLead, onNewLead, onAccount, userName, className, hideSearch }: Props) {
+export function TopBar({ onOpenLead, onNewLead, onAccount, userName, className, hideSearch, hideNew }: Props) {
   return (
     <header className={cn("flex h-14 shrink-0 items-center gap-3 bg-paper px-4 lg:px-6", className)}>
       {hideSearch ? <div className="flex-1" /> : <GlobalSearch onOpenLead={onOpenLead} className="min-w-0 max-w-[480px] flex-1" />}
       <div className="flex-1 max-lg:hidden" />
-      <TopActions onNewLead={onNewLead} onAccount={onAccount} userName={userName} />
+      <TopActions onNewLead={onNewLead} onAccount={onAccount} userName={userName} hideNew={hideNew} />
     </header>
   );
 }
 
 // «+ Лид», язык, кто вошел: в верхней панели, а на «Лидах» (компьютер) в строке заголовка
-export function TopActions({ onNewLead, onAccount, userName }: { onNewLead: () => void; onAccount?: () => void; userName?: string | null }) {
+export function TopActions({ onNewLead, onAccount, userName, hideNew }: { onNewLead: () => void; onAccount?: () => void; userName?: string | null; hideNew?: boolean }) {
   const t = useT();
   return (
     <>
-      <Button size="sm" variant="secondary" icon={<Plus size={16} />} onClick={onNewLead} className="max-sm:px-2.5" aria-label={t("nl.title")} data-tour="new-lead">
-        <span className="max-sm:hidden">{t("top.newLead")}</span>
-      </Button>
+      {!hideNew && (
+        <Button size="sm" variant="secondary" icon={<Plus size={16} />} onClick={onNewLead} className="max-sm:px-2.5" aria-label={t("nl.title")} data-tour="new-lead">
+          <span className="max-sm:hidden">{t("top.newLead")}</span>
+        </Button>
+      )}
       {/* инструкция по CRM (2026-11-28): первый вход открывает ее сама, потом по этой кнопке */}
       <button onClick={openTour} aria-label={t("tour.help")} title={t("tour.help")} data-tour="tour-help"
               className="grid h-9 w-9 shrink-0 place-items-center rounded-control text-muted hover:bg-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">

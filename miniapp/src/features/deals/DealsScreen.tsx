@@ -16,6 +16,8 @@ import { AddLeadDialog } from "./AddLeadDialog";
 import { CloseDealDialog, DealStageMenu, dealCurrency, money, productLabel, reasonLabel, stageHint, stageLabel, STAGE_DOT, sumsByProduct } from "./dealUi";
 
 const KEY = (p: DealProduct) => ["deals", "board", p];
+// в «Купил» и «Не купил» вручную не кладем: там нужны сумма или причина — карточку переносят туда из другой колонки
+const canAddTo = (s: DealStatus) => s !== "won" && s !== "lost";
 
 // «Лиды», бывшие «Сделки» (план Риты; 2026-12-02 переименованы): потенциальные клиенты, две воронки — подбор и ивент. Колонки — этапы, сверху число и сумма.
 // Карточку тянем в другой этап; «Купил» спросит сумму и оплату, «Не купил» — причину.
@@ -28,7 +30,7 @@ export function DealsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
   const [over, setOver] = useState<DealStatus | null>(null);
   const [closing, setClosing] = useState<{ deal: Deal; to: "won" | "lost" } | null>(null);
   const [stage, setStage] = useState<DealStatus | null>(null);         // телефон: какой этап открыт
-  const [adding, setAdding] = useState(false);                         // «+ Лид»: добавить человека вручную
+  const [adding, setAdding] = useState<{ status?: DealStatus } | null>(null);   // добавить вручную: кнопкой сверху или в колонку
   const wide = useMediaQuery(DESKTOP);
   useEffect(() => setStage(null), [product]);                           // у ивента другие этапы
 
@@ -69,11 +71,11 @@ export function DealsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
         tabs={[{ id: "agency", label: productLabel("agency") }, { id: "event", label: productLabel("event") }]}
         tab={product} onTab={setProduct}
         actions={<div className="flex items-center gap-2">
-          <Button size="sm" icon={<Plus size={15} />} onClick={() => setAdding(true)}>{t("deal.add")}</Button>
+          <Button size="sm" icon={<Plus size={15} />} onClick={() => setAdding({})}>{t("deal.addBtn")}</Button>
           <DownloadButton onDownload={() => downloads.deals(product)} />
         </div>}
       />
-      <AddLeadDialog open={adding} onOpenChange={setAdding} product={product} />
+      <AddLeadDialog open={adding !== null} onOpenChange={(o) => !o && setAdding(null)} product={product} status={adding?.status} />
       {isPending ? (
         <div className="flex gap-3 p-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-72 flex-1 rounded-card" />)}</div>
       ) : isError || !data ? (
@@ -100,6 +102,14 @@ export function DealsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
                                   menu={<DealStageMenu deal={d} onPick={(to) => pick(d, to)} />} />
                       </li>
                     ))}
+                    {canAddTo(s) && (
+                      <li>
+                        <button onClick={() => setAdding({ status: s })}
+                                className="flex h-9 w-full items-center justify-center gap-1 rounded-control border border-dashed border-line text-[13px] font-medium text-muted hover:border-ink/30 hover:text-ink">
+                          <Plus size={14} /> {t("deal.addHere")}
+                        </button>
+                      </li>
+                    )}
                   </ul>
                 </section>
               );
@@ -131,6 +141,9 @@ export function DealsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
             return (
               <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
                 <StageHead s={s} list={list} flat />
+                {canAddTo(s) && (
+                  <Button size="sm" variant="secondary" icon={<Plus size={15} />} className="mb-3" onClick={() => setAdding({ status: s })}>{t("deal.addHere")}</Button>
+                )}
                 {list.length === 0 ? <p className="py-6 text-[14px] text-muted">{t("deal.emptyStage")}</p> : (
                   <ul className="space-y-2">
                     {list.map((d) => (

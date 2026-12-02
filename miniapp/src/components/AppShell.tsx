@@ -34,7 +34,7 @@ export function AppShell({ active, onTabChange, userName, fullBleed, wide, onOpe
         {/* на «Лидах» свой поиск в списке: второй сверху путал (UX-ревью 2026-11-27) */}
         {/* «Лиды» на компьютере: «+ Лид» и язык в строке заголовка, отдельная верхняя строка не нужна */}
         <TopBar onOpenLead={onOpenLead} onNewLead={onNewLead} userName={userName} onAccount={() => onTabChange("account")}
-                hideSearch={active === "leads"} className={active === "leads" && fullBleed ? "lg:hidden" : undefined} />
+                hideSearch={active === "leads"} hideNew={active === "deals" || active === "tasks"} className={active === "leads" && fullBleed ? "lg:hidden" : undefined} />
         <main className={cn("flex-1 overscroll-contain", fullBleed ? "overflow-hidden" : "overflow-y-auto")}>
           {fullBleed ? children : (
             <div className={cn("mx-auto w-full max-w-lg lg:mx-0 lg:px-6 lg:py-1", wide ? "lg:max-w-[1100px]" : "lg:max-w-[720px]")}>{children}</div>
