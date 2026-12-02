@@ -1566,6 +1566,7 @@ async def bypass_phone_set() -> frozenset[str]:
 # (списки, доска, задачи, созвоны, сделки, отчёты, сводки); 'archivo_wa' — старые лиды WhatsApp (до запуска
 # Telegram 2026-11-27): не в рабочих списках, но в отчётах, поиске и подсказке дублей остаются, свой раздел.
 CRM_OCULTO_TEST = "test"
+CRM_TEST_VISIBLES_KEY = "crm_test_visibles"
 CRM_OCULTO_ARCHIVO = "archivo_wa"
 
 
@@ -1609,7 +1610,15 @@ async def sync_test_flags() -> int:
     """Пометка 'test' ровно у тестовых номеров (список «Тест» в CRM и ENV): новый тестовый — скрыть, убрали из
     списка — вернуть. Лид, удаленный кнопкой «Сбросить» и созданный заново, получит пометку на следующем тике.
     Вернуть, сколько строк поменялось."""
-    phones = sorted(await bypass_phone_set())
+    # тестовые, которых в CRM видно (владелица 2026-12-02: Аня и Рита пишут боту — «чтобы в CRM все пришло»):
+    # app_settings crm_test_visibles — JSON-список номеров; поменять можно без выкладки
+    visibles: set[str] = set()
+    try:
+        raw = (await get_settings([CRM_TEST_VISIBLES_KEY])).get(CRM_TEST_VISIBLES_KEY)
+        visibles = {canonical_phone(x) for x in (json.loads(raw) if raw else []) if canonical_phone(x)}
+    except (ValueError, TypeError):
+        logger.error("crm_test_visibles: битый JSON — все тестовые скрыты")
+    phones = sorted(set(await bypass_phone_set()) - visibles)
     pool = _get_pool()
     try:
         a = await pool.execute(
