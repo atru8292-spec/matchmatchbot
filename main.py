@@ -32,6 +32,7 @@ import crm_extra_api
 import crm_export_api
 import crm_deals_api
 import crm_links_api
+import crm_followups_api
 import db
 import encuesta
 import escalation
@@ -1337,6 +1338,7 @@ app.include_router(crm_extra_api.router)  # новый лид руками, го
 app.include_router(crm_export_api.router)  # «Скачать в Excel»: гости, созвоны, клиенты, отчёт (2026-11-27)
 app.include_router(crm_deals_api.router)  # сделки: подбор и ивент отдельно (план Риты, 2026-11-27)
 app.include_router(crm_links_api.router)  # ссылки на бота с меткой источника (2026-11-28)
+app.include_router(crm_followups_api.router)  # свои фоллоу апы: условие, текст, фото (2026-12-02)
 app.include_router(google_oauth.router)   # вход Ани в Google (OAuth, 2026-10-28)
 
 # Статика мини-аппа (SPA из miniapp/dist) отдаётся по пути /app — тот же origin, что и

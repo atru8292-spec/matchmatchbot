@@ -695,6 +695,12 @@ async def tick() -> None:
         logger.exception("run_followups упал")
         await escalation.notify_error("scheduler.followups", repr(e))
     try:
+        import seguimientos
+        await seguimientos.run()          # свои фоллоу апы из CRM (вкладка «Фоллоу апы», 2026-12-02)
+    except Exception as e:
+        logger.exception("seguimientos.run упал")
+        await escalation.notify_error("scheduler.seguimientos", repr(e))
+    try:
         await run_event_reminders()
     except Exception as e:
         logger.exception("run_event_reminders упал")

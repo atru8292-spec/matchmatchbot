@@ -14,6 +14,7 @@ import { LeadCard } from "@/features/lead/LeadCard";
 import { ClientsScreen } from "@/features/clients/ClientsScreen";
 import { ReportsScreen } from "@/features/reports/ReportsScreen";
 import { LinksScreen } from "@/features/links/LinksScreen";
+import { FollowupsScreen } from "@/features/followups/FollowupsScreen";
 import { ArchiveScreen } from "@/features/archive/ArchiveScreen";
 import { EventScreen } from "@/features/event/EventScreen";
 import { ScheduleScreen } from "@/features/schedule/ScheduleScreen";
@@ -173,6 +174,7 @@ function Crm({ userName, isTelegram }: { userName: string | null; isTelegram: bo
           {tab === "archive" && <ArchiveScreen onOpenLead={openLead} />}
           {tab === "stats" && <ReportsScreen />}
           {tab === "links" && <LinksScreen />}
+          {tab === "followups" && <FollowupsScreen />}
           {tab === "bot" && <BotScreen />}
           {tab === "schedule" && <ScheduleScreen />}
           {tab === "account" && userName && <AccountScreen name={userName} />}

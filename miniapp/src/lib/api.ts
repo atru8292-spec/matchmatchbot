@@ -9,7 +9,7 @@ import {
   mockAction, mockAddPayment, mockLinkAdd, mockLinkDelete, mockLinkPatch, mockLinks, mockClients, mockDealsBoard, mockDeletePayment, mockPatchDeal, mockEventGuests, mockGetEvent, mockLeadDeals, mockLeadDetail, mockLeads, mockLeadsCsv, mockPastCalls,
   mockPatchFields, mockSetEvent, mockSetOwner, mockStats, USE_MOCKS,
 } from "./mock";
-import type { LeadDuplicate, LeadLinks,
+import type { FollowupInput, FollowupRule, LeadDuplicate, LeadLinks,
   FunnelStage, PipelineColumn, MonthReport,
   AssigneesResponse, CallOutcome, CallRecord, CallsResponse, TaskItem, DayOfPreview, DayOfRecipientsResponse, DayOfSendResult,
   EventMediaItem, EventSettings, LeadDetail, LeadsPage, LeadsQuery, Stats,
@@ -328,6 +328,31 @@ export async function uploadEventMedia(file: File): Promise<EventMediaItem> {
     throw new ApiError(res.status, detail);
   }
   return res.json() as Promise<EventMediaItem>;
+}
+
+// ===== Свои фоллоу апы (вкладка «Фоллоу апы», 2026-12-02) =====
+export async function fetchFollowups(): Promise<{ rules: FollowupRule[]; autoOn: boolean }> {
+  if (USE_MOCKS) return { rules: [], autoOn: true };
+  return apiFetch("/followups");
+}
+export const followupActions = {
+  create: (r: FollowupInput) => apiSend<FollowupRule>("/followups", "POST", r),
+  patch: (id: string, r: Partial<FollowupInput>) => apiSend<FollowupRule>(`/followups/${enc(id)}`, "PATCH", r),
+  remove: (id: string) => apiSend("/followups/" + enc(id), "DELETE"),
+  count: (id: string) => apiFetch<{ count: number }>(`/followups/${enc(id)}/count`),
+  test: (id: string) => apiSend(`/followups/${enc(id)}/test`, "POST"),
+};
+export async function uploadFollowupMedia(file: File): Promise<{ url: string; kind: string }> {
+  const url = new URL(BASE + "/followups/media", window.location.origin);
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(url.toString(), { method: "POST", headers: authHeaders(), body: form });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try { detail = (await res.json())?.detail ?? detail; } catch { /* not json */ }
+    throw new ApiError(res.status, detail);
+  }
+  return res.json();
 }
 
 export async function deleteEventMedia(id: number): Promise<void> {

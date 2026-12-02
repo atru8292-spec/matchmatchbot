@@ -471,3 +471,23 @@ export interface LeadDuplicate {
   phone: string; name: string | null; age: number | null; stage: string; stageLabel: string;
   channel: "telegram" | "whatsapp"; lastInboundAt: string | null; reasons: string[]; reasonText: string;
 }
+
+// Свой фоллоу ап (вкладка «Фоллоу апы», 2026-12-02): кому, когда, текст, до 3 фото/видео.
+export interface FollowupInput {
+  name?: string;
+  text: string;
+  interest: "any" | "event" | "agency";
+  trigger: "silence" | "stage";
+  days: number;
+  stages: FunnelStage[];
+  media: string[];
+  enabled?: boolean;
+}
+export interface FollowupRule extends FollowupInput {
+  id: string;
+  name: string;
+  enabled: boolean;
+  total: number;        // всего ушло
+  week: number;         // за 7 дней
+  createdBy?: string | null;
+}

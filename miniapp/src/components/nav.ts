@@ -1,10 +1,10 @@
-import { Archive, BarChart3, Bot, CalendarClock, CalendarHeart, CircleUserRound, Clock, Handshake, Link2, ListTodo, Menu, Sun, UserCheck, Users } from "lucide-react";
+import { Archive, BarChart3, BellRing, Bot, CalendarClock, CalendarHeart, CircleUserRound, Clock, Handshake, Link2, ListTodo, Menu, Sun, UserCheck, Users } from "lucide-react";
 import type { Key } from "@/lib/i18n";
 
 // Разделы CRM. Главные — каждый день (нижнее меню телефона и верх бокового меню), остальные — в «Ещё».
 export type TabId =
   | "today" | "leads" | "deals" | "calls" | "tasks" | "event" | "more"
-  | "clients" | "archive" | "stats" | "links" | "bot" | "schedule" | "account";
+  | "clients" | "archive" | "stats" | "links" | "followups" | "bot" | "schedule" | "account";
 
 // labelKey — ключ словаря i18n; label — готовая подпись поверх ключа (напр. имя в «Аккаунт»).
 export interface NavItem { id: TabId; labelKey: Key; label?: string; icon: typeof Users }
@@ -27,6 +27,7 @@ export const SECONDARY: NavItem[] = [
   { id: "clients", labelKey: "nav.clients", icon: UserCheck },
   { id: "archive", labelKey: "nav.archive", icon: Archive },   // старые лиды WhatsApp (2026-11-29)
   { id: "links", labelKey: "nav.links", icon: Link2 },
+  { id: "followups", labelKey: "nav.followups", icon: BellRing },   // свои фоллоу апы (2026-12-02)
   { id: "bot", labelKey: "nav.bot", icon: Bot },
   { id: "schedule", labelKey: "nav.schedule", icon: Clock },
 ];

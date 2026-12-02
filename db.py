@@ -3374,6 +3374,79 @@ async def digest_calls(start, end) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+# ── Свои фоллоу апы из CRM (seguimientos.py, 2026-12-02) ──
+# Отметка «этот фоллоу ап ушел» — в leads.extra_data.cfu: {"<id правила>": "<когда>"}, схему не трогаем.
+
+def _cfu_where(trigger: str) -> str:
+    """Условие «пора» для правила: тишина лида N дней или N дней на этапе; порог пересечен за последние window дней
+    (новое правило не будит тех, кто молчит месяцами)."""
+    if trigger == "stage":
+        return ("(SELECT max(fe.changed_at) FROM funnel_events fe WHERE fe.lead_phone = l.phone "
+                "AND fe.to_stage = l.funnel_stage) BETWEEN now() - make_interval(days => $4::int + $5::int) "
+                "AND now() - make_interval(days => $4::int) "
+                "AND (l.last_inbound_at IS NULL OR l.last_inbound_at <= now() - interval '12 hours')")
+    return ("l.last_inbound_at BETWEEN now() - make_interval(days => $4::int + $5::int) AND now() - make_interval(days => $4::int)")
+
+
+async def cfu_candidates(rule_id: str, interest: str, stages: list[str], trigger: str, days: int,
+                         window_days: int = 14, limit: int = 50, count_only: bool = False,
+                         exclude: list[str] | None = None):
+    """Кому сейчас уйдет свой фоллоу ап: Telegram, бот отвечает сам (не человек), не «не писать», не клиент,
+    подходит интерес и этап, пора по условию, этот фоллоу ап ему еще не уходил, за 20 часов бот ему не писал."""
+    interest_sql = "($2::text = 'any' OR l.interest = $2::text OR l.interest = 'both')"
+    sql_from = (
+        "FROM leads l WHERE l.phone LIKE 'tg\\_%' AND COALESCE(l.do_not_contact, false) = false "
+        "AND COALESCE(l.mode, 'auto') = 'auto' "
+        "AND NOT EXISTS (SELECT 1 FROM bot_whitelist w WHERE w.phone = l.phone) "
+        f"AND {interest_sql} AND (cardinality($3::text[]) = 0 OR l.funnel_stage = ANY($3::text[])) "
+        # без выбранного этапа — не тем, кого бот не догоняет (exclude); «не подошел» — никогда
+        "AND (cardinality($3::text[]) > 0 OR NOT (COALESCE(l.funnel_stage, 'new') = ANY($7::text[]))) "
+        "AND COALESCE(l.funnel_stage, 'new') <> 'rejected' "
+        # Instagram вместо фото ждет проверки человеком — бот молчит (2026-11-27)
+        "AND (l.extra_data->'red_pendiente' IS NULL OR l.photo_received IS TRUE) "
+        "AND NOT (COALESCE(l.extra_data->'cfu', '{}'::jsonb) ? $1::text) "
+        "AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.lead_phone = l.phone AND m.direction = 'outbound' "
+        "AND m.created_at > now() - interval '20 hours') "
+        f"AND {_cfu_where(trigger)}")
+    args = (rule_id, interest, list(stages or []), int(days), int(window_days))
+    ex = list(exclude or [])
+    try:
+        if count_only:
+            return int(await _get_pool().fetchval("SELECT count(*) " + sql_from + " AND $6::int >= 0",
+                                                  *args, 0, ex) or 0)
+        rows = await _get_pool().fetch(
+            "SELECT l.phone, l.name, l.whatsapp_name, l.interest, l.funnel_stage " + sql_from
+            + " ORDER BY l.last_inbound_at NULLS LAST LIMIT $6::int", *args, int(limit), ex)
+    except Exception:
+        logger.exception("cfu_candidates failed: rule=%s", rule_id)
+        raise
+    return [dict(r) for r in rows]
+
+
+async def cfu_mark(phone: str, rule_id: str) -> None:
+    """Отметить: свой фоллоу ап rule_id ушел лиду (больше не шлем)."""
+    try:
+        await _get_pool().execute(
+            "UPDATE leads SET extra_data = COALESCE(extra_data, '{}'::jsonb) || jsonb_build_object('cfu', "
+            "COALESCE(extra_data->'cfu', '{}'::jsonb) || jsonb_build_object($2::text, now()::text)) WHERE phone = $1",
+            phone, rule_id)
+    except Exception:
+        logger.exception("cfu_mark failed: phone=%s rule=%s", phone, rule_id)
+        raise
+
+
+async def cfu_stats() -> dict[str, dict]:
+    """Сколько ушло по каждому своему фоллоу апу: всего и за 7 дней."""
+    try:
+        rows = await _get_pool().fetch(
+            "SELECT k AS id, count(*) AS total, count(*) FILTER (WHERE v::timestamptz > now() - interval '7 days') AS week "
+            "FROM leads l, jsonb_each_text(COALESCE(l.extra_data->'cfu', '{}'::jsonb)) AS e(k, v) GROUP BY k")
+    except Exception:
+        logger.exception("cfu_stats failed")
+        raise
+    return {r["id"]: {"total": int(r["total"]), "week": int(r["week"])} for r in rows}
+
+
 async def calls_to_ask(start, end) -> list[dict]:
     """Звонки, начавшиеся в [start, end): кому спросить «Как прошел созвон?» (post_call, 2026-12-02).
     Тестовые не исключаем: тестеры так видят, как это работает."""
