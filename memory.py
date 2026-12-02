@@ -182,6 +182,34 @@ def autor(msg: dict) -> str:
     return "anna_bot"
 
 
+_BOT = ("anna_bot", "anya_manual", "auto_saludo")
+
+
+def turno_preguntado(mem: dict) -> list[str]:
+    """Сообщения последнего хода бота, на который он отвечает. Если последний ход — короткая вежливость без вопроса
+    («gracias!» на присланный номер), это ход перед ним (живой тест Ани 2026-12-02: анкета и «y me pasas tu
+    número?» → номер → «gracias!» → «Soltero / 33 / Abogado» не записались, и бот спросил анкету снова)."""
+    turnos: list[list[str]] = []
+    abierto = False
+    for m in reversed(mem.get("prior") or []):
+        a = autor(m)
+        if a in _BOT:
+            if not abierto:
+                turnos.append([])
+                abierto = True
+            turnos[-1].insert(0, m.get("text") or "")
+        elif a == "lead":
+            abierto = False
+        if len(turnos) > 2:
+            break
+    if not turnos:
+        return []
+    t0 = turnos[0]
+    if len(turnos) > 1 and not any("?" in x or "¿" in x for x in t0) and sum(len(x) for x in t0) <= 60:
+        return turnos[1]
+    return t0
+
+
 def _aware(dt: datetime) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 

@@ -289,9 +289,11 @@ def datos_de_texto(user_text: str, mem: dict) -> dict:
     text = re.sub(r"\[фото[^\]]*\]", " ", user_text or "")
     if not text.strip():
         return {}
-    preguntas = set().union(*[antirepeticion.slots_preguntados(t) for t in _salientes(mem, 2)] or [set()])
+    # её вопрос — в двух последних сообщениях бота или в ходе перед короткой вежливостью («gracias!» на номер)
+    ultimos = _salientes(mem, 2) + memory.turno_preguntado(mem)
+    preguntas = set().union(*[antirepeticion.slots_preguntados(t) for t in ultimos] or [set()])
     pregunto = bool(preguntas & {"age", "profession", "is_single", "name"}) or any(
-        cuestionario.es_compuesta(t) for t in _salientes(mem, 2))
+        cuestionario.es_compuesta(t) for t in ultimos)
     r = cuestionario.analizar(text, pregunto)
     out: dict = {}
     # возраст кодом — только в рамках 28–76 (блок по возрасту решает модель: «tengo 20 minutos» —

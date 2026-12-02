@@ -577,7 +577,7 @@ def respuestas_sueltas(texto: str, mem: dict, ya: dict) -> dict:
     не пишем (решит модель). Возраст здесь не трогаем — его ведёт edad_suelta (диапазон 28–76: ошибочный возраст
     молча заблокировал бы лида). ya — что уже известно (профиль + разбор этого хода)."""
     preguntas = set()
-    for x in (_turnos_bot(mem) or [[]])[0]:
+    for x in memory.turno_preguntado(mem):          # «gracias!» на номер — ответ на анкету ходом раньше (2026-12-02)
         preguntas |= antirepeticion.slots_preguntados(x)
     t = re.sub(r"\[[^\]]*\]", " ", texto or "").strip()
     if not preguntas or not t or "?" in t or len(re.findall(r"\w+", t)) > 25:
@@ -1498,7 +1498,7 @@ _EDAD_SUELTA_RE = re.compile(r"(?<![\d:$.,/])\b([2-7]\d)\b(?![:.,/]?\d)(?!\s*(?:
 def edad_suelta(texto: str, mem: dict) -> int | None:
     """«si, soy soltero 36» на её вопрос о возрасте: голое число 28–76 — возраст (её переписка 2026-11-01: код не
     читал, модель не сохранила, и часы не давались)."""
-    if not any("age" in antirepeticion.slots_preguntados(x) for x in (_turnos_bot(mem) or [[]])[0]):
+    if not any("age" in antirepeticion.slots_preguntados(x) for x in memory.turno_preguntado(mem)):
         return None
     nums = _EDAD_SUELTA_RE.findall(re.sub(r"\[[^\]]*\]", " ", texto or ""))
     return int(nums[0]) if len(nums) == 1 and rag.MIN_AGE <= int(nums[0]) <= rag.MAX_AGE else None
