@@ -180,7 +180,7 @@ function del(path: string) {
 export type ClientsKind = "clients" | "contacts";
 export interface ClientsPage { clients: WhitelistClient[]; total: number; counts?: Record<ClientsKind, number> }
 
-export async function fetchClients(search = "", kind?: ClientsKind): Promise<ClientsPage> {
+export async function fetchClients(search = "", kind?: ClientsKind, limit = 200): Promise<ClientsPage> {
   if (USE_MOCKS) {
     await new Promise((r) => setTimeout(r, 200));
     const all = mockClients();
@@ -189,7 +189,7 @@ export async function fetchClients(search = "", kind?: ClientsKind): Promise<Cli
              counts: { clients: all.filter((c) => c.reason !== "personal_contact").length, contacts: all.filter((c) => c.reason === "personal_contact").length } };
   }
   const r = await apiFetch<{ clients: WhitelistClient[]; total?: number; counts?: Record<ClientsKind, number> }>(
-    "/whitelist", { search: search.trim() || undefined, kind });
+    "/whitelist", { search: search.trim() || undefined, kind, limit });
   return { clients: r.clients, total: r.total ?? r.clients.length, counts: r.counts };
 }
 

@@ -37,6 +37,9 @@ function reasonLabel(v: string | null): string {
 
 // «Клиенты» (2026-11-27): две вкладки — клиенты агентства и личные контакты Ани (4555 номеров
 // из её телефона, бот им молчит). Компьютер — таблица, телефон — список. «Убрать» — в меню строки.
+const PAGE = 200;
+const MAX_ALL = 10000;
+
 export function ClientsScreen({ onOpenLead }: { onOpenLead?: (phone: string) => void }) {
   const t = useT();
   const qc = useQueryClient();
@@ -46,11 +49,12 @@ export function ClientsScreen({ onOpenLead }: { onOpenLead?: (phone: string) => 
   const [adding, setAdding] = useState(false);
   const debounced = useDebounced(search, 200);
   const [toRemove, setToRemove] = useState<WhitelistClient | null>(null);
+  const [limit, setLimit] = useState(PAGE);          // «Показать ещё» / «Показать всех» (2026-12-02)
 
   const q = debounced.trim();
   const { data, isPending, isError, refetch } = useQuery({
-    queryKey: [...KEY, kind, q],
-    queryFn: () => fetchClients(q, kind),
+    queryKey: [...KEY, kind, q, limit],
+    queryFn: () => fetchClients(q, kind, limit),
     placeholderData: (prev) => prev,  // не мигаем скелетоном на каждый символ поиска
   });
 
@@ -156,7 +160,11 @@ export function ClientsScreen({ onOpenLead }: { onOpenLead?: (phone: string) => 
           </Card>
         )}
         {total > list.length && (
-          <p className="px-1 text-center text-xs text-muted">{t("clients.shown", { shown: list.length, total })}</p>
+          <div className="flex flex-wrap items-center justify-center gap-2 px-1 text-[13px] text-muted">
+            <span>{t("clients.shownOf", { shown: list.length, total })}</span>
+            <Button variant="secondary" size="sm" onClick={() => setLimit((n) => n + PAGE)}>{t("table.more")}</Button>
+            <Button variant="ghost" size="sm" onClick={() => setLimit(MAX_ALL)}>{t("clients.showAll")}</Button>
+          </div>
         )}
       </div>
 

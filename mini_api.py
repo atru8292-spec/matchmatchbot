@@ -929,7 +929,7 @@ def _serialize_client(row: dict) -> dict:
 async def list_clients(
     _: dict = Depends(require_admin),
     search: Optional[str] = Query(default=None, description="Имя или телефон (любой формат)"),
-    limit: int = Query(default=200, ge=1, le=500),
+    limit: int = Query(default=200, ge=1, le=10000),   # «Показать ещё» и «Показать всех» в CRM (2026-12-02)
     kind: Optional[str] = Query(default=None, pattern="^(clients|contacts)$"),
 ) -> dict:
     """Список клиентов (bot_whitelist) с именами лидов, новые сверху. Поиск — на сервере

@@ -16,6 +16,7 @@ export const MAIN: NavItem[] = [
   { id: "deals", labelKey: "nav.deals", icon: Handshake },
   { id: "calls", labelKey: "nav.calls", icon: CalendarClock },
   { id: "tasks", labelKey: "nav.tasks", icon: ListTodo },
+  { id: "followups", labelKey: "nav.followups", icon: BellRing },   // наверху, чтобы было видно (2026-12-02)
   { id: "event", labelKey: "nav.event", icon: CalendarHeart },
 ];
 export const PHONE_MAIN: TabId[] = ["today", "leads", "calls", "tasks"];
@@ -27,7 +28,6 @@ export const SECONDARY: NavItem[] = [
   { id: "clients", labelKey: "nav.clients", icon: UserCheck },
   { id: "archive", labelKey: "nav.archive", icon: Archive },   // старые лиды WhatsApp (2026-11-29)
   { id: "links", labelKey: "nav.links", icon: Link2 },
-  { id: "followups", labelKey: "nav.followups", icon: BellRing },   // свои фоллоу апы (2026-12-02)
   { id: "bot", labelKey: "nav.bot", icon: Bot },
   { id: "schedule", labelKey: "nav.schedule", icon: Clock },
 ];
