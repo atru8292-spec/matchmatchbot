@@ -138,6 +138,23 @@ def _parse_dt(v):
         return None
 
 
+class LangIn(BaseModel):
+    lang: str
+
+
+@router.put("/me/lang")
+async def set_my_lang(body: LangIn, user: dict = Depends(require_admin)) -> dict:
+    """Язык из переключателя RU/EN в CRM — им же бот «Лиды» пишет этому человеку (post_call, 2026-12-02)."""
+    if body.lang not in ("ru", "en"):
+        raise HTTPException(status_code=422, detail="lang: ru | en")
+    try:
+        import post_call
+        await post_call.save_lang(int(user.get("id")), body.lang)
+    except Exception as e:
+        await _alert_500("set_my_lang", e)
+    return {"ok": True, "lang": body.lang}
+
+
 @router.get("/me")
 async def me(user: dict = Depends(require_admin)) -> dict:
     """Кто я — проверка авторизации фронтом на старте (и dev-режима)."""

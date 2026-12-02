@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/PageHeader";
 import { DownloadButton } from "@/components/DownloadButton";
+import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -11,11 +12,12 @@ import { profileLine, relativeTime } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import type { Deal, DealProduct, DealsBoard, DealStatus } from "@/lib/types";
 import { useMediaQuery, DESKTOP } from "@/lib/useMediaQuery";
+import { AddLeadDialog } from "./AddLeadDialog";
 import { CloseDealDialog, DealStageMenu, dealCurrency, money, productLabel, reasonLabel, stageHint, stageLabel, STAGE_DOT, sumsByProduct } from "./dealUi";
 
 const KEY = (p: DealProduct) => ["deals", "board", p];
 
-// «Сделки» (план Риты): две воронки — подбор и ивент. Колонки — этапы, сверху число и сумма.
+// «Лиды», бывшие «Сделки» (план Риты; 2026-12-02 переименованы): потенциальные клиенты, две воронки — подбор и ивент. Колонки — этапы, сверху число и сумма.
 // Карточку тянем в другой этап; «Купил» спросит сумму и оплату, «Не купил» — причину.
 export function DealsScreen({ onOpenLead }: { onOpenLead: (phone: string) => void }) {
   const t = useT();
@@ -26,6 +28,7 @@ export function DealsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
   const [over, setOver] = useState<DealStatus | null>(null);
   const [closing, setClosing] = useState<{ deal: Deal; to: "won" | "lost" } | null>(null);
   const [stage, setStage] = useState<DealStatus | null>(null);         // телефон: какой этап открыт
+  const [adding, setAdding] = useState(false);                         // «+ Лид»: добавить человека вручную
   const wide = useMediaQuery(DESKTOP);
   useEffect(() => setStage(null), [product]);                           // у ивента другие этапы
 
@@ -65,8 +68,12 @@ export function DealsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
         bleed title={t("deal.title")}
         tabs={[{ id: "agency", label: productLabel("agency") }, { id: "event", label: productLabel("event") }]}
         tab={product} onTab={setProduct}
-        actions={<DownloadButton onDownload={() => downloads.deals(product)} />}
+        actions={<div className="flex items-center gap-2">
+          <Button size="sm" icon={<Plus size={15} />} onClick={() => setAdding(true)}>{t("deal.add")}</Button>
+          <DownloadButton onDownload={() => downloads.deals(product)} />
+        </div>}
       />
+      <AddLeadDialog open={adding} onOpenChange={setAdding} product={product} />
       {isPending ? (
         <div className="flex gap-3 p-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-72 flex-1 rounded-card" />)}</div>
       ) : isError || !data ? (

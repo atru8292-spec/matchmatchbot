@@ -500,6 +500,12 @@ async def run_call_reminder_loop() -> None:
             logger.exception("alertar_sin_respuesta упал")
             await escalation.notify_error("scheduler.call_confirm", repr(e))
         try:
+            import post_call
+            await post_call.run()            # «Как прошел созвон?» тому, кто вел звонок (2026-12-02)
+        except Exception as e:
+            logger.exception("post_call.run упал")
+            await escalation.notify_error("scheduler.post_call", repr(e))
+        try:
             await db.sync_test_flags()       # пересозданный тестовый лид скрыт в CRM за 5 минут, а не за час
         except Exception as e:
             logger.exception("sync_test_flags упал")

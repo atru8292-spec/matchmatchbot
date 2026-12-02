@@ -91,6 +91,28 @@ class StageIn(BaseModel):
     amount: Optional[float] = None
 
 
+async def change_stage(lead: dict, stage: str, *, actor: str, by: str | None, source: str,
+                       reason: str | None = None, amount: float | None = None) -> bool:
+    """Перенос лида в этап (CRM и кнопки в Telegram, 2026-12-02). «Купил»/«Не купил» — еще и сделка.
+    Бросает при сбое (вызывающий алертит)."""
+    p = lead["phone"]
+    meta = {"by": actor, "source": source}
+    if reason:
+        meta["reason"] = reason[:300]
+    if amount is not None:
+        meta["amount"] = amount
+    changed = await db.set_funnel_stage(p, stage, meta)
+    if stage in ("client_agency", "event_attended", "lost"):
+        # сделка (план Риты, 2026-11-27): клиент агентства → подбор, билет → ивент, не купил — по интересу
+        product = {"client_agency": "agency", "event_attended": "event"}.get(stage)
+        await deals.record_result_safe(
+            p, result="lost" if stage == "lost" else "won", lead=lead, product=product,
+            amount=amount, reason=reason, by=by, source="pipeline" if source == "crm" else source)
+    await db.log_manager_action(p, "stage", actor,
+                                meta={"stage": stage, **{k: v for k, v in meta.items() if k in ("reason", "amount")}})
+    return changed
+
+
 @router.put("/lead/{phone}/stage")
 async def set_stage(phone: str, body: StageIn, user: dict = Depends(require_admin)) -> dict:
     """Перенос лида в этап. «Купил»/«Не купил» — ещё и сделка (таблица deals: сумма/причина, deals.record_result)."""
@@ -104,20 +126,8 @@ async def set_stage(phone: str, body: StageIn, user: dict = Depends(require_admi
         if not lead:
             raise HTTPException(status_code=404, detail="Lead not found")
         p = lead.get("phone") or p
-        actor = _actor(user)
-        meta = {"by": actor, "source": "crm"}
-        if body.reason:
-            meta["reason"] = body.reason[:300]
-        if body.amount is not None:
-            meta["amount"] = body.amount
-        changed = await db.set_funnel_stage(p, body.stage, meta)
-        if body.stage in ("client_agency", "event_attended", "lost"):
-            # сделка (план Риты, 2026-11-27): клиент агентства → подбор, билет → ивент, не купил — по интересу
-            product = {"client_agency": "agency", "event_attended": "event"}.get(body.stage)
-            await deals.record_result_safe(
-                p, result="lost" if body.stage == "lost" else "won", lead=lead, product=product,
-                amount=body.amount, reason=body.reason, by=_team_name_of(user), source="pipeline")
-        await db.log_manager_action(p, "stage", actor, meta={"stage": body.stage, **{k: v for k, v in meta.items() if k in ("reason", "amount")}})
+        changed = await change_stage(lead, body.stage, actor=_actor(user), by=_team_name_of(user), source="crm",
+                                     reason=body.reason, amount=body.amount)
     except HTTPException:
         raise
     except Exception as e:

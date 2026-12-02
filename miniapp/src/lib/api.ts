@@ -144,6 +144,12 @@ export async function fetchLeadDetail(phone: string): Promise<LeadDetail> {
 // ===== Действия с карточки (мутации). В USE_MOCKS — no-op resolve (оффлайн-дев). =====
 const enc = (phone: string) => encodeURIComponent(phone);
 
+// Язык из переключателя RU/EN — им же бот «Лиды» пишет этому человеку в Telegram (2026-12-02). Сбой не мешает CRM.
+export function saveMyLang(lang: "ru" | "en"): void {
+  if (USE_MOCKS) return;
+  apiSend("/me/lang", "PUT", { lang }).catch(() => undefined);
+}
+
 export const leadActions = {
   takeover: (phone: string) => post(`/lead/${enc(phone)}/takeover`),
   release: (phone: string) => post(`/lead/${enc(phone)}/release`),

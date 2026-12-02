@@ -46,7 +46,7 @@ export function TopActions({ onNewLead, onAccount, userName }: { onNewLead: () =
               className="grid h-9 w-9 shrink-0 place-items-center rounded-control text-muted hover:bg-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
         <CircleHelp size={19} />
       </button>
-      <LangSwitch />
+      <LangSwitch sync />
       {userName && (
         <button onClick={onAccount} title={t("nav.account")}
                 className="hidden items-center gap-2 rounded-control px-2 py-1.5 text-[14px] font-medium text-ink hover:bg-elevated lg:flex">

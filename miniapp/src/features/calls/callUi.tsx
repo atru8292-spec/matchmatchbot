@@ -109,13 +109,13 @@ function isClientCached(qc: ReturnType<typeof useQueryClient>, phone: string): b
 // «Что дальше» по итогу (шаг 7, 2026-11-27): задача по умолчанию и через сколько дней.
 // «Не купил» → предложить ивент (лестница сервис → ивент → курсы). Купил — задача выключена.
 const NEXT: Record<CallOutcome, { key: Key; days: number; on: boolean }> = {
-  thinking: { key: "next.thinking", days: 3, on: true },
+  thinking: { key: "next.thinking", days: 2, on: true },   // Рита 2026-12-02: фоллоу ап через 2 дня
   no_show: { key: "next.no_show", days: 1, on: true },
   rescheduled: { key: "next.rescheduled", days: 1, on: true },
   not_bought: { key: "next.not_bought", days: 7, on: true },
   bought: { key: "next.bought", days: 1, on: false },
 };
-const DAYS = [1, 3, 7] as const;
+const DAYS = [1, 2, 3, 7] as const;
 const REASONS: Key[] = ["why.expensive", "why.notNow", "why.far", "why.other"];
 
 const dueIn = dueInDaysCdmx;

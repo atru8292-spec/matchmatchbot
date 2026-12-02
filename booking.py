@@ -398,8 +398,16 @@ async def resolve_and_book(lead: dict, proposed_iso, now: datetime, tipo: str = 
                 await db.set_videocall_booking(lead["phone"], dt, ev["event_id"], link,
                                                assignee=assignee_name, conn=conn, meet=meet,
                                                calendar=ev.get("calendar_id"), tipo="evento" if evento else "agencia")
-                return Result(outcome, when=dt, link=link, assignee=assignee_name, sin_rita=sin_rita, meet_link=meet,
-                              event_id=ev["event_id"])
+                res = Result(outcome, when=dt, link=link, assignee=assignee_name, sin_rita=sin_rita, meet_link=meet,
+                             event_id=ev["event_id"])
     except Exception:
         logger.exception("resolve_and_book упал → ERROR (фолбэк на Аню)")
         return Result(Outcome.ERROR)
+    # записал на звонок → человек в «Лидах» (сделка в работе), уже после транзакции брони: у сделки
+    # внешний ключ на строку лида, которую держит транзакция (2026-12-02: «через бота все автоматом»)
+    if outcome == Outcome.BOOKED:
+        import deals
+        await deals.record_result_safe(lead["phone"], result="open", lead=lead,
+                                       product="event" if evento else "agency", owner=assignee_name,
+                                       by="Бот", source="bot")
+    return res

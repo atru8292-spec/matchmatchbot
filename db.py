@@ -2882,6 +2882,19 @@ async def complete_task(task_id: int) -> dict | None:
     return dict(row) if row else None
 
 
+async def update_task(task_id: int, *, title: str | None = None, due_at: datetime | None = None) -> dict | None:
+    """Поменять текст и/или срок задачи (кнопки после созвона в Telegram, 2026-12-02). None — задачи нет."""
+    try:
+        row = await _get_pool().fetchrow(
+            "WITH t AS (UPDATE lead_tasks SET title = COALESCE($2, title), due_at = COALESCE($3, due_at) "
+            "WHERE id = $1 RETURNING *) " + _TASK_SELECT + "FROM t LEFT JOIN leads l ON l.phone = t.lead_phone",
+            task_id, title, due_at)
+    except Exception:
+        logger.exception("update_task failed: id=%s", task_id)
+        raise
+    return dict(row) if row else None
+
+
 async def delete_task(task_id: int) -> bool:
     """Удалить задачу. Вернуть, была ли она."""
     try:
@@ -3357,6 +3370,20 @@ async def digest_calls(start, end) -> list[dict]:
             start, end)
     except Exception:
         logger.exception("digest_calls failed")
+        raise
+    return [dict(r) for r in rows]
+
+
+async def calls_to_ask(start, end) -> list[dict]:
+    """Звонки, начавшиеся в [start, end): кому спросить «Как прошел созвон?» (post_call, 2026-12-02).
+    Тестовые не исключаем: тестеры так видят, как это работает."""
+    try:
+        rows = await _get_pool().fetch(
+            "SELECT phone, COALESCE(name, whatsapp_name) AS name, videocall_at, interest, "
+            "extra_data->>'videocall_assignee' AS assignee, extra_data->>'owner' AS owner "
+            "FROM leads WHERE videocall_at >= $1 AND videocall_at < $2 ORDER BY videocall_at", start, end)
+    except Exception:
+        logger.exception("calls_to_ask failed")
         raise
     return [dict(r) for r in rows]
 

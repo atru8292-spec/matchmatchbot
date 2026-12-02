@@ -223,6 +223,37 @@ def _follow_up_assignee(lead: dict, wanted: str | None) -> str | None:
     return None
 
 
+async def record_outcome(lead: dict, outcome: str, *, by: str | None, actor: str, call_id: int | None = None,
+                         product: str | None = None, amount: Decimal | None = None, currency: str | None = None,
+                         reason: str | None = None) -> dict:
+    """Итог созвона: строка созвона, этап, сделка, журнал. Общая для CRM и сообщения «Как прошел созвон?»
+    в Telegram (post_call, 2026-12-02). call_id — в эту строку; без него — в созвон около прошедшего
+    videocall_at (или сейчас), если такой строки нет — новая. Бросает при сбое (вызывающий алертит)."""
+    stored = lead["phone"]
+    fields = {"outcome": outcome, "outcome_reason": reason, "amount": amount, "currency": currency}
+    if call_id is not None:
+        row = await db.update_lead_call(call_id, **fields)
+    else:
+        at = _default_call_at(lead, datetime.now(timezone.utc))
+        row = await db.find_call_near(stored, at)
+        if row:
+            row = await db.update_lead_call(row["id"], **fields)
+        else:
+            row = await db.create_lead_call(stored, at, created_by=by, **fields)
+    # выбранный продукт важнее интереса: «купил подбор» у лида с интересом «ивент» — клиент агентства
+    stage = calls.outcome_stage(outcome, product or lead.get("interest"))
+    if stage:
+        await db.set_funnel_stage(stored, stage, meta={"source": "call_outcome", "call_id": row["id"]})
+    # сделка (план Риты): купил → won, не купил → lost с причиной, остальное — сделка в работе
+    result = {"bought": "won", "not_bought": "lost"}.get(outcome, "open")
+    await deals.record_result_safe(
+        stored, result=result, lead=lead, product=product,
+        amount=amount if result == "won" else None, currency=currency,
+        reason=reason, owner=_follow_up_assignee(lead, None), by=by, source="call")
+    await db.log_manager_action(stored, "call_outcome", actor, meta={"outcome": outcome, "call_id": row["id"]})
+    return row
+
+
 @router.post("/lead/{phone}/calls/outcome")
 async def set_call_outcome(phone: str, body: OutcomeIn, user: dict = Depends(require_admin)) -> dict:
     """Итог созвона. callId — в эту строку; без него — в созвон около прошедшего videocall_at (или сейчас),
@@ -262,27 +293,9 @@ async def set_call_outcome(phone: str, body: OutcomeIn, user: dict = Depends(req
             row = await db.get_lead_call(body.callId, with_transcript=False)
             if not row or row.get("lead_phone") != stored:
                 raise HTTPException(status_code=404, detail="Call not found")
-            row = await db.update_lead_call(body.callId, **fields)
-        else:
-            at = _default_call_at(lead, datetime.now(timezone.utc))
-            row = await db.find_call_near(stored, at)
-            if row:
-                row = await db.update_lead_call(row["id"], **fields)
-            else:
-                row = await db.create_lead_call(stored, at, created_by=_team_name(user), **fields)
-        # выбранный продукт важнее интереса: «купил подбор» у лида с интересом «ивент» — клиент агентства
-        stage = calls.outcome_stage(body.outcome, body.product or lead.get("interest"))
-        if stage:
-            await db.set_funnel_stage(stored, stage, meta={"source": "call_outcome", "call_id": row["id"]})
-        # сделка (план Риты): купил → won, не купил → lost с причиной, остальное — сделка в работе
-        result = {"bought": "won", "not_bought": "lost"}.get(body.outcome, "open")
-        await deals.record_result_safe(
-            stored, result=result, lead=lead, product=body.product,
-            amount=amount if result == "won" else None, currency=currency,
-            reason=fields["outcome_reason"], owner=_follow_up_assignee(lead, None), by=_team_name(user),
-            source="call")
-        await db.log_manager_action(stored, "call_outcome", _actor(user),
-                                    meta={"outcome": body.outcome, "call_id": row["id"]})
+        row = await record_outcome(lead, body.outcome, by=_team_name(user), actor=_actor(user),
+                                   call_id=body.callId, product=body.product, amount=amount, currency=currency,
+                                   reason=fields["outcome_reason"])
     except HTTPException:
         raise
     except Exception as e:

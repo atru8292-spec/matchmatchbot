@@ -350,6 +350,16 @@ async def _handle_message(message: dict) -> None:
         )
         return
 
+    # ответ на «✏️ Свой текст» после созвона — это текст задачи (post_call, 2026-12-02)
+    try:
+        import post_call
+        if await post_call.on_text(chat_id, from_id, text):
+            return
+    except Exception:
+        logger.exception("manager_bot: свой текст задачи упал")
+        await _reply(chat_id, "⚠️ Что-то пошло не так.")
+        return
+
     if not text.startswith("/"):
         await _reply(chat_id, HELP_TEXT)
         return
@@ -793,6 +803,19 @@ async def _handle_callback(cq: dict) -> None:
             logger.exception("manager_bot: callback %s упал", data)
             await _answer_callback(cb_id, "Ошибка")
             await _reply(chat_id, "⚠️ Что-то пошло не так.")
+        return
+    if data.startswith("pc:"):
+        # «Как прошел созвон?»: итог, задача, этап (post_call, 2026-12-02)
+        import post_call
+        try:
+            note = await post_call.handle_callback(chat_id, message_id, cq.get("from") or {}, data,
+                                                   _actor(cq.get("from") or {}))
+            await _answer_callback(cb_id, note)
+        except Exception as e:
+            logger.exception("manager_bot: callback %s упал", data)
+            await escalation.notify_error("post_call.callback", repr(e))
+            await _answer_callback(cb_id, "Ошибка")
+            await _reply(chat_id, "⚠️ Что-то пошло не так, отметь в CRM.")
         return
     parts = data.split(":", 2)
     if len(parts) != 3 or parts[0] != escalation.CB:
