@@ -292,7 +292,7 @@ async def test_call_ready_alert_event_note(monkeypatch):
     await escalation.notify_call_ready({"phone": "wa_5215500000005", "name": "Raúl"}, "x", nombre="Raúl", email="[EMAIL]",
                                        cuando="martes 27 de octubre a las 11:00 AM (hora de CDMX)", evento=True)
     texto = sent.call_args.args[0]
-    assert "Ивент" in texto and "15 мин" in texto and "Рита" in texto
+    assert "Ивент" in texto and "30 мин в календаре" in texto and "Рита" in texto
 
 
 @pytest.mark.asyncio
