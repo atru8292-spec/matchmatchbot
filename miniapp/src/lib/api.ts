@@ -9,7 +9,7 @@ import {
   mockAction, mockAddPayment, mockLinkAdd, mockLinkDelete, mockLinkPatch, mockLinks, mockClients, mockDealsBoard, mockDeletePayment, mockPatchDeal, mockEventGuests, mockGetEvent, mockLeadDeals, mockLeadDetail, mockLeads, mockLeadsCsv, mockPastCalls,
   mockPatchFields, mockSetEvent, mockSetOwner, mockStats, USE_MOCKS,
 } from "./mock";
-import type { FollowupInput, FollowupRule, LeadDuplicate, LeadLinks,
+import type { FollowupInput, FollowupRule, FollowupSystemText, LeadDuplicate, LeadLinks,
   FunnelStage, PipelineColumn, MonthReport,
   AssigneesResponse, CallOutcome, CallRecord, CallsResponse, TaskItem, DayOfPreview, DayOfRecipientsResponse, DayOfSendResult,
   EventMediaItem, EventSettings, LeadDetail, LeadsPage, LeadsQuery, Stats,
@@ -331,8 +331,12 @@ export async function uploadEventMedia(file: File): Promise<EventMediaItem> {
 }
 
 // ===== Свои фоллоу апы (вкладка «Фоллоу апы», 2026-12-02) =====
-export async function fetchFollowups(): Promise<{ rules: FollowupRule[]; autoOn: boolean }> {
-  if (USE_MOCKS) return { rules: [], autoOn: true };
+export async function fetchFollowups(): Promise<{ rules: FollowupRule[]; autoOn: boolean; system: FollowupSystemText[] }> {
+  if (USE_MOCKS) return { rules: [], autoOn: true, system: [
+    { key: "fu_sin_datos", text: "Hola [имя]! 🤍 ¿sigues soltero y buscando algo serio?", default: "", edited: false, need: [] },
+    { key: "ev_dia", text: "Hola! Hoy es nuestro evento y empieza a las [event_time] 🤍\n\nSi quieres alcanzar lugar, aquí lo reservas: [event_link]", default: "", edited: true, need: ["[event_link]"] },
+    { key: "llamada_manana", text: "buenos dias! tenemos una llamada hoy a las [hora]", default: "", edited: false, need: ["[hora]"] },
+  ] };
   return apiFetch("/followups");
 }
 export const followupActions = {
@@ -341,6 +345,8 @@ export const followupActions = {
   remove: (id: string) => apiSend("/followups/" + enc(id), "DELETE"),
   count: (id: string) => apiFetch<{ count: number }>(`/followups/${enc(id)}/count`),
   test: (id: string) => apiSend(`/followups/${enc(id)}/test`, "POST"),
+  // системный текст: пусто — вернуть как было
+  saveSystem: (key: string, text: string) => apiSend<FollowupSystemText>(`/followups/system/${enc(key)}`, "PUT", { text }),
 };
 export async function uploadFollowupMedia(file: File): Promise<{ url: string; kind: string }> {
   const url = new URL(BASE + "/followups/media", window.location.origin);

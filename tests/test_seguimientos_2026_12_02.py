@@ -169,3 +169,84 @@ def test_api_test_send_only_testers(client, monkeypatch):
     med.assert_awaited_once_with("tg_7421556718", "https://x/a.jpg")
     monkeypatch.setattr(settings, "tg_lead_testers", "1")
     assert client.post("/api/mini/followups/r1/test").status_code == 409
+
+
+# ── системные тексты (textos_auto): видно и можно править ──
+
+import textos_auto as ta
+
+
+@pytest.fixture
+def texts(monkeypatch):
+    box = {"auto_texts": None}
+    monkeypatch.setattr(db, "get_setting", AsyncMock(side_effect=lambda k: box.get(k)))
+    monkeypatch.setattr(db, "set_setting", AsyncMock(side_effect=lambda k, v: box.__setitem__(k, v)))
+    monkeypatch.setattr(db, "get_scenario_template", AsyncMock(side_effect=lambda sid: f"escenario {sid} [event_link]"))
+    return box
+
+
+async def test_default_texts(texts):
+    assert await ta.get("fu_fotos") == ta._BY_KEY["fu_fotos"]["const"]
+    assert await ta.for_followup(36) == "escenario 36 [event_link]"
+    assert await ta.for_followup(33) == "escenario 33 [event_link]"          # не во вкладке — как было
+    assert await ta.get("llamada_manana") == "buenos dias! tenemos una llamada hoy a las [hora]"
+
+
+async def test_edit_and_reset(texts):
+    r = await ta.save("fu_sin_datos", "Hola [имя]! sigues buscando?")
+    assert r["edited"] and await ta.for_followup(36) == "Hola [имя]! sigues buscando?"
+    const = ta._BY_KEY["fu_fotos"]["const"]
+    await ta.save("fu_fotos", "otro texto")
+    assert await ta.for_followup(const) == "otro texto"
+    r = await ta.save("fu_sin_datos", "")
+    assert not r["edited"] and await ta.for_followup(36) == "escenario 36 [event_link]"
+
+
+async def test_edit_rules(texts):
+    with pytest.raises(ta.Invalid, match="hora"):
+        await ta.save("llamada_manana", "buenos dias!")
+    with pytest.raises(ta.Invalid, match="event_link"):
+        await ta.save("ev_dia", "Hoy es el evento")
+    with pytest.raises(ta.Invalid, match="perfil"):
+        await ta.save("fu_sin_datos", "completa tu perfil")
+    with pytest.raises(KeyError):
+        await ta.save("nope", "x")
+
+
+async def test_listing(texts):
+    await ta.save("fu_fotos", "otro texto")
+    items = {x["key"]: x for x in await ta.listing()}
+    assert len(items) == len(ta.SYSTEM)
+    assert items["fu_fotos"]["edited"] and items["fu_fotos"]["text"] == "otro texto"
+    assert not items["fu_sin_datos"]["edited"] and items["fu_sin_datos"]["text"] == "escenario 36 [event_link]"
+
+
+async def test_call_morning_uses_edited_text(texts, monkeypatch):
+    import scheduler
+    await ta.save("llamada_manana", "buen día! hoy a las [hora] platicamos")
+    txt = (await ta.get("llamada_manana")).replace("[hora]", "1pm")
+    assert txt == "buen día! hoy a las 1pm platicamos"
+    assert scheduler.CALL_REMINDER_TEXT.format(hora="[hora]") == ta._CALL_MORNING     # текст по умолчанию тот же
+
+
+def test_api_system_text(client, monkeypatch):
+    save = AsyncMock(return_value={"key": "fu_fotos", "text": "x", "default": "d", "edited": True, "need": []})
+    monkeypatch.setattr(ta, "save", save)
+    assert client.put("/api/mini/followups/system/fu_fotos", json={"text": "x"}).json()["edited"] is True
+    monkeypatch.setattr(ta, "save", AsyncMock(side_effect=ta.Invalid("keep [hora]")))
+    assert client.put("/api/mini/followups/system/llamada_manana", json={"text": "x"}).status_code == 422
+    monkeypatch.setattr(ta, "save", AsyncMock(side_effect=KeyError("nope")))
+    assert client.put("/api/mini/followups/system/nope", json={"text": "x"}).status_code == 404
+
+
+async def test_blank_lines_normalized(texts):
+    r = await ta.save("fu_fotos", "uno\n  \ndos")
+    assert r["text"] == "uno\n\ndos"
+    assert sg.clean({"text": "a\n \t\nb", "days": 2})["text"] == "a\n\nb"
+
+
+async def test_concurrent_saves_keep_both(texts):
+    import asyncio
+    await asyncio.gather(ta.save("fu_fotos", "uno"), ta.save("fu_llamada", "dos"))
+    items = {x["key"]: x for x in await ta.listing()}
+    assert items["fu_fotos"]["text"] == "uno" and items["fu_llamada"]["text"] == "dos"

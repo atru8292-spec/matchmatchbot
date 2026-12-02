@@ -74,7 +74,7 @@ async def _save(rules: list[dict]) -> None:
 def clean(body: dict) -> dict:
     """Проверить и привести поля правила. Ошибка — Invalid с понятным текстом."""
     name = (body.get("name") or "").strip()[:80]
-    text = (body.get("text") or "").strip()
+    text = re.sub(r"\n[ \t]*\n", "\n\n", (body.get("text") or "").replace("\r\n", "\n").strip())
     if not text:
         raise Invalid("text required")
     if len(text) > MAX_TEXT:

@@ -1,6 +1,8 @@
 """CRM: вкладка «Фоллоу апы» — свои фоллоу апы (условие, текст, фото), 2026-12-02. Логика — seguimientos.py.
 
 GET    /api/mini/followups               — свои правила + сколько ушло (всего, за 7 дней) + авто-рассылки вкл/выкл
+                                          + системные тексты (что бот шлет сам), их можно править
+PUT    /api/mini/followups/system/{key}  — поправить системный текст (пусто = вернуть как было)
 POST   /api/mini/followups               — новое правило (по умолчанию выключено)
 PATCH  /api/mini/followups/{id}          — правка, вкл/выкл
 DELETE /api/mini/followups/{id}          — удалить (кому уже ушло — так и остается)
@@ -20,6 +22,7 @@ from pydantic import BaseModel
 import db
 import media
 import seguimientos
+import textos_auto
 import vision
 from config import settings
 from mini_api import _alert_500, _team_name
@@ -56,9 +59,30 @@ async def list_followups(_: dict = Depends(require_admin)) -> dict:
         rules = await seguimientos.get_rules()
         stats = await db.cfu_stats()
         auto = (await db.get_settings(["scheduler_enabled"])).get("scheduler_enabled") == "1"
+        system = await textos_auto.listing()
     except Exception as e:
         await _alert_500("followups_list", e)
-    return {"rules": [_out(r, stats) for r in rules], "autoOn": auto}
+    return {"rules": [_out(r, stats) for r in rules], "autoOn": auto, "system": system}
+
+
+class SystemTextIn(BaseModel):
+    text: str = ""
+
+
+@router.put("/followups/system/{key}")
+async def save_system_text(key: str, body: SystemTextIn, user: dict = Depends(require_admin)) -> dict:
+    """Поправить текст системного фоллоу апа или напоминания (textos_auto). Пусто — вернуть как было."""
+    _require_db()
+    try:
+        res = await textos_auto.save(key, body.text)
+        logger.info("auto_text %s поправил(а) %s, исправлен: %s", key, _team_name(user), res["edited"])
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Unknown text")
+    except textos_auto.Invalid as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception as e:
+        await _alert_500("followups_system_text", e)
+    return res
 
 
 @router.post("/followups")

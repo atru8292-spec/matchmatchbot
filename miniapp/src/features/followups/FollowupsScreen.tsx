@@ -13,28 +13,24 @@ import { cn } from "@/lib/cn";
 import { ApiError, fetchFollowups, followupActions, uploadFollowupMedia } from "@/lib/api";
 import { useT, type Key } from "@/lib/i18n";
 import { STAGES, stageName } from "@/lib/stages";
-import type { FollowupInput, FollowupRule, FunnelStage } from "@/lib/types";
+import type { FollowupInput, FollowupRule, FollowupSystemText, FunnelStage } from "@/lib/types";
 
 // «Фоллоу апы» (владелица 2026-12-02: «отдельную вкладку фоллоу апы… чтобы можно было добавить условие и текст и
-// фото»). Сверху то, что бот шлет сам (в коде, только посмотреть), ниже свои: кому, когда, текст, до 3 фото.
+// фото»). Сверху свои: кому, когда, текст, до 3 фото. Ниже то, что бот шлет сам, по группам; эти тексты тоже
+// можно поправить («у всех возможность править»), «Вернуть как было» убирает правку.
 // Шлет почасовой тик сервера с 10 до 20 по Мехико, каждому один раз (seguimientos.py).
 
 const KEY = ["followups"];
 const MAX_MEDIA = 3;
 const inputCls = "w-full rounded-control border border-line bg-paper px-3 text-[15px] outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/20";
 
-// что уже шлет бот (тексты как у лида, условия — словами)
-const SYSTEM: { when: Key; text: string }[] = [
-  { when: "fu.sys.noData", text: "sigues soltero y buscando algo serio?" },
-  { when: "fu.sys.partData", text: "Hola [nombre]! 🤍 para invitarte al evento me faltan solo un par de datos tuyos, me los pasas?" },
-  { when: "fu.sys.noPhoto", text: "Hola [nombre]! 🤍 solo me faltan tus fotos para seguir, me mandas 2 o 3 por aquí?" },
-  { when: "fu.sys.noCall", text: "Hola [nombre]! 🤍 ya tengo todo de tu parte. agendamos una videollamada?" },
-  { when: "fu.sys.priceEvent", text: "Hola [nombre]! 🤍 cada evento es diferente, con nuevas invitadas, y el cupo es limitado. todavía estás a tiempo de apartar tu lugar" },
-  { when: "fu.sys.priceAgency", text: "me gustaría enseñarte unos perfiles de nuevas mujeres que llegaron a nuestra agencia! estas disponible para una video llamada?" },
-  { when: "fu.sys.agency", text: "Hola! Como estas? / Estas saliendo con alguien?" },
-  { when: "fu.sys.eventT1", text: "" },
-  { when: "fu.sys.eventDay", text: "" },
-  { when: "fu.sys.callMorning", text: "buenos dias! tenemos una llamada hoy a las [hora]" },
+// что шлет бот сам: группы и подписи; тексты приходят с сервера (textos_auto), их можно править
+const GROUPS: { title: Key; sub: Key; keys: string[] }[] = [
+  { title: "fu.g.silence", sub: "fu.g.silenceSub",
+    keys: ["fu_sin_datos", "fu_datos_agencia", "fu_datos_evento", "fu_fotos", "fu_llamada", "fu_llamada_evento",
+           "fu_precio_evento", "fu_precio_agencia", "fu_agencia"] },
+  { title: "fu.g.event", sub: "fu.g.eventSub", keys: ["ev_dia_antes_pagado", "ev_dia_antes", "ev_dia_pagado", "ev_dia", "ev_despues"] },
+  { title: "fu.g.call", sub: "fu.g.callSub", keys: ["llamada_manana"] },
 ];
 
 const EMPTY: FollowupInput = { name: "", text: "", interest: "any", trigger: "silence", days: 3, stages: [], media: [] };
@@ -45,6 +41,7 @@ export function FollowupsScreen() {
   const t = useT();
   const { data, isPending, isError, refetch } = useQuery({ queryKey: KEY, queryFn: fetchFollowups });
   const [editing, setEditing] = useState<FollowupRule | "new" | null>(null);
+  const [sysEdit, setSysEdit] = useState<FollowupSystemText | null>(null);
   const rules = data?.rules ?? [];
   return (
     <div className="flex flex-col pb-8">
@@ -66,20 +63,30 @@ export function FollowupsScreen() {
             <div className="space-y-3">{rules.map((r) => <RuleCard key={r.id} rule={r} onEdit={() => setEditing(r)} />)}</div>
           )}
         </section>
-        <section>
-          <h2 className="text-[15px] font-semibold text-ink">{t("fu.system")}</h2>
-          <p className="pb-2 text-[13px] text-muted">{t("fu.systemSub")}</p>
-          <Card className="divide-y divide-line overflow-hidden">
-            {SYSTEM.map((s) => (
-              <div key={s.when} className="px-4 py-3">
-                <p className="text-[14px] font-medium text-ink">{t(s.when)}</p>
-                {s.text && <p className="mt-0.5 text-[13px] italic text-muted">«{s.text}»</p>}
-              </div>
-            ))}
-          </Card>
-        </section>
+        {(data?.system?.length ?? 0) > 0 && (
+          <section className="space-y-5">
+            <div>
+              <h2 className="text-[15px] font-semibold text-ink">{t("fu.system")}</h2>
+              <p className="text-[13px] text-muted">{t("fu.systemSub")}</p>
+            </div>
+            {GROUPS.map((g) => {
+              const items = g.keys.map((k) => data!.system.find((x) => x.key === k)).filter(Boolean) as FollowupSystemText[];
+              if (!items.length) return null;
+              return (
+                <div key={g.title}>
+                  <h3 className="text-[14px] font-semibold text-ink">{t(g.title)}</h3>
+                  <p className="pb-2 text-[13px] text-muted">{t(g.sub)}</p>
+                  <Card className="divide-y divide-line overflow-hidden">
+                    {items.map((x) => <SystemItem key={x.key} item={x} onEdit={() => setSysEdit(x)} />)}
+                  </Card>
+                </div>
+              );
+            })}
+          </section>
+        )}
       </div>
       {editing && <RuleDialog rule={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {sysEdit && <SystemDialog item={sysEdit} onClose={() => setSysEdit(null)} />}
     </div>
   );
 }
@@ -252,6 +259,75 @@ function RuleDialog({ rule, onClose }: { rule: FollowupRule | null; onClose: () 
           <div className="mt-5 flex justify-end gap-2">
             <Dialog.Close asChild><Button variant="secondary" size="sm">{t("common.cancel")}</Button></Dialog.Close>
             <Button size="sm" disabled={!ok || save.isPending || upload.isPending} onClick={() => { setErr(null); save.mutate(); }}>{t("common.save")}</Button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+// Текст как сообщения в чате: абзацы через пустую строку — отдельные пузыри, подстановки [..] подсвечены.
+function Bubbles({ text }: { text: string }) {
+  const parts = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  return (
+    <div className="flex flex-col items-start gap-1.5">
+      {parts.map((p, i) => (
+        <p key={i} className="max-w-[34rem] whitespace-pre-line rounded-[14px] rounded-tl-[4px] bg-primary/[0.07] px-3 py-2 text-[14px] leading-snug text-ink">
+          {p.split(/(\[[^\]]+\])/).map((seg, j) => seg.startsWith("[") && seg.endsWith("]")
+            ? <span key={j} className="rounded bg-accent-bg px-1 text-[13px] text-accent-ink">{seg}</span>
+            : <span key={j}>{seg}</span>)}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+function SystemItem({ item, onEdit }: { item: FollowupSystemText; onEdit: () => void }) {
+  const t = useT();
+  return (
+    <div className="px-4 py-3">
+      <div className="flex items-start gap-3 pb-2">
+        <div className="min-w-0 flex-1">
+          <p className="text-[14px] font-semibold text-ink">{t(`fu.s.${item.key}` as Key)}</p>
+          <p className="text-[12px] text-muted">{t(`fu.s.${item.key}.when` as Key)}</p>
+        </div>
+        {item.edited && <span className="shrink-0 rounded-control bg-accent-bg px-2 py-0.5 text-[12px] font-medium text-accent-ink">{t("fu.edited")}</span>}
+        <Button size="sm" variant="ghost" icon={<Pencil size={15} />} onClick={onEdit}>{t("common.edit")}</Button>
+      </div>
+      {item.text ? <Bubbles text={item.text} /> : <p className="text-[13px] text-muted">{t("fu.noText")}</p>}
+    </div>
+  );
+}
+
+function SystemDialog({ item, onClose }: { item: FollowupSystemText; onClose: () => void }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const [text, setText] = useState(item.text);
+  const [err, setErr] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: (v: string) => followupActions.saveSystem(item.key, v),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: KEY }); onClose(); },
+    onError: (e) => setErr(e instanceof ApiError ? `${t("fu.failed")} (${e.message})` : t("fu.failed")),
+  });
+  const missing = item.need.filter((p) => !text.includes(p));
+  return (
+    <Dialog.Root open onOpenChange={(o) => !o && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-ink/40 backdrop-blur-[2px]" />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[92vh] w-[min(94vw,34rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-card border border-line bg-surface p-5 shadow-lift focus:outline-none">
+          <Dialog.Title className="font-display text-lg font-semibold text-ink">{t(`fu.s.${item.key}` as Key)}</Dialog.Title>
+          <Dialog.Description className="mt-1 text-[13px] text-muted">{t(`fu.s.${item.key}.when` as Key)}</Dialog.Description>
+          <textarea rows={7} className={cn(inputCls, "mt-4 py-2")} value={text} onChange={(e) => setText(e.target.value)} />
+          <p className="mt-1 text-[12px] text-muted">{t("fu.sysHint")}</p>
+          {missing.length > 0 && <p className="mt-1 text-[12px] text-danger">{t("fu.keep", { p: missing.join(", ") })}</p>}
+          <div className="mt-3"><Bubbles text={text} /></div>
+          {err && <p className="mt-2 text-[13px] text-danger">{err}</p>}
+          <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+            {item.edited && (
+              <Button variant="ghost" size="sm" className="mr-auto" disabled={save.isPending} onClick={() => save.mutate("")}>{t("fu.reset")}</Button>
+            )}
+            <Dialog.Close asChild><Button variant="secondary" size="sm">{t("common.cancel")}</Button></Dialog.Close>
+            <Button size="sm" disabled={!text.trim() || missing.length > 0 || save.isPending} onClick={() => { setErr(null); save.mutate(text); }}>{t("common.save")}</Button>
           </div>
         </Dialog.Content>
       </Dialog.Portal>

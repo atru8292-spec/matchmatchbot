@@ -29,6 +29,7 @@ import funnel
 import gcal
 import sender
 import servicio
+import textos_auto
 from config import settings
 from phones import canonical_phone
 
@@ -171,7 +172,8 @@ async def run_followups() -> int:
                 if count >= 1:
                     await db.mark_followup_sent(phone, None)
                     continue
-                sent = await sender.send(phone, list(servicio.DOGON))
+                # её догон агентства; текст можно поправить во вкладке «Фоллоу апы» (textos_auto, 2026-12-02)
+                sent = await sender.send(phone, _bubbles(await textos_auto.get("fu_agencia") or "\n\n".join(servicio.DOGON)))
                 if sent == 0:
                     logger.warning("followup: send=0 для %s — не помечаю, повтор позже", phone)
                     continue
@@ -183,7 +185,7 @@ async def run_followups() -> int:
                     await _lead_pause(COLD_LEAD_PAUSE)
                 continue
             # готовый текст (Telegram) или сценарий из базы
-            tmpl = scenario_id if isinstance(scenario_id, str) else await db.get_scenario_template(scenario_id)
+            tmpl = await textos_auto.for_followup(scenario_id)       # исправленный во вкладке или прежний
             if not tmpl:
                 logger.error("followup: нет template сценария %s", scenario_id)
                 await escalation.notify_error("scheduler.followup", f"нет сценария {scenario_id}")
@@ -245,7 +247,8 @@ async def run_event_reminders(now: datetime | None = None) -> int:
         # T-1 (владелица 2026-11-29): оплатившим №50, только время и адрес, без фото; остальным продающий текст
         # со ссылкой на билет и фото прошлых ивентов
         return await _send_event_batch("remind_1d", REMIND_1D_SCENARIO, s, date_str,
-                                       attach_photos=True, photos_unpaid_only=True, unpaid_text=REMIND_1D_UNPAID)
+                                       attach_photos=True, photos_unpaid_only=True,
+                                       unpaid_text=await textos_auto.get("ev_dia_antes") or REMIND_1D_UNPAID)
     if today == event_date:
         return await _send_event_daytime(s, date_str)
     if today == event_date + timedelta(days=1):
@@ -264,7 +267,7 @@ async def _send_event_batch(kind: str, scenario_id: int, settings_map: dict,
                             date_str: str, attach_photos: bool = False,
                             only_stages: list[str] | None = None,
                             photos_unpaid_only: bool = False, unpaid_text: str | None = None) -> int:
-    tmpl = await db.get_scenario_template(scenario_id)
+    tmpl = await textos_auto.for_scenario(scenario_id)
     if not tmpl:
         logger.error("event reminder: нет template сценария %s", scenario_id)
         await escalation.notify_error("scheduler.event", f"нет сценария {scenario_id}")
@@ -321,8 +324,8 @@ async def _send_event_daytime(settings_map: dict, date_str: str) -> int:
     по тексту — «видел ссылку» ≠ «оплатил». Один day-of на лида (идемпотентность по kind).
     """
     kind = "remind_day"
-    tmpl_paid = await db.get_scenario_template(REMIND_DAY_SCENARIO)      # A: без ссылки
-    tmpl_unpaid = await db.get_scenario_template(REMIND_DAY_UNPAID_SCENARIO)  # B: со ссылкой
+    tmpl_paid = await textos_auto.for_scenario(REMIND_DAY_SCENARIO)      # A: без ссылки
+    tmpl_unpaid = await textos_auto.for_scenario(REMIND_DAY_UNPAID_SCENARIO)  # B: со ссылкой
     if not tmpl_paid or not tmpl_unpaid:
         logger.error("day-of: нет шаблона %s/%s", REMIND_DAY_SCENARIO, REMIND_DAY_UNPAID_SCENARIO)
         await escalation.notify_error("scheduler.event",
@@ -464,7 +467,9 @@ async def run_call_reminders(now: datetime | None = None) -> int:
         try:
             # Telegram — с кнопками «Confirmo / Cambiar horario / Cancelar» (шаг 3, 2026-11-26)
             await confirmacion.antes_de_enviar(phone, call_at, now)
-            ok = await sender.send(phone, [CALL_REMINDER_TEXT.format(hora=hora_ana(call_at))],
+            texto = (await textos_auto.get("llamada_manana") or CALL_REMINDER_TEXT.format(hora="[hora]"))
+            # абзацы — отдельные сообщения, как в предпросмотре вкладки; кнопки — к последнему
+            ok = await sender.send(phone, _bubbles(texto.replace("[hora]", hora_ana(call_at))),
                                    keyboard=confirmacion.teclado_para(phone))
             if ok == 0:
                 await confirmacion.no_enviado(phone)

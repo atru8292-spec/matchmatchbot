@@ -491,3 +491,12 @@ export interface FollowupRule extends FollowupInput {
   week: number;         // за 7 дней
   createdBy?: string | null;
 }
+
+// Системный фоллоу ап или напоминание: текст, который бот шлет сам; можно поправить (textos_auto, 2026-12-02).
+export interface FollowupSystemText {
+  key: string;
+  text: string;        // текущий (исправленный или по умолчанию)
+  default: string;
+  edited: boolean;
+  need: string[];      // подстановки, которые нельзя убрать
+}
