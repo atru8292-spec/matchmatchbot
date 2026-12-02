@@ -9,6 +9,8 @@ import { dueInDaysCdmx, formatPhone } from "@/lib/format";
 import { useT, type Key } from "@/lib/i18n";
 import { isHandler } from "@/lib/team";
 import { PersonPicker, type PickedPerson } from "@/features/people/PersonPicker";
+import { NewLeadDialog } from "@/features/leads/NewLeadDialog";
+import type { Lead } from "@/lib/types";
 
 // «+ Задача» на экране «Задачи» (2026-12-02): выбрать человека поиском (и из «Старых клиентов»), текст или готовый
 // вариант, срок. Кому задача: кто ведет человека; иначе тот, кто ставит (Аня/Рита).
@@ -26,6 +28,7 @@ export function NewTaskDialog({ open, onOpenChange, userName }: { open: boolean;
   const [who, setWho] = useState<PickedPerson | null>(null);
   const [title, setTitle] = useState("");
   const [days, setDays] = useState(1);
+  const [creating, setCreating] = useState<{ phone?: string } | null>(null);   // нет в поиске — создать нового
   const save = useMutation({
     mutationFn: () => addTask(who!.lead.phone, {
       title: title.trim(), dueAt: dueInDaysCdmx(days),
@@ -47,7 +50,7 @@ export function NewTaskDialog({ open, onOpenChange, userName }: { open: boolean;
           <Dialog.Title className="font-display text-lg font-semibold text-ink">{t("tasks.newTitle")}</Dialog.Title>
           <Dialog.Description className="mb-4 mt-1 text-sm text-muted">{who ? t("tasks.newFor") : t("tasks.newPick")}</Dialog.Description>
           {!who ? (
-            open && <PersonPicker onPick={setWho} />
+            open && <PersonPicker onPick={setWho} onCreate={(phone) => setCreating({ phone })} />
           ) : (
             <div className="space-y-3">
               <div className="flex items-center gap-2 rounded-control border border-line px-3 py-2">
@@ -84,6 +87,9 @@ export function NewTaskDialog({ open, onOpenChange, userName }: { open: boolean;
           </div>
         </Dialog.Content>
       </Dialog.Portal>
+      <NewLeadDialog key={creating?.phone ?? ""} open={creating !== null} onOpenChange={(o) => !o && setCreating(null)}
+                     defaults={{ phone: creating?.phone }}
+                     onPick={(phone) => { setCreating(null); setWho({ lead: { phone, name: null } as unknown as Lead, old: false }); }} />
     </Dialog.Root>
   );
 }

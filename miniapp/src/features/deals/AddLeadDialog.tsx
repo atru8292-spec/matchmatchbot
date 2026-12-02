@@ -18,7 +18,7 @@ export function AddLeadDialog({ open, onOpenChange, product, status }: {
 }) {
   const t = useT();
   const qc = useQueryClient();
-  const [creating, setCreating] = useState(false);     // нет в поиске — создать нового и сразу в лиды
+  const [creating, setCreating] = useState<{ phone?: string } | null>(null);   // нет в поиске — создать и сразу в лиды
   const add = useMutation({
     mutationFn: ({ phone, owner }: { phone: string; owner?: string | null }) =>
       createDeal(phone, { product, status, owner: isHandler(owner ?? null) ? owner ?? null : null }),
@@ -36,18 +36,17 @@ export function AddLeadDialog({ open, onOpenChange, product, status }: {
             {t("deal.addTitle", { product: status ? `${productLabel(product)}, ${stageLabel(status)}` : productLabel(product) })}
           </Dialog.Title>
           <Dialog.Description className="mb-4 mt-1 text-sm text-muted">{t("deal.addHint")}</Dialog.Description>
-          {open && <PersonPicker disabled={add.isPending} onPick={({ lead }) => add.mutate({ phone: lead.phone, owner: lead.owner })} />}
-          <button type="button" onClick={() => setCreating(true)}
-                  className="mt-3 text-[13px] font-medium text-primary hover:underline">{t("deal.createNew")}</button>
+          {open && <PersonPicker disabled={add.isPending} onPick={({ lead }) => add.mutate({ phone: lead.phone, owner: lead.owner })}
+                                 onCreate={(phone) => setCreating({ phone })} />}
           {add.isError && <p className="mt-2 text-[13px] text-danger">{t("deal.addFailed")}</p>}
           <div className="mt-4 flex justify-end">
             <Dialog.Close asChild><Button variant="secondary" size="sm">{t("common.cancel")}</Button></Dialog.Close>
           </div>
         </Dialog.Content>
       </Dialog.Portal>
-      <NewLeadDialog open={creating} onOpenChange={setCreating}
-                     defaults={{ interest: product === "event" ? "event" : "agency" }}
-                     onPick={(phone) => { setCreating(false); add.mutate({ phone }); }} />
+      <NewLeadDialog key={creating?.phone ?? ""} open={creating !== null} onOpenChange={(o) => !o && setCreating(null)}
+                     defaults={{ interest: product === "event" ? "event" : "agency", phone: creating?.phone }}
+                     onPick={(phone) => { setCreating(null); add.mutate({ phone }); }} />
     </Dialog.Root>
   );
 }
