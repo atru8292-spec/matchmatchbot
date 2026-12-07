@@ -93,10 +93,32 @@ async def _send_telegram(token: str, chat_id: str, text: str,
         except Exception:
             why = ""
         logger.error("Telegram API вернул %s (алерт не отправлен): %s", e.response.status_code, why)
+        if "chat not found" in why.lower() or "bot was blocked" in why.lower():
+            await _no_llega(token, str(chat_id))
     except Exception:
         # Сетевые ошибки (таймаут/обрыв) URL с токеном не раскрывают.
         logger.exception("не смог отправить Telegram-алерт")
     return False
+
+
+async def _no_llega(token: str, chat_id: str) -> None:
+    """Боту «Лиды» не дойти до человека из команды (не нажал Start или заблокировал бота): разработке раз в день,
+    кто это (2026-12-07: Рита неделю не получала алерты, и никто не знал). Чат разработки сам — не сообщаем (цикл)."""
+    dev = (settings.tg_alerts_chat_id or "").strip()
+    if token != settings.tg_manager_bot_token or not dev or chat_id == dev:
+        return
+    try:
+        import crm_auth
+        import db
+        from datetime import date
+        who = next((u.name for u in crm_auth.USERS.values() if str(u.tg_id) == chat_id), f"id {chat_id}")
+        if not await db.claim_setting(f"no_llega:{chat_id}:{date.today().isoformat()}", "1"):
+            return
+        await _send_telegram(token, dev, f"🔧 {who} не получает сообщения бота «Лиды» (алерты, утренний план, вопрос "
+                                         "после созвона): Telegram отвечает, что чата нет. Пусть откроет "
+                                         "@matchmatch_leady_bot и нажмет Start.")
+    except Exception:
+        logger.exception("не смог сообщить, что сообщения не доходят до %s", chat_id)
 
 
 # Тестовый номер разработки (Арина, решение 2026-10-22): все business-алерты по нему идут

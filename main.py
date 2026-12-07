@@ -453,6 +453,47 @@ async def _process_burst_impl(phone: str) -> None:
     await _apply_decision(phone, decision, lead, combined)
 
 
+async def continuar_tras_humano(phone: str) -> int:
+    """Чат вернули боту («Отвечает бот» в CRM или «Вернуть боту» в Telegram): если лид уже написал и ждет ответа,
+    бот отвечает сразу (Рита 2026-12-07: «bot isn't continuing the conversation until HE replies»). Его последние
+    входящие (после нашего последнего сообщения) снова «не обработаны» и идут обычным путем _process_burst, как будто
+    только пришли: пауза бота, английский, оплата, спутница, звонок, escort, проверка фото, голосовые, старые
+    сообщения — все как всегда (ревью: прямой ответ модели все это обходил). Вернуть, сколько сообщений вернули."""
+    lead = await db.get_lead_by_phone(phone)
+    if not lead or (lead.get("mode") or "auto") != "auto" or lead.get("do_not_contact"):
+        return 0
+    hist = await db.get_conversation_history(phone, limit=20)
+    ids = []
+    for m in reversed(hist):
+        if m.get("direction") != "inbound":
+            break
+        ids.append(m.get("id"))
+    ids = [i for i in ids if i is not None]
+    if not ids or debouncer is None:
+        return 0
+    n = await db.reopen_inbound(phone, ids)
+    if n:
+        logger.info("чат вернули боту [%s]: %d сообщ. лида снова в обработку", phone, n)
+        await debouncer.trigger(phone, delay=1.0, max_wait=5.0)
+    return n
+
+
+def continuar_en_fondo(phone: str) -> None:
+    """Запустить continuar_tras_humano фоном (кнопка в CRM/Telegram отвечает сразу); сбой — техалерт."""
+    async def run() -> None:
+        try:
+            await continuar_tras_humano(phone)
+        except Exception as e:
+            logger.exception("бот не продолжил после возврата чата [%s]", phone)
+            await escalation.notify_error("main.continuar_tras_humano", repr(e), phone)
+    task = asyncio.create_task(run())
+    _bg_tasks.add(task)
+    task.add_done_callback(_bg_tasks.discard)
+
+
+_bg_tasks: set = set()
+
+
 async def _recordar_foto(phone: str, lead: dict, combined: str) -> None:
     """Лид пишет, а его фото ждет решения: напомнить команде, не чаще раза в 3 часа (иначе пишет в пустоту)."""
     try:

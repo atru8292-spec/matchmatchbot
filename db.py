@@ -306,6 +306,21 @@ async def update_lead_fields(phone: str, **fields) -> dict | None:
     return dict(row) if row else None
 
 
+async def reopen_inbound(phone: str, ids: list) -> int:
+    """Чат вернули боту, а лид ждет ответа: его последние входящие снова «не обработаны», и их разберет обычный путь
+    (main._process_burst: пауза, фильтры, фото, оплата…), как будто они только пришли (2026-12-07)."""
+    if not ids:
+        return 0
+    try:
+        r = await _get_pool().execute(
+            "UPDATE messages SET processed = false WHERE lead_phone = $1 AND direction = 'inbound' AND id = ANY($2)",
+            phone, list(ids))
+        return int(r.split()[-1]) if r else 0
+    except Exception:
+        logger.exception("reopen_inbound failed: phone=%s", phone)
+        raise
+
+
 async def get_unprocessed_inbound(phone: str) -> list[dict]:
     """Непроцессенные входящие сообщения лида (для склейки залпа на флаше debounce)."""
     try:

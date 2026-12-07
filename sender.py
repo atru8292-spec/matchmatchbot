@@ -50,13 +50,14 @@ MEDIA_MAX_DELAY = 1.2
 # Telegram (владелица 2026-11-29: «очень долго отвечает»): антибан WhatsApp тут не нужен — «печатает» короче:
 # clamp(len/40, 1, 4) + рандом 0.5-1.5 → 1.5-5.5 с на пузырь (WhatsApp: 3.5-11.5 с, как было)
 TG_CHARS_PER_SEC = 40.0
-TG_MIN_DELAY, TG_MAX_DELAY = 1.0, 4.0
-TG_RANDOM_MIN, TG_RANDOM_MAX = 0.5, 1.5
+# Рита 2026-12-07: «8 seconds between responses is too long, can it be 2 seconds?» — около 2 с между сообщениями
+TG_MIN_DELAY, TG_MAX_DELAY = 1.0, 1.5
+TG_RANDOM_MIN, TG_RANDOM_MAX = 0.3, 0.9
 
 
 def compute_delay(text: str, tg: bool = False) -> float:
     """Пауза перед сообщением (сек). WhatsApp — антибан: clamp(len/25, 2, 8) + рандом 1.5-3.5.
-    Telegram — короче: clamp(len/40, 1, 4) + рандом 0.5-1.5."""
+    Telegram — около 2 с: clamp(len/40, 1, 1.5) + рандом 0.3-0.9 (Рита 2026-12-07)."""
     if tg:
         base = max(TG_MIN_DELAY, min(TG_MAX_DELAY, len(text or "") / TG_CHARS_PER_SEC))
         return round((base + random.uniform(TG_RANDOM_MIN, TG_RANDOM_MAX)) * 10) / 10

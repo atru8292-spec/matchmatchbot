@@ -22,8 +22,9 @@ def test_buttons_still_quick():
 def test_tg_typing_shorter_whatsapp_same():
     largo = "x" * 400
     for _ in range(50):
-        assert 1.5 <= sender.compute_delay("hola", tg=True) <= 2.5
-        assert 4.5 <= sender.compute_delay(largo, tg=True) <= 5.5
+        # Telegram: около 2 с (Рита 2026-12-07: «8 seconds… can it be 2 seconds?»)
+        assert 1.3 <= sender.compute_delay("hola", tg=True) <= 2.4
+        assert 1.3 <= sender.compute_delay(largo, tg=True) <= 2.4
         assert 3.5 <= sender.compute_delay("hola") <= 5.5            # WhatsApp: как было
         assert 9.5 <= sender.compute_delay(largo) <= 11.5
 

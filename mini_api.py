@@ -864,8 +864,11 @@ async def takeover(phone: str, user: dict = Depends(require_admin)) -> dict:
 @router.post("/lead/{phone}/release")
 async def release(phone: str, user: dict = Depends(require_admin)) -> dict:
     """Вернуть боту (mode→auto)."""
-    return await _toggle_action(phone, user, db_call=db.set_auto,
+    res = await _toggle_action(phone, user, db_call=db.set_auto,
                                 action="release", result={"mode": "auto"})
+    import main                                  # лид уже ждет ответа — бот отвечает сразу (Рита 2026-12-07)
+    main.continuar_en_fondo(_norm_phone(phone))
+    return res
 
 
 @router.post("/lead/{phone}/resume")

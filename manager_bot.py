@@ -891,12 +891,21 @@ async def _cb_release(chat_id, cb_id, phone, message_id=None) -> None:
     # resume_lead (не set_auto!): «Вернуть боту» должна снимать и manual-takeover,
     # И блокировку (do_not_contact) — этой же кнопкой отменяют оба случая
     # (card_action_kb и block_action_kb используют один и тот же callback "release").
+    try:
+        before = await db.get_lead_by_phone(phone)       # был ли «не писать» — тогда на старое не отвечаем
+    except Exception:
+        logger.exception("release: не прочитала лида %s — бот не продолжит сам", phone)
+        before = None
     found = await db.resume_lead(phone)
     await _answer_callback(cb_id, "Готово" if found else "Не нашла")
     if not found:
         await _reply(chat_id, f"Не нашла такого человека: {_digits(phone)}")
         return
     await _reply(chat_id, f"🤖 Бот снова отвечает в чате с {_digits(phone)}.")
+    if before and not before.get("do_not_contact"):
+        # лид уже ждет ответа — бот отвечает сразу (Рита 2026-12-07); после снятия «не писать» — нет
+        import main
+        main.continuar_en_fondo(phone)
     # Кнопка возвращается к «Общаться лично».
     await _edit_reply_markup(chat_id, message_id, escalation.card_action_kb(phone, is_manual=False))
 
