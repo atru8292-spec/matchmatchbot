@@ -109,7 +109,8 @@ def paso(lead: dict, texto: str, salientes: list[str], settings: dict, boton_eve
     if pregunta_lead:
         return None                                       # вопрос — отвечает модель
 
-    if ultimo.strip().endswith(CARD_Q):
+    # карточка среди последних сообщений бота: между ней и «sí» лид мог спросить что-то, и ответила модель
+    if not empezado and any((x or "").strip().endswith(CARD_Q) for x in salientes[-6:]):
         if _NO_PUEDO_RE.search(texto):
             return {"mensajes": [NO_PUEDO] + _pedir(lead), "teclado": None, "espera": True}
         if _SI_RE.search(texto):

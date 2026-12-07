@@ -214,3 +214,10 @@ async def test_payment_closes_waiting_record(monkeypatch):
     create.assert_not_awaited()
     assert up.await_args.args[0] == "9" and up.await_args.kwargs["status"] == "won"
     assert up.await_args.kwargs["event_date"] == date(2027, 1, 13)
+
+
+def test_si_after_a_question_on_the_card():
+    # «¿qué incluye?» → ответила модель (и спросила анкету по-своему) → «si quiero ir» — снова сценарий Риты
+    sal = SAL + ["El evento sería: …", g.CARD_Q, "Es una noche para conocer…", "platicame de ti - eres soltero?…"]
+    r = g.paso({}, "si quiero ir", sal, EV, False)
+    assert r["mensajes"] == [f"{g.INTRO} ¿Eres soltero?"]
