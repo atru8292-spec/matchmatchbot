@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import logging
 import os
 
@@ -74,6 +75,21 @@ async def download_media(content_uri: str) -> bytes:
             return b"".join(chunks)
 
 
+# «Возможно AI» засчитываем, только если назван конкретный признак, который камера не дает (vision_prompt.md)
+_AI_RE = re.compile(r"\bai\b|\bии\b|генерац|синтет|нейросет|искусствен|дипфейк|deepfake", re.IGNORECASE)
+_ARTEFACTO_RE = re.compile(r"пальц|очк|серьг|украшен|текст|надпис|логотип|сливаю|слились|расплыв|растек|"
+                           r"разн\w* глаз|разные уш|лишн|сросш|искажен\w* фон|фон\w* (?:плыв|искаж|изгиб)", re.IGNORECASE)
+# другие причины ручной проверки (торс, пол, гигиена, фон и т.п.) — их не трогаем
+_OTRA_CAUSA_RE = re.compile(r"торс|рубаш|груд|обнаж|\bпол\b|женщин|гигиен|здоров|неопрятн|грязн|бедн|запущ|"
+                            r"нижн\w* бель|позу|поза", re.IGNORECASE)
+
+
+def ai_sin_artefacto(reason: str) -> bool:
+    """Ручная проверка только из-за «возможно AI», и конкретного признака не названо."""
+    r = reason or ""
+    return bool(_AI_RE.search(r)) and not _ARTEFACTO_RE.search(r) and not _OTRA_CAUSA_RE.search(r)
+
+
 async def analyze_photo(image_bytes: bytes) -> dict:
     """Классифицировать фото через Vision (base64). Вернуть {verdict, reason, ...}.
 
@@ -109,7 +125,13 @@ async def analyze_photo(image_bytes: bytes) -> dict:
         if verdict not in VALID_VERDICTS:
             logger.warning("Vision вернул неизвестный verdict %r → manual", verdict)
             return {"verdict": "manual", "reason": f"неизвестный вердикт: {verdict}"}
-        return {"verdict": verdict, "reason": data.get("reason", "")}
+        reason = data.get("reason", "") or ""
+        if verdict == "manual" and ai_sin_artefacto(reason):
+            # модель не умеет надежно ловить AI-фото: подозрение без конкретного признака — не повод держать живого
+            # человека (2026-12-07: обычное селфи Риты встало на «неестественные черты лица»)
+            logger.info("Vision: «возможно AI» без конкретного признака → ok (%s)", reason[:120])
+            return {"verdict": "ok", "reason": f"{reason} [подозрение на AI без конкретного признака — принято]"}
+        return {"verdict": verdict, "reason": reason}
     except Exception:
         logger.exception("Vision-анализ упал → фолбэк manual")
         return {"verdict": "manual", "reason": "vision failed"}

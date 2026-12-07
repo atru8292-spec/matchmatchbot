@@ -55,13 +55,17 @@ Classify into exactly ONE verdict:
   clearly severe enough to be obvious (you are not fully confident it clears the
   "reject" bar above), a background that looks messy, run-down, or low-quality but
   is NOT clearly severe enough to be an obvious "reject" case, OR the photo shows
-  plausible signs of being AI-generated or synthetic (unnatural skin/texture,
-  warped or asymmetric facial features, garbled background details, inconsistent
-  lighting/shadows, "too perfect"/uncanny look, or other AI-generation artifacts) —
-  you are not expected to be certain, just flag it for a human to double-check when
-  something feels visibly off in that way; do NOT flag a photo for this reason just
-  because it is high-quality, professionally shot, or filtered — only real
-  generation artifacts count. This is NOT about being older or plain-looking by
+  a CONCRETE, NAMEABLE AI-generation artifact that a normal camera cannot produce:
+  extra, missing, or fused fingers; teeth or ears that merge; glasses, jewelry, or
+  clothing edges that melt into the skin; garbled or nonsense text/logos; background
+  objects that bend or blend into each other; mismatched eyes or earrings. Ordinary
+  phone photos are NOT suspicious: smooth or soft skin from a beauty filter or
+  "portrait" mode, low resolution, compression, blur, noise, odd indoor lighting,
+  a selfie angle, a cropped frame, or a "too good"/"too perfect" look do NOT count,
+  on their own or together. Most real leads send exactly such phone selfies, and
+  holding them up blocks real people, so when no concrete artifact is visible the
+  photo is "ok". If you choose "manual" for this reason, name the artifact in the
+  reason (e.g. «шесть пальцев на левой руке»). This is NOT about being older or plain-looking by
   itself — only when a real presentability, background, or authenticity concern
   exists but you are not certain how severe it is. A human (Anna) will decide. When
   genuinely torn between two verdicts, prefer "manual" over "reject" — but if you
@@ -70,6 +74,10 @@ Respond STRICTLY as JSON, no markdown:
 {"verdict":"ok"|"retry"|"reject"|"manual","reason":"<краткое пояснение на русском: что видно и почему такой вердикт — если manual из-за подозрения на AI-генерацию, явно укажи это>"}```
 
 ## Заметки по формулировке (почему так)
+- ИЗМЕНЕНО (2026-12-07, Арина «пропиши правильно»): обычное селфи Риты (тест, мягкая кожа от фильтра телефона)
+  ушло в manual как «возможно AI», бот встал. Теперь AI-подозрение — только при конкретном артефакте, который можно
+  назвать (пальцы, растекшиеся очки/сережки, бессмысленный текст, плывущий фон); фильтр, размытие, сжатие, свет и
+  «слишком идеально» сами по себе — нет. В reason модель называет артефакт.
 - «Being older/plain-looking is NEVER a reason to flag» — Vision не судит красоту/возраст
   саму по себе (это делает AI по тексту + возрастной фильтр). Иначе начнёт браковать некрасивых
   или просто пожилых людей — это дискриминация, а не модерация.
