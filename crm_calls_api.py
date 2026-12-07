@@ -250,6 +250,9 @@ async def record_outcome(lead: dict, outcome: str, *, by: str | None, actor: str
         stored, result=result, lead=lead, product=product,
         amount=amount if result == "won" else None, currency=currency,
         reason=reason, owner=_follow_up_assignee(lead, None), by=by, source="call")
+    if outcome == "thinking" and (product or deals.product_for(lead)) == "event":
+        # ивент: был звонок, ждет оплаты — напоминания через 2 и 5 дней (scheduler, 2026-12-07, вариант «б»)
+        await deals.poner_etapa(stored, product="event", status="proposal", lead=lead, by=by, source="call")
     await db.log_manager_action(stored, "call_outcome", actor, meta={"outcome": outcome, "call_id": row["id"]})
     return row
 

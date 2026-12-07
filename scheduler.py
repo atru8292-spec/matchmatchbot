@@ -706,6 +706,12 @@ async def tick() -> None:
         logger.exception("seguimientos.run упал")
         await escalation.notify_error("scheduler.seguimientos", repr(e))
     try:
+        import tras_llamada
+        await tras_llamada.run()          # ивент: был звонок, не оплатил — через 2 и 5 дней (2026-12-07)
+    except Exception as e:
+        logger.exception("tras_llamada.run упал")
+        await escalation.notify_error("scheduler.tras_llamada", repr(e))
+    try:
         await run_event_reminders()
     except Exception as e:
         logger.exception("run_event_reminders упал")

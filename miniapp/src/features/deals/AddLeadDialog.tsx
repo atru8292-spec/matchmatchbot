@@ -33,7 +33,7 @@ export function AddLeadDialog({ open, onOpenChange, product, status }: {
         <Dialog.Overlay className="fixed inset-0 z-40 bg-ink/40 backdrop-blur-[2px]" />
         <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,26rem)] -translate-x-1/2 -translate-y-1/2 rounded-card border border-line bg-surface p-5 shadow-lift focus:outline-none">
           <Dialog.Title className="font-display text-lg font-semibold text-ink">
-            {t("deal.addTitle", { product: status ? `${productLabel(product)}, ${stageLabel(status)}` : productLabel(product) })}
+            {t("deal.addTitle", { product: status ? `${productLabel(product)}, ${stageLabel(status, product)}` : productLabel(product) })}
           </Dialog.Title>
           <Dialog.Description className="mb-4 mt-1 text-sm text-muted">{t("deal.addHint")}</Dialog.Description>
           {open && <PersonPicker disabled={add.isPending} onPick={({ lead }) => add.mutate({ phone: lead.phone, owner: lead.owner })}

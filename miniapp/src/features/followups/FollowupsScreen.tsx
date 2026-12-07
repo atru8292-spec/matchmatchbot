@@ -29,7 +29,7 @@ const GROUPS: { title: Key; sub: Key; keys: string[] }[] = [
   { title: "fu.g.silence", sub: "fu.g.silenceSub",
     keys: ["fu_sin_datos", "fu_datos_agencia", "fu_datos_evento", "fu_fotos", "fu_llamada", "fu_llamada_evento",
            "fu_precio_evento", "fu_precio_agencia", "fu_agencia"] },
-  { title: "fu.g.event", sub: "fu.g.eventSub", keys: ["ev_dia_antes_pagado", "ev_dia_antes", "ev_dia_pagado", "ev_dia", "ev_despues"] },
+  { title: "fu.g.event", sub: "fu.g.eventSub", keys: ["ev_tras_llamada_2", "ev_tras_llamada_5", "ev_dia_antes_pagado", "ev_dia_antes", "ev_dia_pagado", "ev_dia", "ev_despues"] },
   { title: "fu.g.call", sub: "fu.g.callSub", keys: ["llamada_manana"] },
 ];
 

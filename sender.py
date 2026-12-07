@@ -593,11 +593,17 @@ async def _pause(phone: str, delay: float) -> None:
 _EMOJI_SEND_RE = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF]\uFE0F?(?:[\U0001F3FB-\U0001F3FF])?")
 
 
+CARD_HEAD = "El evento sería:"     # guion_evento.tarjeta
+
+
 def un_emoji(bubbles: list) -> list:
     out, visto = [], False
     for b in bubbles:
         if not isinstance(b, str):
             out.append(b)
+            continue
+        if b.startswith(CARD_HEAD):
+            out.append(b)                         # карточка ивента (guion_evento): 🗓️ 💸 📍 — значки, не смайлики
             continue
         def keep_first(m):
             nonlocal visto

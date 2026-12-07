@@ -27,6 +27,11 @@ _CALL_MORNING = "buenos dias! tenemos una llamada hoy a las [hora]"
 _REMIND_1D_UNPAID = ("Hola! 🤍 mañana es nuestro evento y empieza a las [event_time], todavía estás a tiempo de "
                      "sumarte.\n\nCada evento es diferente, con nuevas invitadas, y el cupo es limitado.\n\n"
                      "Si quieres alcanzar lugar, aquí lo reservas: [event_link]")
+# ивент: был звонок, не оплатил — через 2 и 5 дней (tras_llamada, вариант «б» Арины 2026-12-07)
+_TRAS_LLAMADA_2 = ("Hola [имя]! 🤍 ¿ya pudiste pensarlo? El evento es el [event_date] y el cupo es limitado.\n\n"
+                   "Aquí apartas tu lugar: [event_link]")
+_TRAS_LLAMADA_5 = ("Hola [имя]! ¿te animas a venir al evento del [event_date]? 🤍 todavía estás a tiempo.\n\n"
+                   "Aquí lo reservas: [event_link]")
 SYSTEM: list[dict] = [
     {"key": "fu_sin_datos", "scenario": 36},
     {"key": "fu_datos_agencia", "scenario": 32},
@@ -43,6 +48,8 @@ SYSTEM: list[dict] = [
     {"key": "ev_dia", "scenario": 54, "need": ["[event_link]"]},
     {"key": "ev_despues", "scenario": 23},
     {"key": "llamada_manana", "const": _CALL_MORNING, "need": ["[hora]"]},
+    {"key": "ev_tras_llamada_2", "const": _TRAS_LLAMADA_2, "need": ["[event_link]"]},
+    {"key": "ev_tras_llamada_5", "const": _TRAS_LLAMADA_5, "need": ["[event_link]"]},
 ]
 _BY_KEY = {x["key"]: x for x in SYSTEM}
 _BY_SCENARIO = {x["scenario"]: x["key"] for x in SYSTEM if "scenario" in x}

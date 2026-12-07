@@ -113,8 +113,9 @@ class TestForReply:
         msgs = ["Hola, soy Anna 🤍", "Platícame de ti: ¿cómo te llamas y estás soltero?"]
         assert kb.for_reply("tg_1", {}, GREETING, msgs, event_vigente=True) is None
 
-    def test_greeting_without_event_no_buttons(self):
-        assert kb.for_reply("tg_1", {}, GREETING, ["¡Hola! 🤍"], event_vigente=False) is None
+    def test_greeting_without_event_still_buttons(self):
+        # 2026-12-07 (Рита): и без ближайшего ивента — «El evento» ведет в лист ожидания (guion_evento)
+        assert kb.for_reply("tg_1", {}, GREETING, ["¡Hola! 🤍"], event_vigente=False) is kb.INTEREST
 
     def test_whatsapp_lead_never(self):
         assert kb.for_reply("wa_5215512345678", {}, GREETING, ["hola"], event_vigente=True) is None

@@ -94,7 +94,7 @@ export function DealsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
                          onDrop={() => drop(s)}
                          className={cn("flex min-w-0 flex-col rounded-card bg-elevated/70 transition-shadow duration-150 ease-standard",
                                        over === s && "ring-2 ring-primary/40")}>
-                  <StageHead s={s} list={list} />
+                  <StageHead s={s} list={list} product={product} />
                   <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-3">
                     {list.map((d) => (
                       <li key={d.id} draggable onDragStart={() => setDrag(d)} onDragEnd={() => setDrag(null)}>
@@ -129,7 +129,7 @@ export function DealsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
                         className={cn("flex h-9 shrink-0 items-center gap-1.5 rounded-control px-3 text-[13px] font-medium",
                                       on ? "bg-rail text-on-rail" : "bg-surface text-muted ring-1 ring-inset ring-line")}>
                   <span className={cn("h-2 w-2 rounded-full", STAGE_DOT[s])} />
-                  {stageLabel(s)}
+                  {stageLabel(s, product)}
                   <span className={cn("tabnums", on ? "text-on-rail/70" : "text-muted")}>{n}</span>
                 </button>
               );
@@ -140,7 +140,7 @@ export function DealsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
             const list = data.deals.filter((d) => d.status === s);
             return (
               <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-                <StageHead s={s} list={list} flat />
+                <StageHead s={s} list={list} product={product} flat />
                 {canAddTo(s) && (
                   <Button size="sm" variant="secondary" icon={<Plus size={15} />} className="mb-3" onClick={() => setAdding({ status: s })}>{t("deal.addHere")}</Button>
                 )}
@@ -170,7 +170,7 @@ export function DealsScreen({ onOpenLead }: { onOpenLead: (phone: string) => voi
 
 // Шапка этапа: название, сколько сделок, что значит этап, сумма с подписью. Купил: сколько пришло из суммы
 // договоров; открытые этапы: «На сумму»; «Не купил» и «Отложил» без суммы (UX-ревью 2026-11-27).
-function StageHead({ s, list, flat }: { s: DealStatus; list: Deal[]; flat?: boolean }) {
+function StageHead({ s, list, flat, product }: { s: DealStatus; list: Deal[]; flat?: boolean; product: DealProduct }) {
   const t = useT();
   const sums = sumsByProduct(list);
   const received = s === "won"
@@ -182,10 +182,10 @@ function StageHead({ s, list, flat }: { s: DealStatus; list: Deal[]; flat?: bool
     <header className={flat ? "pb-3" : "px-3 pb-2.5 pt-3"}>
       <div className="flex items-center gap-2">
         <span className={cn("h-2 w-2 shrink-0 rounded-full", STAGE_DOT[s])} />
-        <h2 className="min-w-0 text-[14px] font-semibold leading-snug text-ink">{stageLabel(s)}</h2>
+        <h2 className="min-w-0 text-[14px] font-semibold leading-snug text-ink">{stageLabel(s, product)}</h2>
         <span className="ml-auto text-[13px] font-semibold text-muted tabnums">{list.length}</span>
       </div>
-      <p className={cn("mt-0.5 text-[12px] leading-snug text-muted", !flat && "line-clamp-2 min-h-[2.75em]")}>{stageHint(s)}</p>
+      <p className={cn("mt-0.5 text-[12px] leading-snug text-muted", !flat && "line-clamp-2 min-h-[2.75em]")}>{stageHint(s, product)}</p>
       <p className={cn("mt-1 text-[12px] text-muted", !flat && "min-h-[1.375em]")}>
         {showSum && (s === "won"
           ? t("deal.receivedOf", { got: line(received) || money(0, list[0] ? dealCurrency(list[0]) : "USD"), total: line(sums) })

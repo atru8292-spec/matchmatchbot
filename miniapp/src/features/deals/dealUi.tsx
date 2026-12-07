@@ -9,14 +9,15 @@ import type { Deal, DealProduct, DealStatus, LostReason } from "@/lib/types";
 // Сделки (план Риты, 2026-11-27): две воронки. У билета нет предложения и договора.
 export const DEAL_STAGES: Record<DealProduct, DealStatus[]> = {
   agency: ["open", "proposal", "contract", "won", "lost", "deferred"],
-  event: ["open", "won", "lost", "deferred"],
+  event: ["open", "proposal", "won", "lost", "deferred"],      // proposal — «был звонок, ждет оплаты» (2026-12-07)
 };
 export const LOST_REASONS: LostReason[] = ["price", "timing", "competitor", "not_interested", "no_response", "not_qualified", "other"];
 
 export const productLabel = (p: DealProduct) => tr(`deal.p.${p}` as Key);
-export const stageLabel = (s: DealStatus) => tr(`deal.s.${s}` as Key);
+// у ивента свои названия этапов (Рита 2026-12-07): «Был звонок, ждет оплаты», «Купил билет», «Следующий ивент»
+export const stageLabel = (s: DealStatus, p?: DealProduct) => tr((p === "event" ? `deal.se.${s}` : `deal.s.${s}`) as Key);
 /** Что значит этап — одной строкой под названием (владелица: «что такое предложение — не поняла», 2026-11-27). */
-export const stageHint = (s: DealStatus) => tr(`deal.h.${s}` as Key);
+export const stageHint = (s: DealStatus, p?: DealProduct) => tr((p === "event" ? `deal.he.${s}` : `deal.h.${s}`) as Key);
 export const reasonLabel = (r: LostReason) => tr(`deal.r.${r}` as Key);
 
 export const STAGE_TONE: Record<DealStatus, string> = {
@@ -90,7 +91,7 @@ export function DealStageMenu({ deal, onPick }: { deal: Deal; onPick: (s: DealSt
     <>
       <button ref={btn} onClick={toggle} aria-haspopup="menu" aria-expanded={!!pos}
               className={cn("inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[12px] font-semibold", STAGE_TONE[deal.status])}>
-        {stageLabel(deal.status)}<ChevronDown size={13} className="opacity-70" />
+        {stageLabel(deal.status, deal.product)}<ChevronDown size={13} className="opacity-70" />
       </button>
       {pos && (
         <div ref={menu} role="menu" style={{ position: "fixed", top: pos.top, left: pos.left }}
@@ -100,7 +101,7 @@ export function DealStageMenu({ deal, onPick }: { deal: Deal; onPick: (s: DealSt
                     onClick={(e) => { e.stopPropagation(); setPos(null); if (s !== deal.status) onPick(s); }}
                     className="flex h-9 w-full items-center gap-2 rounded-control px-2.5 text-left text-[14px] text-ink hover:bg-elevated">
               <span className={cn("h-2 w-2 rounded-full", STAGE_DOT[s])} />
-              <span className="flex-1">{stageLabel(s)}</span>
+              <span className="flex-1">{stageLabel(s, deal.product)}</span>
               {s === deal.status && <Check size={14} className="text-primary" />}
             </button>
           ))}

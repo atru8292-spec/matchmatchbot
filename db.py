@@ -3501,6 +3501,40 @@ async def cfu_stats() -> dict[str, dict]:
     return {r["id"]: {"total": int(r["total"]), "week": int(r["week"])} for r in rows}
 
 
+async def deals_esperando_pago() -> list[dict]:
+    """Ивент: был звонок, ждет оплаты (сделка event в proposal) — для напоминаний через 2 и 5 дней (tras_llamada)."""
+    try:
+        rows = await _get_pool().fetch(
+            "SELECT d.id, d.lead_phone AS phone, d.stage_changed_at, COALESCE(l.name, l.whatsapp_name) AS name, "
+            "l.extra_data FROM deals d JOIN leads l ON l.phone = d.lead_phone "
+            "WHERE d.product = 'event' AND d.status = 'proposal' AND d.stage_changed_at IS NOT NULL "
+            "AND COALESCE(l.do_not_contact, false) = false "
+            "AND NOT EXISTS (SELECT 1 FROM bot_whitelist w WHERE w.phone = l.phone) "
+            # уже купил (другой записью «Ивент» или этап «Купил билет») — «оплати» не шлем (ревью 2026-12-07)
+            "AND COALESCE(l.funnel_stage, '') <> 'event_attended' "
+            "AND NOT EXISTS (SELECT 1 FROM deals w2 WHERE w2.lead_phone = l.phone AND w2.product = 'event' "
+            "AND w2.status = 'won' AND w2.closed_at >= d.stage_changed_at) "
+            "AND COALESCE(l.extra_data->'rag_estado'->'ya_hecho'->>'boleto_comprado', '') = '' "
+            "AND l.phone LIKE 'tg\\_%' ORDER BY d.stage_changed_at")
+    except Exception:
+        logger.exception("deals_esperando_pago failed")
+        raise
+    return [dict(r) for r in rows]
+
+
+async def marcar_tras_llamada(phone: str, deal_id: str, dia: int) -> None:
+    """Напоминание «через N дней после звонка» по этой сделке ушло: extra_data.tras_llamada[deal][dia]."""
+    try:
+        await _get_pool().execute(
+            "UPDATE leads SET extra_data = jsonb_set(COALESCE(extra_data, '{}'::jsonb), '{tras_llamada}', "
+            "COALESCE(extra_data->'tras_llamada', '{}'::jsonb) || jsonb_build_object($2::text, "
+            "COALESCE(extra_data->'tras_llamada'->$2::text, '{}'::jsonb) || jsonb_build_object($3::text, now()::text))) "
+            "WHERE phone = $1", phone, str(deal_id), str(dia))
+    except Exception:
+        logger.exception("marcar_tras_llamada failed: %s", phone)
+        raise
+
+
 async def calls_to_ask(start, end) -> list[dict]:
     """Звонки, начавшиеся в [start, end): кому спросить «Как прошел созвон?» (post_call, 2026-12-02).
     Тестовые не исключаем: тестеры так видят, как это работает."""

@@ -26,7 +26,8 @@ logger = logging.getLogger("matchmatch.deals")
 
 PRODUCTS = ("agency", "event")
 STAGES = ("open", "proposal", "contract", "won", "lost", "deferred")
-EVENT_STAGES = ("open", "won", "lost", "deferred")      # у билета нет предложения и договора
+# у билета нет договора; proposal у ивента — «был звонок, ждет оплаты», deferred — «следующий ивент» (2026-12-07)
+EVENT_STAGES = ("open", "proposal", "won", "lost", "deferred")
 CLOSED = ("won", "lost")
 DEFAULT_CURRENCY = {"agency": "USD", "event": "MXN"}   # подбор — от $10,000 USD, ивент — 6,000 MXN
 
@@ -235,11 +236,16 @@ async def _record_payment(phone: str, *, product: str, amount, currency, event_d
             if fresh:
                 return fresh[0]
         same = [d for d in all_deals if d.get("event_date") == event_date] if event_date else []
+        if not same:
+            # открытая без даты (бот: «был звонок, ждет оплаты», «следующий ивент», 2026-12-07) — она и оплачена
+            same = [d for d in all_deals if d["status"] in DEAL_OPEN_SET and not d.get("event_date")]
         target = same[0] if same else None
         if target and target.get("paid_at"):
             return target                                   # уже оплачено — повтор
         if target:
             fields = stage_fields("won", now) if target["status"] != "won" else {}
+            if event_date and not target.get("event_date"):
+                fields["event_date"] = event_date
             if amount is not None and target.get("amount") is None:
                 fields["amount"] = parse_money(amount)
             row = await db.update_deal(str(target["id"]), **fields) if fields else target
@@ -265,6 +271,28 @@ async def _record_payment(phone: str, *, product: str, amount, currency, event_d
                                **stage_fields("won", now))
     await log_stage(row, None, "won", by, source)
     return await _pay(row, amount, now, by, source)
+
+
+async def poner_etapa(phone: str, *, product: str, status: str, lead: dict | None = None, by: str | None = None,
+                      source: str = "bot") -> dict | None:
+    """Лид в «Лидах» на этом этапе: найти открытую сделку воронки (или завести) и переставить. Купил/не купил так не
+    ставим (там сумма или причина). Сбой — лог и техалерт, не бросает (2026-12-07: лист ожидания, «ждет оплаты»)."""
+    allowed = EVENT_STAGES if product == "event" else STAGES
+    if status not in allowed or status in CLOSED:
+        raise ValueError(f"bad status {status!r} for {product}")
+    try:
+        deal = await record_result(phone, result="open", lead=lead, product=product, by=by, source=source)
+        if deal and deal.get("status") != status and deal.get("status") not in CLOSED:
+            async with _lock(phone):
+                updated = await db.update_deal(str(deal["id"]), **stage_fields(status))
+            if updated:
+                await log_stage(updated, deal.get("status"), status, by, source)
+                return updated
+        return deal
+    except Exception as e:
+        logger.exception("deal stage failed: %s → %s", phone, status)
+        await escalation.notify_error("deals.poner_etapa", repr(e), phone)
+        return None
 
 
 async def record_result_safe(phone: str, **kw) -> dict | None:

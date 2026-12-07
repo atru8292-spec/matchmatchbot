@@ -1,0 +1,133 @@
+"""Сценарий Риты для ветки ивента в Telegram (2026-12-07, Арина «да»):
+
+    кнопка «El evento» → карточка ивента (🗓️ дата · 💸 цена · 📍 город) + «¿Quieres ir?» [Sí]
+    «Sí» → «Súper! Seleccionamos a los invitados… Ayúdame con algunos datos básicos de ti. ¿Eres soltero?»
+    → «¿Tu edad?» → «¿A qué te dedicas?» → «Y por último, mándame unas fotos de ti por favor»
+
+Ближайшего ивента нет — то же самое, но вместо карточки «estamos preparando la próxima fecha», а после фото —
+«te aviso en cuanto tengamos la próxima fecha» и лид на доске «Лиды» → «Ивент» в колонке «Следующий ивент»
+(deferred). «No puedo» на карточку — тоже в «Следующий ивент» и те же вопросы.
+
+Код только задает вопросы по порядку. Спросил что-то лид — отвечает модель, как раньше; следующий его ответ без
+вопроса — снова следующий вопрос. Тот же вопрос дважды подряд не задаем (ответ не разобрался — дальше модель).
+"""
+from __future__ import annotations
+
+import re
+
+import agente
+import interes
+import sender
+
+CARD_Q = "¿Quieres ir?"
+SI = "Sí"
+INTRO = ("Súper! Seleccionamos a los invitados de nuestros eventos con mucho cuidado. "
+         "Ayúdame con algunos datos básicos de ti.")
+PREGUNTAS = (("is_single", "¿Eres soltero?"), ("age", "¿Tu edad?"), ("profession", "¿A qué te dedicas?"))
+FOTOS = "Y por último, mándame unas fotos de ti por favor"
+SIN_FECHA = "Ahorita estamos preparando la próxima fecha 🤍 te apunto en la lista para avisarte primero."
+NO_PUEDO = "Sin problema 🤍 te apunto para el siguiente evento y te aviso con tiempo."
+GRACIAS_ESPERA = "¡Gracias! Te aviso en cuanto tengamos la próxima fecha 🤍"
+ICONOS = ("🗓", "💸", "📍")         # значки карточки — не в счет «одно эмодзи на ответ» (sender.un_emoji)
+
+_SI_RE = re.compile(r"^\s*(?:s[ií]+|claro|va|dale|ok(?:ay)?|me\s+interesa|quiero(?:\s+ir)?|por\s+supuesto|"
+                    r"me\s+late|obvio|de\s+una|perfecto)\b", re.IGNORECASE)
+_NO_PUEDO_RE = re.compile(r"\bno\s+(?:puedo|podr[eé]|voy\s+a\s+poder|alcanzo|me\s+queda)\b|"
+                          r"\b(?:esa|esta)\s+fecha\s+no\b|\bno\s+estoy\s+en\s+(?:cdmx|m[eé]xico)\b", re.IGNORECASE)
+
+
+def tarjeta(settings: dict) -> list[str]:
+    """Карточка ближайшего ивента из настроек «Ивент» в CRM. Чего-то нет — строку пропускаем."""
+    fecha = " ".join(x for x in (sender.event_token_value("event_weekday", settings),
+                                 sender.event_token_value("event_date", settings)) if x)
+    precio = sender.precio_evento(settings)
+    if precio and sender.event_token_value("event_presale_until", settings):
+        precio = f"{precio}, PREVENTA"
+    ciudad = _ciudad(settings)
+    lineas = ["El evento sería:"]
+    for icono, valor in (("🗓️", fecha), ("💸", precio), ("📍", ciudad)):
+        if valor:
+            lineas.append(f"{icono} {valor}")
+    return ["\n".join(lineas), CARD_Q]
+
+
+def _ciudad(settings: dict) -> str | None:
+    import ai_conversation as rag
+    return rag.event_city(settings) or (settings.get("event_address") or "").strip() or None
+
+
+def _dicho(salientes: list[str], texto: str) -> bool:
+    clave = texto.lower()[:40]
+    return any(clave in (s or "").lower() for s in salientes)
+
+
+def _ultimo(salientes: list[str]) -> str:
+    return (salientes[-1] if salientes else "") or ""
+
+
+def siguiente(lead: dict) -> str | None:
+    """Следующий вопрос анкеты по порядку или None (все есть)."""
+    for campo, pregunta in PREGUNTAS:
+        valor = lead.get(campo)
+        if valor in (None, "") or (campo == "is_single" and valor is not True):
+            return pregunta
+    return None
+
+
+def _pedir(lead: dict) -> list[str]:
+    """Что попросить дальше: вопрос анкеты, фото или ничего (все уже есть)."""
+    q = siguiente(lead)
+    if q:
+        return [f"Ayúdame con algunos datos básicos de ti. {q}"]
+    return [] if lead.get("photo_received") else [FOTOS]
+
+
+def paso(lead: dict, texto: str, salientes: list[str], settings: dict, boton_evento: bool) -> dict | None:
+    """Шаг сценария: {"mensajes": [...], "teclado": "si"|None, "espera": bool} или None (дальше как раньше).
+
+    lead — с данными этого хода (лид + datos_turno). salientes — исходящие бота по порядку. boton_evento — лид сейчас
+    выбрал ивент (кнопка «El evento» / «Evento y servicio»)."""
+    if lead.get("videocall_event_id") or lead.get("is_single") is False:
+        return None
+    vigente = interes.evento_vigente(settings)
+    texto = (texto or "").strip()
+    pregunta_lead = agente.has_q(texto)
+    ultimo = _ultimo(salientes)
+    empezado = _dicho(salientes, INTRO) or _dicho(salientes, SIN_FECHA) or _dicho(salientes, NO_PUEDO)
+
+    if "[фото одобрено" in texto:
+        otra_fecha = _dicho(salientes, NO_PUEDO)          # отказался от этой даты — его ждем на следующий
+        if (not vigente or otra_fecha) and empezado and not _dicho(salientes, GRACIAS_ESPERA):
+            return {"mensajes": [GRACIAS_ESPERA], "teclado": None, "espera": True}
+        return None                                       # ивент есть — приглашение после фото, как раньше
+
+    if boton_evento and not _dicho(salientes, CARD_Q) and not empezado:
+        if vigente:
+            return {"mensajes": tarjeta(settings), "teclado": "si", "espera": False}
+        return {"mensajes": [SIN_FECHA] + _pedir(lead), "teclado": None, "espera": True}
+
+    if pregunta_lead:
+        return None                                       # вопрос — отвечает модель
+
+    if ultimo.strip().endswith(CARD_Q):
+        if _NO_PUEDO_RE.search(texto):
+            return {"mensajes": [NO_PUEDO] + _pedir(lead), "teclado": None, "espera": True}
+        if _SI_RE.search(texto):
+            q = siguiente(lead)
+            if q:
+                return {"mensajes": [f"{INTRO} {q}"], "teclado": None, "espera": False}
+            if not lead.get("photo_received"):
+                return {"mensajes": ["Súper! " + FOTOS], "teclado": None, "espera": False}
+            return None                                   # все есть — дальше как раньше (приглашение)
+        return None
+
+    if not empezado:
+        return None
+    q = siguiente(lead)
+    if q:
+        if ultimo.strip().endswith(q):
+            return None                                   # тот же вопрос подряд — не долбим, дальше модель
+        return {"mensajes": [q], "teclado": None, "espera": False}
+    if not lead.get("photo_received") and not _dicho(salientes, FOTOS):
+        return {"mensajes": [FOTOS], "teclado": None, "espera": False}
+    return None

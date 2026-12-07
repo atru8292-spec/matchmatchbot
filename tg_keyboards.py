@@ -76,6 +76,12 @@ def phone_in_text(text: str) -> str | None:
     return ("+" if raw.startswith("+") else "") + digits
 
 
+# «¿Quieres ir?» под карточкой ивента (guion_evento, 2026-12-07)
+SI_IR = {"keyboard": [[{"text": "Sí"}]], "resize_keyboard": True, "one_time_keyboard": True}
+# вопрос выбора в её новом приветствии (Рита 2026-12-07): «¿Te interesa… eventos… o… matchmaking personalizado?»
+_PREGUNTA_INTERES_RE = re.compile(r"evento.*(?:matchmaking|servicio)|(?:matchmaking|servicio).*evento", re.IGNORECASE)
+
+
 def is_greeting(result: dict, messages: list[str] | None = None) -> bool:
     """Ответ — её приветствие №1 дословно (агент и режим rag помечают источник). Другие её
     приветствия (greeting_event / greeting_service) кончаются вопросом анкеты — лид уже сказал,
@@ -84,7 +90,7 @@ def is_greeting(result: dict, messages: list[str] | None = None) -> bool:
     if "saludo" not in fuentes and "greeting_hola" not in fuentes:
         return False
     texts = [m for m in (messages or []) if isinstance(m, str) and m.strip()]
-    return not texts or "?" not in texts[-1]
+    return not texts or "?" not in texts[-1] or bool(_PREGUNTA_INTERES_RE.search(texts[-1]))
 
 
 def for_reply(phone: str, lead: dict | None, result: dict, messages: list[str],
@@ -94,7 +100,10 @@ def for_reply(phone: str, lead: dict | None, result: dict, messages: list[str],
     if not is_tg(phone):
         return None
     texts = [m for m in messages if isinstance(m, str)]
-    if is_greeting(result, texts) and event_vigente:
+    if result.get("tg_keyboard") == "si":
+        return SI_IR
+    # и без ближайшего ивента: «El evento» ведет в лист ожидания (guion_evento, 2026-12-07)
+    if is_greeting(result, texts):
         return INTEREST
     if not contact_phone(lead) and any(asks_phone(t) for t in texts):
         return PHONE

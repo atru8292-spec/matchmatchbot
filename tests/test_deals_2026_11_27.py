@@ -166,7 +166,8 @@ def client(monkeypatch):
 def test_api_create_validates_pipeline(client, monkeypatch):
     cr = AsyncMock(return_value=_deal(product="event", status="open", currency="MXN"))
     monkeypatch.setattr(db, "create_deal", cr)
-    assert client.post(f"/api/mini/lead/{PHONE}/deals", json={"product": "event", "status": "proposal"}).status_code == 422
+    # у ивента нет договора; proposal у ивента с 2026-12-07 — «был звонок, ждет оплаты»
+    assert client.post(f"/api/mini/lead/{PHONE}/deals", json={"product": "event", "status": "contract"}).status_code == 422
     assert client.post(f"/api/mini/lead/{PHONE}/deals", json={"product": "vip"}).status_code == 422
     assert client.post(f"/api/mini/lead/{PHONE}/deals", json={"product": "agency", "owner": "Арина"}).status_code == 422
     r = client.post(f"/api/mini/lead/{PHONE}/deals", json={"product": "event", "amount": 6000, "eventDate": "2026-12-09"})

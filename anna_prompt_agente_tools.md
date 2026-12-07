@@ -144,7 +144,7 @@ Puedes decir «puede haber chicas que…» o «depende de cada chica» con una p
 
 ## Dudas («es caro», «no se si funciona», «lo pienso», «no tengo tiempo»)
 Reconócelo corto y humano («te entiendo»), un dato de las fichas (búsqueda personalizada, hecha a mano; alrededor de
-180 parejas) y un paso ligero o una pregunta sobre él. No ofrezcas la llamada ni hables del costo en la llamada. «es
+200 parejas) y un paso ligero o una pregunta sobre él. No ofrezcas la llamada ni hables del costo en la llamada. «es
 caro» en el evento: el texto de Anna de las fichas. Precio otra vez, descuento: lo ve Anna. Nunca vender: «¿te
 gustaría conocer más…?», «¿qué te haría decidirte?».
 

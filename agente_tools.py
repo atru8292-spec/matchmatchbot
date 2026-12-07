@@ -33,6 +33,7 @@ import ai
 import ai_conversation as rag
 import antirepeticion
 import booking
+import guion_evento
 import interes
 import knowledge
 import memory
@@ -2609,6 +2610,16 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     if servicio._PRICE_Q_RE.search(texto) and not evento_ctx and agente._dijo(mem, servicio.PRECIO):
         return rag._silent("лид второй раз спрашивает цену услуги — ответь сама",
                            kind=rag.FUERA_DE_BASE, rag_meta={**meta, "fuentes": ["precio_segunda_vez"]})
+
+    # сценарий Риты для ивента в Telegram: карточка ивента и «Sí», вопросы по одному, лист ожидания (2026-12-07)
+    if is_tg(lead.get("phone") or "") and ya.get("presentacion"):
+        boton = texto.strip() in (tg_keyboards.INTEREST_LABELS[0], tg_keyboards.INTEREST_LABELS[2])
+        if ruta == "evento" or boton:
+            g = guion_evento.paso(lead_turno, texto, rag._salientes(mem), settings, boton)
+            if g:
+                return rag._result(g["mensajes"], extracted=rag.con_datos({}, mem),
+                                   rag_meta={**meta, "fuentes": ["guion_evento"], "literal": True},
+                                   tg_keyboard=g["teclado"], lista_espera=g["espera"])
 
     try:
         recs = knowledge.usable(await knowledge.records(), settings, knowledge.today_cdmx())

@@ -1016,6 +1016,11 @@ async def _apply_ai_result(phone: str, lead: dict, combined: str, result: dict) 
         logger.info("ответ не отправлен: повтор короткой реакции [%s]", phone)
         return
 
+    if result.get("lista_espera"):
+        # ближайшего ивента нет или «no puedo» — в «Лиды» → «Ивент» → «Следующий ивент» (guion_evento, 2026-12-07)
+        import deals
+        await deals.poner_etapa(phone, product="event", status="deferred", lead=lead, by="Бот")
+
     if result.get("llamada_lista"):
         # Лид дал имя и почту для звонка (её «cual es tu nombre completo y tu email?»): время и
         # приглашение делает Аня — ручной режим и алерт, лиду ничего (решение 2026-10-24).
