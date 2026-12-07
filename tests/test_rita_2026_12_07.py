@@ -123,3 +123,24 @@ async def test_real_send_reports_chat_not_found(monkeypatch):
     monkeypatch.setattr(escalation.httpx, "AsyncClient", lambda **kw: Client())
     assert await escalation._send_telegram("tok", "7421556718", "hola") is False
     told.assert_awaited_once_with("tok", "7421556718")
+
+
+# ── лид пишет в чат, который ведет человек: алерт (Рита: «how/where am I alerted that I need to answer?») ──
+
+async def test_manual_chat_message_alerts_team(monkeypatch):
+    monkeypatch.setattr(db, "claim_setting", AsyncMock(side_effect=[True, False]))
+    alert = AsyncMock()
+    monkeypatch.setattr(escalation, "notify_manual_inbound", alert)
+    await main._avisar_manual(PH, {"phone": PH}, "a que hora es la llamada?")
+    await main._avisar_manual(PH, {"phone": PH}, "hola?")              # в те же полчаса — без второго алерта
+    alert.assert_awaited_once()
+    assert alert.await_args.args[1] == "a que hora es la llamada?"
+
+
+async def test_manual_inbound_alert_text_and_button(monkeypatch):
+    sent = AsyncMock(return_value=1)
+    monkeypatch.setattr(escalation, "_send_business_alert", sent)
+    await escalation.notify_manual_inbound({"phone": PH, "name": "Juan"}, "a que hora?")
+    text, kb = sent.await_args.args[0], sent.await_args.args[1]
+    assert text.startswith("💬 Лид написал, отвечаешь ты") and "a que hora?" in text
+    assert any("release" in b.get("callback_data", "") for row in kb["inline_keyboard"] for b in row)

@@ -435,6 +435,18 @@ async def notify_photo_review(lead: dict, reason: str) -> None:
     await _send_business_alert(text, photo_action_kb(phone) if phone else None, phone=(lead or {}).get("phone"))
 
 
+async def notify_manual_inbound(lead: dict, text: str) -> None:
+    """Лид написал в чат, который ведет человек: бот молчит, а в Telegram человек этого сообщения не видит (лид пишет
+    боту) — алерт с текстом и кнопкой «Вернуть боту» (Рита 2026-12-07: «how/where am I alerted that I need to answer?»)."""
+    phone = (lead or {}).get("phone", "")
+    body = (
+        "💬 Лид написал, отвечаешь ты (бот в этом чате молчит)\n"
+        f"Лид: {_lead_name(lead)}\n"
+        f"Сообщение: «{(text or '').strip()[:500]}»"
+    )
+    await _send_business_alert(body, card_action_kb(phone, is_manual=True) if phone else None, phone=phone)
+
+
 async def notify_payment(lead: dict, posible: bool = False, detalle: str | None = None) -> None:
     """Лид сообщил об оплате — Аня подтверждает вручную кнопкой (блок 13). posible — чек
     (фото, документ, «te mando el comprobante») после ссылки на билет: «Возможно, оплатил».

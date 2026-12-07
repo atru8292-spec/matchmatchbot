@@ -344,6 +344,9 @@ async def _process_burst_impl(phone: str) -> None:
     decision = filters.decide(lead, whitelisted, combined, phone,
                               bypass_phones, whitelist_no_alert=wl_no_alert,
                               bot_paused=bot_paused)
+    if decision.action == "silent" and filters._manual_active(lead) and not lead.get("do_not_contact") \
+            and not whitelisted and not actions.foto_pendiente(lead):
+        await _avisar_manual(phone, lead, combined)
 
     # 0) Оплата (решение Арины 2026-10-24): «ya pagué» вместе с фото/документом — один ответ и
     #    один алерт; чек (фото/документ без текста, «te mando el comprobante») после ссылки на
@@ -492,6 +495,20 @@ def continuar_en_fondo(phone: str) -> None:
 
 
 _bg_tasks: set = set()
+
+
+MANUAL_ALERT_EVERY = 30 * 60      # один алерт «лид написал, отвечаешь ты» на лида за полчаса
+
+
+async def _avisar_manual(phone: str, lead: dict, combined: str) -> None:
+    """Чат ведет человек, лид написал — алерт (в Telegram человек сообщение не видит). Не чаще раза в 30 минут."""
+    try:
+        bucket = int(time.time() // MANUAL_ALERT_EVERY)
+        if await db.claim_setting(f"manual_inbound:{phone}:{bucket}", "1"):
+            await escalation.notify_manual_inbound(lead, combined)
+    except Exception as e:
+        logger.exception("алерт «лид написал в ручном чате» не ушел [%s]", phone)
+        await escalation.notify_error("main._avisar_manual", repr(e), phone)
 
 
 async def _recordar_foto(phone: str, lead: dict, combined: str) -> None:
