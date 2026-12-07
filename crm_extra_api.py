@@ -6,6 +6,7 @@ PUT  /api/mini/lead/{phone}/event-guest — статус гостя текуще
 PUT  /api/mini/event/capacity          — сколько мест (мест не всегда 30; пусто — не считаем)
 GET  /api/mini/calls/past              — прошедшие созвоны: запись, итог, кто вёл
 POST /api/mini/lead/{phone}/red-social/{ok|foto} — соцсеть вместо фото: «Подходит» / «Попросить фото» (как в Telegram)
+POST /api/mini/lead/{phone}/photo-review/{ok|otra|no} — пограничное фото: «Подходит» / «Попросить другое» / «Не подходит»
 """
 from __future__ import annotations
 
@@ -243,6 +244,25 @@ async def past_calls(offset: int = Query(0, ge=0, le=100000), _: dict = Depends(
     except Exception as e:
         await _alert_500("past_calls", e)
     return {"calls": [_past_out(r) for r in rows], "hasMore": more}
+
+
+@router.post("/lead/{phone}/photo-review/{accion}")
+async def photo_review(phone: str, accion: str, user: dict = Depends(require_admin)) -> dict:
+    """Пограничное фото ждет решения человека (2026-12-07): те же три кнопки, что в Telegram. Итог: ok | ya | stop."""
+    if accion not in ("ok", "otra", "no"):
+        raise HTTPException(status_code=404, detail="Unknown action")
+    _require_db()
+    p = _norm_phone(phone)
+    try:
+        st = await actions.decidir_foto(p, accion)
+        if st == "no_lead":
+            raise HTTPException(status_code=404, detail="Lead not found")
+        await db.log_manager_action(p, f"photo_{accion}", _actor(user), {"status": st})
+    except HTTPException:
+        raise
+    except Exception as e:
+        await _alert_500("photo_review", e)
+    return {"status": st}
 
 
 @router.post("/lead/{phone}/red-social/{accion}")

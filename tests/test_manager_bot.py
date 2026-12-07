@@ -31,6 +31,13 @@ def _patch_io(monkeypatch):
     return {"reply": reply, "answer": answer}
 
 
+def _photo_pending(monkeypatch):
+    """Фото «на проверке» (actions.decidir_foto, 2026-12-07): не клиент, одно пограничное фото."""
+    monkeypatch.setattr(db, "is_whitelisted", AsyncMock(return_value=False))
+    monkeypatch.setattr(db, "resolve_manual_photos", AsyncMock(return_value=1))
+    monkeypatch.setattr(db, "clear_foto_pendiente", AsyncMock(return_value=True))
+
+
 def _msg(text: str, uid: int = ADMIN_ID) -> dict:
     return {"message": {"text": text, "from": {"id": uid, "first_name": "Anna"},
                         "chat": {"id": uid}}}
@@ -366,8 +373,9 @@ class TestCallbacks:
         photo_mock.assert_not_awaited()
 
     async def test_photo_ok_full_path(self, _patch_io, monkeypatch):
-        """photo_ok = путь ok: set_auto + mark_photo_received + qualified + _run_ai (стадия сменилась)."""
+        """photo_ok = путь ok: set_auto + mark_photo_received + qualified + _run_ai (фото было «на проверке»)."""
         monkeypatch.setattr(db, "get_lead_by_phone", AsyncMock(return_value={"phone": "wa_1"}))
+        _photo_pending(monkeypatch)
         set_auto = AsyncMock(); monkeypatch.setattr(db, "set_auto", set_auto)
         mark = AsyncMock(); monkeypatch.setattr(db, "mark_photo_received", mark)
         stage = AsyncMock(return_value=True); monkeypatch.setattr(db, "set_funnel_stage", stage)
@@ -418,10 +426,12 @@ class TestCallbacks:
 
     async def test_photo_retry(self, _patch_io, monkeypatch):
         monkeypatch.setattr(db, "get_lead_by_phone", AsyncMock(return_value={"phone": "wa_1"}))
+        _photo_pending(monkeypatch)
         monkeypatch.setattr(db, "set_auto", AsyncMock())
         send_scen = AsyncMock(); monkeypatch.setattr(main, "_send_scenario", send_scen)
         await mb.handle_update(_cb("mb:photo_retry:wa_1"))
-        send_scen.assert_awaited_once_with("wa_1", 5)
+        # 2026-12-07: «otra foto donde estés tú solito» (№11), как автоматический retry; №5 — общий «mándame tu foto»
+        send_scen.assert_awaited_once_with("wa_1", 11)
 
     async def test_photo_retry_blocked_lead_aborts(self, _patch_io, monkeypatch):
         """do_not_contact=True → не пишем заблокированному даже по кнопке «Просить другое»."""
@@ -434,6 +444,8 @@ class TestCallbacks:
         send_scen.assert_not_awaited()
 
     async def test_photo_reject_blocks_and_goodbye(self, _patch_io, monkeypatch):
+        monkeypatch.setattr(db, "get_lead_by_phone", AsyncMock(return_value={"phone": "wa_1"}))
+        _photo_pending(monkeypatch)
         monkeypatch.setattr(db, "get_scenario_title", AsyncMock(return_value="Прощание"))
         block_mock = AsyncMock(); monkeypatch.setattr(db, "block_lead", block_mock)
         send_scen = AsyncMock(); monkeypatch.setattr(main, "_send_scenario", send_scen)

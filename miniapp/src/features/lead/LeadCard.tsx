@@ -263,6 +263,7 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
                 </div>} />
       ) : null}
       {detail.isTest && <TestResetNotice phone={phone} onDone={onClose ?? onBack} />}
+      {detail.fotoPendiente && <PhotoReviewNotice phone={phone} photos={detail.photos} />}
       {detail.redPendiente && !detail.doNotContact && <RedSocialNotice phone={phone} red={detail.redPendiente} />}
       <DuplicateNotice phone={phone} />
       {detail.pendingOutcome && !wide && tab === "chat" && (
@@ -349,6 +350,43 @@ function RedSocialNotice({ phone, red }: { phone: string; red: string }) {
           {m.isPending ? <Loader2 size={15} className="animate-spin" /> : t("card.redOk")}
         </Button>
       </div>
+    </div>
+  );
+}
+
+// Фото пограничное (проверка засомневалась), бот ждет решения человека (2026-12-07: алерт с кнопками до Риты не
+// дошел, в CRM кнопок не было, чат вернули боту, и он стал снова просить фото). Те же три кнопки, что в Telegram.
+function PhotoReviewNotice({ phone, photos }: { phone: string; photos: LeadPhoto[] }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const [ask, setAsk] = useState(false);
+  const m = useMutation({
+    mutationFn: (accion: "ok" | "otra" | "no") => leadActions.photoReview(phone, accion),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["lead", phone] });
+      qc.invalidateQueries({ queryKey: ["leads"] });
+    },
+  });
+  const photo = [...photos].filter((p) => p.verdict === "manual" && p.url)
+    .sort((a, b) => (b.receivedAt || "").localeCompare(a.receivedAt || ""))[0];
+  const failed = m.isError || m.data?.status === "error";
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-b border-line bg-accent-bg px-4 py-2 text-[14px] font-medium text-accent-ink">
+      {photo?.url && (
+        <a href={photo.url} target="_blank" rel="noreferrer" className="shrink-0">
+          <img src={photo.url} alt="" className="h-12 w-12 rounded-control object-cover" />
+        </a>
+      )}
+      <span className="min-w-0 flex-1 basis-40">{failed ? t("card.photoReviewError") : t("card.photoReview")}</span>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="ghost" disabled={m.isPending} onClick={() => setAsk(true)}>{t("card.photoNo")}</Button>
+        <Button size="sm" variant="secondary" disabled={m.isPending} onClick={() => m.mutate("otra")}>{t("card.photoOther")}</Button>
+        <Button size="sm" disabled={m.isPending} onClick={() => m.mutate("ok")}>
+          {m.isPending ? <Loader2 size={15} className="animate-spin" /> : t("card.photoOk")}
+        </Button>
+      </div>
+      <ConfirmDialog open={ask} onOpenChange={setAsk} danger title={t("card.photoNoTitle")} description={t("card.photoNoDesc")}
+                     confirmLabel={t("card.photoNo")} onConfirm={() => { setAsk(false); m.mutate("no"); }} />
     </div>
   );
 }

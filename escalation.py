@@ -124,8 +124,9 @@ def alert_recipients(phone: str | None) -> tuple[str, ...]:
             return ()
         return (dev,)
     team = settings.tg_manager_chat_ids
-    # команды нет в настройках — разработке, чтобы алерт не потерялся
-    return tuple(c for c in team if c != dev) or team or ((dev,) if dev else ())
+    # 2026-12-07 Арина: «мне тоже все приходит» — алерты по лидам снова всей команде, ей тоже (с 2026-12-02 ей
+    # шла только техничка). Команды нет в настройках — разработке, чтобы алерт не потерялся
+    return team or ((dev,) if dev else ())
 
 
 async def _send_business_alert(text: str, reply_markup: dict | None = None, *,

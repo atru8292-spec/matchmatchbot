@@ -297,6 +297,57 @@ def red_pendiente(lead: dict | None) -> str | None:
     return str(p.get("red")) if isinstance(p, dict) and p.get("red") else None
 
 
+def foto_pendiente(lead: dict | None) -> bool:
+    """Фото пограничное и ждет решения человека (2026-12-07: Рита вернула чат боту, не решив по фото, и бот стал снова
+    просить фото). Фото уже одобрено — не ждем."""
+    lead = lead or {}
+    if lead.get("photo_received"):
+        return False
+    if lead.get("foto_pendiente") is not None:          # строка списка CRM
+        return bool(lead.get("foto_pendiente"))
+    extra = lead.get("extra_data") if isinstance(lead.get("extra_data"), dict) else {}
+    return bool(extra.get("foto_pendiente"))
+
+
+async def decidir_foto(phone: str, accion: str) -> str:
+    """Решение по пограничному фото — кнопки в Telegram (manager_bot) и в карточке CRM, одна логика.
+    accion: ok (подходит: бот продолжает) | otra (попросить другое) | no (не подходит: прощание, бот больше не пишет).
+    Итог: ok | ya (уже решили: другая кнопка, повтор, дабл-клик) | stop (стоп или клиент) | error (решение записано,
+    но бот не написал лиду — пусть человек напишет сам) | no_lead."""
+    if accion not in ("ok", "otra", "no"):
+        raise ValueError(accion)
+    lead = await db.get_lead_by_phone(phone)
+    if not lead:
+        return "no_lead"
+    if lead.get("do_not_contact") or await db.is_whitelisted(phone):
+        return "stop"
+    if foto_pendiente(lead) and not await db.clear_foto_pendiente(phone):
+        return "ya"                                          # гонка: вторая кнопка в тот же миг
+    # решаем по фото «на проверке»: нет таких — уже решили (повторное нажатие, старый алерт) — ничего не делаем
+    if not await db.resolve_manual_photos(phone, {"ok": "ok", "otra": "retry", "no": "reject"}[accion]):
+        return "ya"
+    import main                                              # ленивый импорт: без циклов
+    try:
+        if accion == "ok":
+            await db.mark_photo_received(phone, True)
+            await db.set_funnel_stage(phone, "qualified", meta={"photo": "manual_ok"})
+            await db.set_auto(phone)
+            lead = await db.get_lead_by_phone(phone) or lead
+            await main._run_ai(phone, lead, "[фото одобрено вручную]")
+        elif accion == "otra":
+            await db.set_auto(phone)
+            await main._send_scenario(phone, 11)             # «otra foto donde estés tú solito», как вердикт retry
+        else:
+            title = await db.get_scenario_title(12)
+            await db.block_lead(phone, f"Vision (ручной отказ): {title or 'фото неприемлемо'}")
+            await main._send_scenario(phone, 12)
+    except Exception as e:
+        logger.exception("решение по фото записано, но бот не написал [%s]", phone)
+        await escalation.notify_error("actions.decidir_foto", repr(e), phone)
+        return "error"
+    return "ok"
+
+
 async def aprobar_red(phone: str) -> str:
     """«Подходит»: как одобренное фото — бот продолжает переписку (обычно приглашение на звонок).
     Итог: ok | manual (одобрено, но чат сейчас ведёт человек — бот не вклинивается) | ya (уже решили: другая кнопка,

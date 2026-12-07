@@ -413,6 +413,8 @@ async def due_followups(no_followup_stages: list[str], max_followups: int,
             "  AND l.mode = 'auto' AND COALESCE(l.do_not_contact, false) = false "
             # ждёт одобрения своей соцсети вместо фото — бот молчит и не догоняет (2026-11-27)
             "  AND (l.extra_data->'red_pendiente' IS NULL OR l.photo_received IS TRUE) "
+            # фото ждет решения человека — тоже не догоняем (2026-12-07)
+            "  AND (l.extra_data->'foto_pendiente' IS NULL OR l.photo_received IS TRUE) "
             "  AND l.funnel_stage <> ALL($1::text[]) "
             "  AND COALESCE(l.followup_sent_count, 0) < $2 "
             "  AND (l.last_inbound_at IS NULL OR l.last_inbound_at <= now() - make_interval(hours => $3)) "
@@ -1311,6 +1313,42 @@ async def claim_photo_received(phone: str) -> bool:
         return row is not None
     except Exception:
         logger.exception("claim_photo_received failed: phone=%s", phone)
+        raise
+
+
+async def set_foto_pendiente(phone: str) -> None:
+    """Фото пограничное (Vision manual): ждет решения человека — extra_data.foto_pendiente (2026-12-07, actions)."""
+    try:
+        await _get_pool().execute(
+            "UPDATE leads SET extra_data = COALESCE(extra_data, '{}'::jsonb) "
+            "|| jsonb_build_object('foto_pendiente', jsonb_build_object('at', now())), updated_at = now() "
+            "WHERE phone = $1", phone)
+    except Exception:
+        logger.exception("set_foto_pendiente failed: phone=%s", phone)
+        raise
+
+
+async def clear_foto_pendiente(phone: str) -> bool:
+    """Снять ожидание проверки фото. True — ждали и это нажатие сняло (одна кнопка из трех срабатывает один раз)."""
+    try:
+        row = await _get_pool().fetchval(
+            "UPDATE leads SET extra_data = extra_data - 'foto_pendiente', updated_at = now() "
+            "WHERE phone = $1 AND extra_data ? 'foto_pendiente' RETURNING phone", phone)
+        return row is not None
+    except Exception:
+        logger.exception("clear_foto_pendiente failed: phone=%s", phone)
+        raise
+
+
+async def resolve_manual_photos(phone: str, verdict: str) -> int:
+    """Решение человека по пограничным фото: manual → ok / retry / reject (карточка CRM перестает спрашивать)."""
+    try:
+        r = await _get_pool().execute(
+            "UPDATE lead_photos SET vision_verdict = $2 WHERE lead_phone = $1 AND vision_verdict = 'manual'",
+            phone, verdict)
+        return int(r.split()[-1]) if r else 0
+    except Exception:
+        logger.exception("resolve_manual_photos failed: phone=%s", phone)
         raise
 
 
@@ -3404,6 +3442,7 @@ async def cfu_candidates(rule_id: str, interest: str, stages: list[str], trigger
         "AND COALESCE(l.funnel_stage, 'new') <> 'rejected' "
         # Instagram вместо фото ждет проверки человеком — бот молчит (2026-11-27)
         "AND (l.extra_data->'red_pendiente' IS NULL OR l.photo_received IS TRUE) "
+        "AND (l.extra_data->'foto_pendiente' IS NULL OR l.photo_received IS TRUE) "
         "AND NOT (COALESCE(l.extra_data->'cfu', '{}'::jsonb) ? $1::text) "
         "AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.lead_phone = l.phone AND m.direction = 'outbound' "
         "AND m.created_at > now() - interval '20 hours') "

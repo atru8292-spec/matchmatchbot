@@ -33,9 +33,9 @@ def test_recipients():
     try:
         assert escalation.alert_recipients(ARINA) == ("1112311",)
         assert escalation.alert_recipients("wa_+7 963 570 88 80") == ("1112311",)
-        # 2026-12-02 (владелица): команде без разработки («мне — техничку»), лид разработки — только ей
-        assert escalation.alert_recipients(ANYA_TEST) == ("2221513",)
-        assert escalation.alert_recipients(REAL) == ("2221513",)
+        # 2026-12-07 (Арина: «мне тоже все приходит»): всей команде, ей тоже; лид разработки — только ей
+        assert escalation.alert_recipients(ANYA_TEST) == ("1112311", "2221513")
+        assert escalation.alert_recipients(REAL) == ("1112311", "2221513")
         assert escalation.alert_recipients("tg_1112311") == ("1112311",)            # её Telegram — ей
     finally:
         settings.tg_manager_chat_id, settings.tg_alerts_chat_id = old, old_a
@@ -60,15 +60,15 @@ async def test_arina_silent_alert_only_to_her(chats):
 async def test_real_lead_silent_alert_to_team(chats):
     await escalation.notify_bot_silent({"phone": REAL, "name": "Sid"}, "¿aceptan tarjeta?",
                                        "Лид спрашивает про скидку, способ оплаты или возврат, это решаешь ты")
-    # 2026-12-02 (владелица): команде без разработки («мне — техничку»), лид разработки — только ей
-    assert [c for c, _, _ in chats] == ["2221513"]
+    # 2026-12-07: всей команде, разработке тоже
+    assert sorted(c for c, _, _ in chats) == ["1112311", "2221513"]
     assert "Что не прошло проверку" not in chats[0][1]
 
 
-@pytest.mark.parametrize("phone,expected", [(ARINA, ["1112311"]), (ANYA_TEST, ["2221513"])])
+@pytest.mark.parametrize("phone,expected", [(ARINA, ["1112311"]), (ANYA_TEST, ["1112311", "2221513"])])
 async def test_other_alerts_follow_same_routing(chats, phone, expected):
     await escalation.notify_companion_question({"phone": phone}, "voy con mi novia")
-    assert [c for c, _, _ in chats] == expected
+    assert sorted(c for c, _, _ in chats) == expected
 
 
 async def test_no_tester_chat_never_falls_back_to_team(chats, monkeypatch):

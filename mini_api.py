@@ -507,6 +507,15 @@ _ACTION_MAP = {
 }
 
 
+def _ultima_foto_manual(photos: list) -> bool:
+    """Последнее фото лида «на проверке» (фото до отметки foto_pendiente, 2026-12-07)."""
+    con_fecha = [p for p in photos if p.get("vision_verdict")]
+    if not con_fecha:
+        return False
+    ultima = max(con_fecha, key=lambda p: str(p.get("received_at") or ""))
+    return ultima.get("vision_verdict") == "manual"
+
+
 def _serialize_photo(row: dict) -> dict:
     return {
         "url": row.get("storage_url"),
@@ -581,6 +590,10 @@ def _serialize_lead_detail(lead: dict, wl: Optional[dict], photos: list, last_di
         "photoReceived": bool(lead.get("photo_received")),
         "source": lead.get("source_campaign") or None,    # метка ссылки, откуда пришел (lead_links)
         "isTest": bool(is_test),        # тестовый чат: в карточке кнопка «Сбросить тест» (2026-12-02)
+        # фото ждет решения человека: в карточке «Подходит / Попросить другое / Не подходит» (2026-12-07). И по самому
+        # фото («на проверке», а одобренного нет): у фото, пришедших до отметки, ее нет
+        "fotoPendiente": (not lead.get("photo_received") and not lead.get("do_not_contact") and wl is None
+                          and (actions.foto_pendiente(lead) or _ultima_foto_manual(photos))),
     }
 
 

@@ -918,57 +918,35 @@ async def _cb_card(chat_id, cb_id, phone, message_id=None) -> None:
     await _show_card(chat_id, phone)
 
 
-async def _cb_photo_ok(chat_id, cb_id, phone, message_id=None) -> None:
-    """Одобрить фото вручную = путь вердикта 'ok': вернуть бота, квалифицировать, питч."""
-    lead = await db.get_lead_by_phone(phone)
-    if not lead:
-        await _answer_callback(cb_id, "Не нашла")
-        await _reply(chat_id, f"Не нашла такого человека: {_digits(phone)}")
-        return
-    # Диалог могли уже прекратить, пока фото ждало решения — не пишем в do_not_contact
-    # (иначе бот отправит сообщение, т.к. _run_ai минует filters.decide).
-    if lead.get("do_not_contact"):
-        await _answer_callback(cb_id, "Уже не общаюсь")
-        await _reply(chat_id, f"⚠️ Бот уже не пишет {_digits(phone)} — одобрение отменено.")
-        return
+_FOTO_MSG = {
+    "ok": {"ok": ("Одобрено", "✅ Фото ок! Бот продолжает переписку с {d}."),
+           "otra": ("Просим другое", "🔄 Бот попросил у {d} другое фото."),
+           "no": ("Отклонено", "🔕 Фото не подошло, бот больше не пишет {d}.")},
+    "ya": ("Уже решено", "По фото {d} уже решили."),
+    "stop": ("Уже не общаюсь", "⚠️ Бот уже не пишет {d}, действие отменено."),
+    "no_lead": ("Не нашла", "Не нашла такого человека: {d}"),
+    "error": ("Не получилось", "⚠️ Решение записала, но бот не смог написать {d}. Напиши ему сама."),
+}
 
-    await db.set_auto(phone)                       # бот снова ведёт диалог
-    await db.mark_photo_received(phone, True)
-    # Возврат set_funnel_stage — идемпотентный флаг: при повторном нажатии (второй admin/
-    # дабл-клик) стадия уже 'qualified' → changed=False → питч НЕ шлём второй раз.
-    changed = await db.set_funnel_stage(phone, "qualified", meta={"photo": "manual_ok"})
-    await _answer_callback(cb_id, "Одобрено")
-    await _reply(chat_id, f"✅ Фото ок! Бот продолжает переписку с {_digits(phone)}.")
-    if changed:
-        # Свежий лид: стадия/поля изменились выше, AI должен видеть 'qualified' для RAG.
-        lead = await db.get_lead_by_phone(phone) or lead
-        import main  # ленивый импорт: избегаем цикла main↔manager_bot
-        await main._run_ai(phone, lead, "[фото одобрено вручную]")
+
+async def _cb_foto(chat_id, cb_id, phone, accion: str) -> None:
+    """Решение по пограничному фото — общая логика с карточкой CRM (actions.decidir_foto, 2026-12-07)."""
+    st = await actions.decidir_foto(phone, accion)
+    short, text = _FOTO_MSG["ok"][accion] if st == "ok" else _FOTO_MSG[st]
+    await _answer_callback(cb_id, short)
+    await _reply(chat_id, text.format(d=_digits(phone)))
+
+
+async def _cb_photo_ok(chat_id, cb_id, phone, message_id=None) -> None:
+    await _cb_foto(chat_id, cb_id, phone, "ok")
 
 
 async def _cb_photo_retry(chat_id, cb_id, phone, message_id=None) -> None:
-    """Просить другое фото: вернуть бота (следующее фото снова через Vision) + сценарий 5."""
-    lead = await db.get_lead_by_phone(phone)
-    if lead and lead.get("do_not_contact"):
-        # Лида уже прекратили вести (напр. вторым действием) — не пишем заблокированному.
-        await _answer_callback(cb_id, "Уже не общаюсь")
-        await _reply(chat_id, f"⚠️ Бот уже не пишет {_digits(phone)} — действие отменено.")
-        return
-    await db.set_auto(phone)
-    await _answer_callback(cb_id, "Просим другое")
-    await _reply(chat_id, f"🔄 Бот попросил у {_digits(phone)} другое фото.")
-    import main
-    await main._send_scenario(phone, 5)
+    await _cb_foto(chat_id, cb_id, phone, "otra")
 
 
 async def _cb_photo_reject(chat_id, cb_id, phone, message_id=None) -> None:
-    """Отклонить фото = путь вердикта 'reject': блок навсегда + прощание (сценарий 12)."""
-    title = await db.get_scenario_title(12)
-    await db.block_lead(phone, f"Vision (ручной отказ): {title or 'фото неприемлемо'}")
-    await _answer_callback(cb_id, "Отклонено")
-    await _reply(chat_id, f"🔕 Фото не подошло, бот больше не пишет {_digits(phone)}.")
-    import main
-    await main._send_scenario(phone, 12)
+    await _cb_foto(chat_id, cb_id, phone, "no")
 
 
 # ===== Соцсеть вместо фото: бот ждёт одобрения (решение 2026-11-27, логика — actions) =====

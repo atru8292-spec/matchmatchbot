@@ -1637,6 +1637,9 @@ def _fuentes(t: Turno, card: dict) -> tuple[str, list[str]]:
     return texto, fichas
 
 
+_WHATSAPP_RE = re.compile(r"\bwhats\s*app\b|\bwhatsap\b|\bwasap\b|\bwats\b", re.IGNORECASE)
+
+
 def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
     """Жёсткая защита кодом — то, что нельзя доверить модели (решение владелицы 2026-10-31): цифры, цены, даты, ссылки
     и @аккаунты не из инструментов, её текстов, карточки и переписки (данные лида — источник); плейсхолдеры; запись и
@@ -1650,6 +1653,11 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
     ph = [b for b in burbujas if _PLACEHOLDER_RE.search(b)]
     if ph:
         notas.append(f"Hay marcadores sin llenar: {ph}.")
+    # пишет в Telegram — не «por whatsapp» (Рита 2026-12-07: «mándame tus fotos por aqui por whatsapp»)
+    if is_tg(t.lead.get("phone") or ""):
+        wa = [b for b in burbujas if _WHATSAPP_RE.search(b)]
+        if wa:
+            notas.append(f"Te escribe por Telegram, no por WhatsApp: {wa}. No menciones WhatsApp; di «por aquí».")
     agendado = bool(t._lead_q().get("videocall_event_id"))
     if not t.reserva:
         prom = [x for b in burbujas for x in (rag._sentences(b) or [b])

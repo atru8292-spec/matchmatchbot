@@ -154,8 +154,9 @@ async def test_recipients_like_other_alerts(monkeypatch):
     monkeypatch.setattr(settings, "tg_alerts_chat_id", "111")
     monkeypatch.setattr(settings, "tg_manager_chat_id", "111,222,333")
     assert await escalation._confirm_recipients("tg_111") == ("111",)               # лид разработки — ей
-    assert await escalation._confirm_recipients("tg_222") == ("222", "333")         # тестовый лид Ани — команде
-    assert await escalation._confirm_recipients("tg_999") == ("222", "333")
+    # 2026-12-07: всей команде, разработке тоже
+    assert await escalation._confirm_recipients("tg_222") == ("111", "222", "333")  # тестовый лид Ани — команде
+    assert await escalation._confirm_recipients("tg_999") == ("111", "222", "333")
 
 
 @pytest.mark.asyncio

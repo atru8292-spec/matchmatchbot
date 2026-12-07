@@ -444,7 +444,24 @@ async def _process_burst_impl(phone: str) -> None:
         # проверяется как обычно, а opt-out, звонок, английский и прочие решения выше — тоже как обычно
         logger.info("ждёт одобрения соцсети [%s]: %s — бот молчит", phone, red)
         return
+    if actions.foto_pendiente(lead) and decision.action == "needs_ai":
+        # фото ждет решения человека: бот молчит, даже если чат вернули боту — иначе он, не видя фото, просит его
+        # снова (Рита 2026-12-07). Решают кнопками «Подходит / Попросить другое / Не подходит» (Telegram и CRM)
+        logger.info("фото ждёт проверки человеком [%s] — бот молчит", phone)
+        await _recordar_foto(phone, lead, combined)
+        return
     await _apply_decision(phone, decision, lead, combined)
+
+
+async def _recordar_foto(phone: str, lead: dict, combined: str) -> None:
+    """Лид пишет, а его фото ждет решения: напомнить команде, не чаще раза в 3 часа (иначе пишет в пустоту)."""
+    try:
+        bucket = int(time.time() // (3 * 3600))
+        if await db.claim_setting(f"foto_wait_alert:{phone}:{bucket}", "1"):
+            await escalation.notify_photo_review(lead, f"лид пишет, а фото все еще ждет решения: «{combined[:200]}»")
+    except Exception as e:
+        logger.exception("напоминание о фото на проверке не ушло [%s]", phone)
+        await escalation.notify_error("main._recordar_foto", repr(e), phone)
 
 
 async def _recibo_en_rafaga(phone: str, msgs: list[dict]) -> str | None:
@@ -649,6 +666,11 @@ async def _process_photos(phone: str, lead: dict, content_uris: list[str],
     else:  # manual
         # Пограничное → бот молчит, Аня решает по фото кнопками (блок 11).
         await db.update_lead_fields(phone, mode="manual")
+        try:
+            await db.set_foto_pendiente(phone)   # кнопки решения — в Telegram и в карточке CRM (2026-12-07)
+        except Exception as e:
+            logger.exception("отметка «фото ждет проверки» не записалась [%s]", phone)
+            await escalation.notify_error("main.set_foto_pendiente", repr(e), phone)
         await escalation.notify_photo_review(lead, res.get("reason", "[фото]"))
 
 

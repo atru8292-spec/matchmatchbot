@@ -163,6 +163,9 @@ export const leadActions = {
     post(`/lead/${enc(phone)}/red-social/${accion}`) as Promise<{ status?: string }>,
   // тестовый чат с чистого листа: переписка, анкета, фото, сделки, звонок в календаре (2026-12-02)
   resetTest: (phone: string) => post(`/lead/${enc(phone)}/reset-test`),
+  // пограничное фото: те же кнопки, что в Telegram (2026-12-07)
+  photoReview: (phone: string, accion: "ok" | "otra" | "no") =>
+    post(`/lead/${enc(phone)}/photo-review/${accion}`) as Promise<{ status?: string }>,
 };
 
 function post(path: string, body?: unknown) {
