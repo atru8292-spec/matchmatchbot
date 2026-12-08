@@ -9,7 +9,7 @@ export type TabId =
 // labelKey — ключ словаря i18n; label — готовая подпись поверх ключа (напр. имя в «Аккаунт»).
 export interface NavItem { id: TabId; labelKey: Key; label?: string; icon: typeof Users }
 
-// Компьютер: всё главное сразу в меню. Телефон: Сегодня, Лиды, Созвоны, Задачи и «Ещё».
+// Компьютер: всё главное сразу в меню. Телефон: Сегодня, Все люди, Лиды, Созвоны и «Ещё».
 export const MAIN: NavItem[] = [
   { id: "today", labelKey: "nav.today", icon: Sun },
   { id: "leads", labelKey: "nav.leads", icon: Users },
@@ -19,7 +19,8 @@ export const MAIN: NavItem[] = [
   { id: "followups", labelKey: "nav.followups", icon: BellRing },   // наверху, чтобы было видно (2026-12-02)
   { id: "event", labelKey: "nav.event", icon: CalendarHeart },
 ];
-export const PHONE_MAIN: TabId[] = ["today", "leads", "calls", "tasks"];
+// Рита 2026-12-08: доска «Лиды» каждый день, а «Задачи» есть на «Сегодня» — их в «Ещё»
+export const PHONE_MAIN: TabId[] = ["today", "leads", "deals", "calls"];
 
 export const MORE: NavItem = { id: "more", labelKey: "nav.more", icon: Menu };
 

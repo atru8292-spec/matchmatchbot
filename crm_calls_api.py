@@ -20,6 +20,7 @@ import calls
 import crm_auth
 import deals
 import db
+import gcal
 import escalation
 from mini_api import _actor, _alert_500, _iso, _norm_phone, _team_name
 from mini_auth import require_admin
@@ -318,8 +319,8 @@ async def set_call_outcome(phone: str, body: OutcomeIn, user: dict = Depends(req
 
 
 @router.post("/lead/{phone}/brief")
-async def call_brief(phone: str, _: dict = Depends(require_admin)) -> dict:
-    """Свежий бриф перед созвоном по-русски (последние сообщения + факты + заметки + прошлые разборы)."""
+async def call_brief(phone: str, user: dict = Depends(require_admin)) -> dict:
+    """Свежий бриф перед созвоном (на языке CRM того, кто нажал) (последние сообщения + факты + заметки + прошлые разборы)."""
     _require_db()
     lead = await _lead_or_404(phone)
     stored = lead["phone"]
@@ -334,7 +335,8 @@ async def call_brief(phone: str, _: dict = Depends(require_admin)) -> dict:
         logger.exception("бриф: прошлые созвоны не прочитались — без них")
         past_calls = []
     try:
-        text = await calls.make_brief(lead, messages, notes, past_calls)
+        import post_call
+        text = await calls.make_brief(lead, messages, notes, past_calls, lang=await post_call.lang_of(user.get("id")))
     except Exception as e:
         logger.exception("бриф перед созвоном не получился: %s", stored)
         await escalation.notify_error("crm_calls_api.call_brief", repr(e), stored)
@@ -414,6 +416,10 @@ async def add_task(phone: str, body: TaskIn, user: dict = Depends(require_admin)
         raise HTTPException(status_code=422, detail=f"title: max {TITLE_MAX} characters")
     due_at = _parse_when(body.dueAt, "dueAt")
     assignee = _check_team_name(body.assignee, "assignee")
+    if assignee is None and "assignee" not in body.model_fields_set:
+        # кому — не сказали (CRM в Telegram не знает, кто вошел): тому, кто ставит, если он ведет лидов (2026-12-08)
+        me = _team_name(user)
+        assignee = me if me in {n for n, _ in gcal.ASSIGNEES} else None
     lead = await _lead_or_404(phone)
     try:
         row = await db.create_lead_task(lead["phone"], title, due_at=due_at, assignee=assignee,

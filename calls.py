@@ -556,13 +556,30 @@ def _lead_label(lead: dict | None) -> str:
     return lead.get("name") or lead.get("whatsapp_name") or "лид"
 
 
-async def analyze(transcript: str, lead: dict | None, manager: str | None, cost: Cost) -> dict:
-    """Один вызов основной модели → разбор (строгий JSON по схеме). Бросает на сбое/битом ответе."""
+def _en(prompt: str, ru: str, en: str) -> str:
+    """Тот же промпт, но тексты для человека — по-английски (Рита читает по-английски, 2026-12-08)."""
+    assert ru in prompt
+    return prompt.replace(ru, en)
+
+
+async def lang_of_name(name: str | None) -> str:
+    """Язык CRM человека из команды по имени (Аня / Рита / Арина): как переключатель RU/EN у него."""
+    import crm_auth
+    import post_call
+    u = next((u for u in crm_auth.USERS.values() if u.name == name), None)
+    return await post_call.lang_of(u.tg_id) if u else "ru"
+
+
+async def analyze(transcript: str, lead: dict | None, manager: str | None, cost: Cost, lang: str = "ru") -> dict:
+    """Один вызов основной модели → разбор (строгий JSON по схеме). Бросает на сбое/битом ответе.
+    lang="en" — тексты разбора по-английски (у того, кто загрузил запись, CRM на английском)."""
     model = settings.openai_chat_model
+    prompt = ANALYSIS_PROMPT if lang != "en" else _en(
+        ANALYSIS_PROMPT, "все тексты — по-русски:", "все тексты — по-английски (in English), кроме имен и цитат:")
     user = (f"Лид: {_lead_label(lead)}\n"
             f"Загрузил(а) запись: {manager or 'неизвестно'}\n\n"
             f"Расшифровка:\n{transcript}")
-    payload = chat_payload(model, ANALYSIS_PROMPT, user, ANALYSIS_MAX_TOKENS, 0.2)
+    payload = chat_payload(model, prompt, user, ANALYSIS_MAX_TOKENS, 0.2)
     payload["response_format"] = {"type": "json_schema", "json_schema": {
         "name": "call_analysis", "strict": True, "schema": ANALYSIS_SCHEMA}}
     r = await ai._openai_post(_CHAT_URL, payload, timeout=_ANALYSIS_TIMEOUT)
@@ -634,7 +651,8 @@ async def process_call(call_id: int, raw: bytes | bytearray, filename: str) -> N
                 raise CallProcessingError("в записи не распознано ни слова — проверь, что там есть разговор")
             # расшифровка оплачена — сохраняем сразу: упадёт разбор — текст в CRM останется (ревью 2026-11-27)
             await db.update_lead_call(call_id, duration_sec=int(round(duration)), transcript=transcript)
-            summary = await analyze(transcript, lead, call.get("created_by"), cost)
+            lang = await lang_of_name(call.get("created_by"))
+            summary = await analyze(transcript, lead, call.get("created_by"), cost, lang=lang)
             await db.update_lead_call(call_id, status="done", duration_sec=int(round(duration)),
                                       transcript=transcript, summary=summary, error=None)
         logger.info("созвон #%s разобран: итог по разбору %s", call_id, summary["suggested_outcome"])
@@ -767,11 +785,17 @@ def _plain(text: str) -> str:
     return "\n".join(ln for ln in lines if ln.strip()).strip()
 
 
-async def make_brief(lead: dict, messages: list[dict], notes: list[dict], past_calls: list[dict]) -> str:
-    """Свежий бриф перед созвоном (дешёвая модель). Расход — в тот же суточный счётчик. Бросает на сбое."""
+async def make_brief(lead: dict, messages: list[dict], notes: list[dict], past_calls: list[dict],
+                     lang: str = "ru") -> str:
+    """Свежий бриф перед созвоном (дешёвая модель). Расход — в тот же суточный счётчик. Бросает на сбое.
+    lang="en" — по-английски (у того, кто нажал «бриф», CRM на английском)."""
     if not messages and not notes and not any(isinstance(c.get("summary"), dict) for c in past_calls):
-        return "- Переписки, заметок и прошлых созвонов пока нет — бриф не из чего собрать"
-    payload = chat_payload(BRIEF_MODEL, BRIEF_PROMPT, brief_context(lead, messages, notes, past_calls),
+        return ("- No chat, notes or past calls yet: nothing to build the brief from" if lang == "en"
+                else "- Переписки, заметок и прошлых созвонов пока нет — бриф не из чего собрать")
+    prompt = BRIEF_PROMPT if lang != "en" else _en(
+        _en(BRIEF_PROMPT, "Напиши короткий бриф по-русски:", "Напиши короткий бриф по-английски (in English):"),
+        "(«про цену не говорили»)", "(«price not discussed»)")
+    payload = chat_payload(BRIEF_MODEL, prompt, brief_context(lead, messages, notes, past_calls),
                            BRIEF_MAX_TOKENS, 0.3)
     payload.pop("response_format", None)          # здесь простой текст, не JSON
     cost = Cost()

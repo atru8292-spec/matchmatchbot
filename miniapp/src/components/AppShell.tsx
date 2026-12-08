@@ -23,7 +23,7 @@ export function AppShell({ active, onTabChange, userName, fullBleed, wide, onOpe
   return (
     // компьютер: мятная подложка, тёмное меню и белая скруглённая панель (редизайн 2026-11-27, референсы владелицы)
     <div className="flex h-full bg-desk lg:gap-3 lg:p-3">
-      <Sidebar className="hidden lg:flex" active={active} onChange={onTabChange} />
+      <Sidebar className="hidden lg:flex" active={active} onChange={onTabChange} userName={userName} />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-paper lg:rounded-panel lg:shadow-soft">
         {IS_DEMO && (
           <div className="border-b border-line bg-accent-bg/60 px-4 py-1 text-[12px] text-ink lg:px-6">
@@ -40,7 +40,7 @@ export function AppShell({ active, onTabChange, userName, fullBleed, wide, onOpe
             <div className={cn("mx-auto w-full max-w-lg lg:mx-0 lg:px-6 lg:py-1", wide ? "lg:max-w-[1100px]" : "lg:max-w-[720px]")}>{children}</div>
           )}
         </main>
-        <TabBar className="lg:hidden" active={active} onChange={onTabChange} />
+        <TabBar className="lg:hidden" active={active} onChange={onTabChange} userName={userName} />
       </div>
     </div>
   );

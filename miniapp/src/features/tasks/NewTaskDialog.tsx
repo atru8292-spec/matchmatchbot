@@ -22,17 +22,22 @@ const DUE: { labelKey: Key; days: number }[] = [
   { labelKey: "due.in3", days: 3 }, { labelKey: "due.week", days: 7 },
 ];
 
-export function NewTaskDialog({ open, onOpenChange, userName }: { open: boolean; onOpenChange: (o: boolean) => void; userName: string | null }) {
+// preset — человек уже выбран (кнопка «Задача» в карточке лида): сразу текст и срок
+export function NewTaskDialog({ open, onOpenChange, userName, preset }: {
+  open: boolean; onOpenChange: (o: boolean) => void; userName: string | null; preset?: PickedPerson;
+}) {
   const t = useT();
   const qc = useQueryClient();
-  const [who, setWho] = useState<PickedPerson | null>(null);
+  // preset не кладем в state: лид в карточке мог измениться (новый «Ведет»), берем свежий (ревью 2026-12-08)
+  const [picked, setWho] = useState<PickedPerson | null>(null);
+  const who = preset ?? picked;
   const [title, setTitle] = useState("");
   const [days, setDays] = useState(1);
   const [creating, setCreating] = useState<{ phone?: string } | null>(null);   // нет в поиске — создать нового
   const save = useMutation({
     mutationFn: () => addTask(who!.lead.phone, {
       title: title.trim(), dueAt: dueInDaysCdmx(days),
-      assignee: isHandler(who!.lead.owner ?? null) ? who!.lead.owner ?? null : isHandler(userName) ? userName : null,
+      assignee: isHandler(who!.lead.owner ?? null) ? who!.lead.owner ?? null : isHandler(userName) ? userName : undefined,   // undefined: сервер поставит того, кто создал
     }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["tasks"] });
@@ -55,7 +60,7 @@ export function NewTaskDialog({ open, onOpenChange, userName }: { open: boolean;
             <div className="space-y-3">
               <div className="flex items-center gap-2 rounded-control border border-line px-3 py-2">
                 <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-ink">{name}</span>
-                <button type="button" onClick={() => setWho(null)} aria-label={t("common.clear")} className="text-muted hover:text-ink"><X size={16} /></button>
+                {!preset && <button type="button" onClick={() => setWho(null)} aria-label={t("common.clear")} className="text-muted hover:text-ink"><X size={16} /></button>}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {PRESETS.map((p) => (

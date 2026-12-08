@@ -2,17 +2,18 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ChevronRight, Loader2, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { fetchCalls, fetchEventGuests, fetchLeads, fetchTasks, leadActions } from "@/lib/api";
+import { fetchEventGuests, leadActions } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { callWhen, clockTime, escalateLabel, isTelegramLead, socialUrl, waitedLabel, waitedTone } from "@/lib/format";
 import type { CallItem, EventGuests, Lead } from "@/lib/types";
 import { locale, useT, type Key } from "@/lib/i18n";
 import type { TabId } from "@/components/nav";
 import { TaskList } from "@/features/tasks/TasksScreen";
+import { isHandler } from "@/lib/team";
+import { useToday, useTodayMine, useTodayWho } from "./useToday";
 import { OutcomeDialog } from "@/features/calls/callUi";
 
 const CDMX = "America/Mexico_City";
-const day = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: CDMX });
 const time = (iso: string) => clockTime(iso, CDMX);
 const WAIT = { calm: "text-muted", warn: "text-ink", late: "text-danger" } as const;
 const nameOf = (l: { name: string | null; whatsappName?: string | null }, fallback: string) => l.name || l.whatsappName || fallback;
@@ -28,42 +29,35 @@ const CONFIRM: Record<string, { key: Key; cls: string }> = {
 // «Сегодня» по шагам из документа Риты (2026-11-27): слева список дел, сверху самое срочное, у каждой строки
 // своя кнопка; справа созвоны дня с ответом на утреннее напоминание, кому бот отвечает сам, ближайший ивент.
 // Раньше: четыре блока подряд, «Ждут ответа» смешивал лидов бота и лидов, которым нужен человек.
-export function TodayScreen({ onOpenLead, onTab }: {
+export function TodayScreen({ onOpenLead, onTab, userName }: {
   onOpenLead: (phone: string) => void; onTab: (t: TabId) => void; userName?: string | null;
 }) {
   const t = useT();
-  const waiting = useQuery({ queryKey: ["leads", "today-waiting"], queryFn: () => fetchLeads({ view: "waiting", limit: 50 }), refetchInterval: 20_000 });
-  // Instagram на одобрении — отдельным запросом: не теряется, даже если последнее сообщение не от лида или прошло 7 дней
-  const red = useQuery({ queryKey: ["leads", "today-red"], queryFn: () => fetchLeads({ view: "red", limit: 50 }), refetchInterval: 20_000 });
-  const calls = useQuery({ queryKey: ["calls"], queryFn: fetchCalls, refetchInterval: 30_000 });
-  const today = useQuery({ queryKey: ["tasks", "today", "all"], queryFn: () => fetchTasks("today"), refetchInterval: 60_000 });
-  const overdue = useQuery({ queryKey: ["tasks", "overdue", "all"], queryFn: () => fetchTasks("overdue"), refetchInterval: 60_000 });
+  const handler = isHandler(userName);
+  const [mineOn, setMine] = useTodayMine();
+  const who = useTodayWho(userName);
+  const { calls, awaiting, callsToday, tasks, handoff, insta, reply, bot, loaded, todo } = useToday(who);
   const event = useQuery({ queryKey: ["event", "guests"], queryFn: fetchEventGuests, refetchInterval: 60_000 });
-
-  const todayKey = day(new Date().toISOString());
-  const awaiting = calls.data?.awaitingOutcome ?? [];
-  const awaitingPhones = new Set(awaiting.map((c) => c.phone));
-  const callsToday = (calls.data?.upcoming ?? []).filter((c) => day(c.at) === todayKey && !awaitingPhones.has(c.phone));
-  const tasks = [...(overdue.data ?? []), ...(today.data ?? [])];
-
-  // кто ждет ответа и кто должен ответить: человек (бот передал, Instagram, ведет человек) или бот сам
-  const leads = waiting.data?.leads ?? [];
-  const handoff = leads.filter((l) => l.escalateReason && !l.redPendiente);
-  const insta = [...(red.data?.leads ?? []), ...leads.filter((l) => l.redPendiente)]
-    .filter((l, i, all) => l.redPendiente && all.findIndex((x) => x.phone === l.phone) === i);
-  const reply = leads.filter((l) => !l.escalateReason && !l.redPendiente && l.mode === "manual");
-  const bot = leads.filter((l) => !l.escalateReason && !l.redPendiente && l.mode !== "manual");
-
-  const qs = [waiting, red, calls, today, overdue];
-  const loaded = qs.every((q) => q.data && !q.isError);
-  const todo = awaiting.length + handoff.length + insta.length + reply.length + tasks.length;
 
   return (
     <div className="px-4 py-4 lg:px-0">
       <p className="text-[13px] text-muted">
         {cap(new Date().toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long", timeZone: CDMX }))}
       </p>
-      <h1 className="font-display text-[24px] font-bold tracking-tight text-ink">{t("nav.today")}</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="font-display text-[24px] font-bold tracking-tight text-ink">{t("nav.today")}</h1>
+        {/* «Мои / Все»: у Ани и Риты по умолчанию только свое и ничье (Рита 2026-12-08) */}
+        {handler && (
+          <div role="group" className="flex rounded-control border border-line p-0.5 text-[13px] font-medium">
+            {([true, false] as const).map((v) => (
+              <button key={String(v)} onClick={() => setMine(v)} aria-pressed={mineOn === v}
+                      className={cn("h-7 rounded-[6px] px-3", mineOn === v ? "bg-ink text-paper" : "text-muted hover:text-ink")}>
+                {v ? t("today.mine") : t("today.all")}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       <div className="grid grid-cols-1 gap-x-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <div className="min-w-0">

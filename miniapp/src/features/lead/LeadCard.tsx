@@ -13,6 +13,7 @@ import { useMediaQuery, WIDE } from "@/lib/useMediaQuery";
 import { useT } from "@/lib/i18n";
 import type { LeadDetail, LeadDuplicate, LeadMode, LeadPhoto, TimelineItem } from "@/lib/types";
 import { LeadSide, OwnerPicker } from "./LeadSide";
+import { QuickActions } from "./QuickActions";
 import { useTourCardTab } from "@/features/tour/Tour";
 import { OutcomeDialog } from "@/features/calls/callUi";
 import { Timeline } from "./Timeline";
@@ -243,6 +244,7 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
           )}
           {/* на телефоне «Ведет» во вкладке «О нем»: шапка короче, переписке больше места */}
           {!switchRow && <OwnerPicker lead={detail} />}
+          <QuickActions lead={detail} />
         </div>
         {!detail.doNotContact && switchRow && (
           <div className="mt-2"><ModeSwitch full mode={detail.mode} disabled={busy} onChange={onMode} /></div>
