@@ -887,6 +887,15 @@ async def _cb_takeover(chat_id, cb_id, phone, message_id=None) -> None:
     await _edit_reply_markup(chat_id, message_id, escalation.card_action_kb(phone, is_manual=True))
 
 
+# Чат вернули боту, но сам он лиду не ответит (2026-12-08): подсказка тому, кто нажал (RU / EN по языку CRM)
+_ESPERA_TXT = {
+    "viejo": ("Лид ждет ответа больше 12 часов. На такое старое бот сам не отвечает, напиши ему.",
+              "The lead has been waiting over 12 hours. The bot doesn't answer messages that old, please write to him."),
+    "foto": ("Фото лида ждет проверки. Бот продолжит, когда решишь по фото кнопками.",
+             "The lead's photo is waiting for review. The bot will continue once you decide with the buttons."),
+}
+
+
 async def _cb_release(chat_id, cb_id, phone, message_id=None) -> None:
     # resume_lead (не set_auto!): «Вернуть боту» должна снимать и manual-takeover,
     # И блокировку (do_not_contact) — этой же кнопкой отменяют оба случая
@@ -905,6 +914,11 @@ async def _cb_release(chat_id, cb_id, phone, message_id=None) -> None:
     if before and not before.get("do_not_contact"):
         # лид уже ждет ответа — бот отвечает сразу (Рита 2026-12-07); после снятия «не писать» — нет
         import main
+        espera = await main.que_espera(phone)
+        if espera in _ESPERA_TXT:
+            import post_call
+            en = await post_call.lang_of(int(chat_id)) == "en" if str(chat_id).lstrip("-").isdigit() else False
+            await _reply(chat_id, _ESPERA_TXT[espera][1 if en else 0])
         main.continuar_en_fondo(phone)
     # Кнопка возвращается к «Общаться лично».
     await _edit_reply_markup(chat_id, message_id, escalation.card_action_kb(phone, is_manual=False))

@@ -867,7 +867,11 @@ async def release(phone: str, user: dict = Depends(require_admin)) -> dict:
     res = await _toggle_action(phone, user, db_call=db.set_auto,
                                 action="release", result={"mode": "auto"})
     import main                                  # лид уже ждет ответа — бот отвечает сразу (Рита 2026-12-07)
-    main.continuar_en_fondo(_norm_phone(phone))
+    p = _norm_phone(phone)
+    # «viejo»: лид ждет дольше 12 ч — бот на старое не отвечает, CRM подскажет написать самой; «foto»: сначала решить
+    # по фото (2026-12-08)
+    res["waiting"] = await main.que_espera(p)
+    main.continuar_en_fondo(p)
     return res
 
 

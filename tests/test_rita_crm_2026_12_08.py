@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -127,3 +127,104 @@ class TestTaskDefaultAssignee:
         client, create = self._client(monkeypatch, {"id": 1009982311, "first_name": "Arina"})
         client.post(f"/api/mini/lead/{PHONE}/tasks", json={"title": "x"})
         assert create.await_args.kwargs["assignee"] is None
+
+
+# ── чат вернули боту: фото на проверке и старые сообщения (2026-12-08) ──
+
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+import main  # noqa: E402
+
+TG = "tg_7421556718"
+
+
+@pytest.fixture
+def back(monkeypatch):
+    now = datetime.now(timezone.utc)
+    lead = {"phone": TG, "mode": "auto", "extra_data": {}}
+    hist = [{"id": 1, "direction": "outbound", "text": "mándame una foto", "created_at": now},
+            {"id": 2, "direction": "inbound", "text": "[фото]", "created_at": now}]
+    monkeypatch.setattr(db, "get_lead_by_phone", AsyncMock(return_value=lead))
+    monkeypatch.setattr(db, "get_conversation_history", AsyncMock(return_value=hist))
+    monkeypatch.setattr(db, "get_settings", AsyncMock(return_value={"stale_inbound_hours": "12"}))
+    reopen = AsyncMock(side_effect=lambda phone, ids: len(ids))
+    monkeypatch.setattr(db, "reopen_inbound", reopen)
+    deb = AsyncMock()
+    monkeypatch.setattr(main, "debouncer", type("D", (), {"trigger": deb})())
+    return lead, hist, reopen, deb, now
+
+
+async def test_pending_photo_not_checked_again(back, monkeypatch):
+    lead, hist, reopen, deb, _ = back
+    import actions
+    monkeypatch.setattr(actions, "foto_pendiente", lambda l: True)
+    assert await main.que_espera(TG) == "foto"
+    assert await main.continuar_tras_humano(TG) == 0
+    reopen.assert_not_awaited()
+    deb.assert_not_awaited()
+
+
+async def test_older_than_12h_not_answered(back):
+    lead, hist, reopen, deb, now = back
+    hist[1]["created_at"] = now - timedelta(hours=13)
+    assert await main.que_espera(TG) == "viejo"
+    assert await main.continuar_tras_humano(TG) == 0
+    reopen.assert_not_awaited()
+
+
+async def test_only_fresh_part_reopened(back):
+    lead, hist, reopen, deb, now = back
+    hist[1]["created_at"] = now - timedelta(hours=20)
+    hist.append({"id": 3, "direction": "inbound", "text": "hola??", "created_at": now})
+    assert await main.que_espera(TG) == "responde"
+    assert await main.continuar_tras_humano(TG) == 1
+    assert reopen.await_args.args[1] == [3]
+    deb.assert_awaited_once()
+
+
+async def test_fresh_answered(back):
+    lead, hist, reopen, deb, _ = back
+    assert await main.que_espera(TG) == "responde"
+    assert await main.continuar_tras_humano(TG) == 1
+
+
+async def test_que_espera_never_raises(monkeypatch):
+    monkeypatch.setattr(db, "get_lead_by_phone", AsyncMock(side_effect=RuntimeError("db down")))
+    assert await main.que_espera(TG) == "nada"
+
+
+def test_release_endpoint_reports_waiting(monkeypatch):
+    app.dependency_overrides[require_admin] = lambda: RITA
+    monkeypatch.setattr(db, "is_ready", lambda: True)
+    monkeypatch.setattr(db, "set_auto", AsyncMock(return_value=True))
+    monkeypatch.setattr(db, "log_manager_action", AsyncMock())
+    monkeypatch.setattr(main, "que_espera", AsyncMock(return_value="viejo"))
+    cont = MagicMock()
+    monkeypatch.setattr(main, "continuar_en_fondo", cont)
+    try:
+        r = TestClient(app).post(f"/api/mini/lead/{TG}/release")
+        assert r.status_code == 200 and r.json()["waiting"] == "viejo" and r.json()["mode"] == "auto"
+        cont.assert_called_once()
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.parametrize("estado,lang,piece", [("viejo", "en", "over 12 hours"), ("foto", "ru", "Фото лида"),
+                                                ("responde", "ru", None)])
+async def test_telegram_release_hint(monkeypatch, estado, lang, piece):
+    import manager_bot
+    monkeypatch.setattr(db, "get_lead_by_phone", AsyncMock(return_value={"phone": TG, "mode": "manual"}))
+    monkeypatch.setattr(db, "resume_lead", AsyncMock(return_value=True))
+    monkeypatch.setattr(manager_bot, "_answer_callback", AsyncMock())
+    monkeypatch.setattr(manager_bot, "_edit_reply_markup", AsyncMock())
+    reply = AsyncMock()
+    monkeypatch.setattr(manager_bot, "_reply", reply)
+    monkeypatch.setattr(main, "que_espera", AsyncMock(return_value=estado))
+    monkeypatch.setattr(main, "continuar_en_fondo", MagicMock())
+    _lang(monkeypatch, {7421556718: lang})
+    await manager_bot._cb_release(7421556718, "cb", TG)
+    texts = [c.args[1] for c in reply.await_args_list]
+    if piece:
+        assert any(piece in x for x in texts)
+    else:
+        assert len(texts) == 1                       # только «Бот снова отвечает»

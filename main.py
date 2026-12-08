@@ -456,23 +456,52 @@ async def _process_burst_impl(phone: str) -> None:
     await _apply_decision(phone, decision, lead, combined)
 
 
+async def _espera(phone: str) -> tuple[str, list]:
+    """Что ждет лид, когда чат возвращают боту: ("responde", id входящих для ответа) | ("viejo", []) — ждет дольше
+    порога старых (12 ч), бот на старое не отвечает | ("foto", []) — фото ждет решения человека | ("nada", []).
+    Порог старых здесь и у тестовых номеров: в тесте Рита видит то же, что будет с настоящим лидом (2026-12-08)."""
+    lead = await db.get_lead_by_phone(phone)
+    if not lead or (lead.get("mode") or "auto") != "auto" or lead.get("do_not_contact"):
+        return "nada", []
+    hist = await db.get_conversation_history(phone, limit=20)
+    waiting = []
+    for m in reversed(hist):
+        if m.get("direction") != "inbound":
+            break
+        waiting.append(m)
+    waiting = [m for m in waiting if m.get("id") is not None]
+    if not waiting:
+        return "nada", []
+    if actions.foto_pendiente(lead):
+        # фото уже проверено и ждет кнопок «Подходит / Попросить другое / Не подходит»: заново не проверяем
+        # (второе фото в карточке, второй алерт, лишний запрос к OpenAI) и не отвечаем, пока человек не решил
+        return "foto", []
+    fresh, stale = _split_stale(waiting, await _stale_inbound_hours(), datetime.now(timezone.utc))
+    if not fresh:
+        return "viejo", []
+    return "responde", [m["id"] for m in fresh]
+
+
+async def que_espera(phone: str) -> str:
+    """Для подсказки в CRM и в Telegram при возврате чата боту. Сбой — «nada» (подсказка не важнее кнопки)."""
+    try:
+        return (await _espera(phone))[0]
+    except Exception:
+        logger.exception("que_espera [%s]", phone)
+        return "nada"
+
+
 async def continuar_tras_humano(phone: str) -> int:
     """Чат вернули боту («Отвечает бот» в CRM или «Вернуть боту» в Telegram): если лид уже написал и ждет ответа,
     бот отвечает сразу (Рита 2026-12-07: «bot isn't continuing the conversation until HE replies»). Его последние
     входящие (после нашего последнего сообщения) снова «не обработаны» и идут обычным путем _process_burst, как будто
-    только пришли: пауза бота, английский, оплата, спутница, звонок, escort, проверка фото, голосовые, старые
-    сообщения — все как всегда (ревью: прямой ответ модели все это обходил). Вернуть, сколько сообщений вернули."""
-    lead = await db.get_lead_by_phone(phone)
-    if not lead or (lead.get("mode") or "auto") != "auto" or lead.get("do_not_contact"):
-        return 0
-    hist = await db.get_conversation_history(phone, limit=20)
-    ids = []
-    for m in reversed(hist):
-        if m.get("direction") != "inbound":
-            break
-        ids.append(m.get("id"))
-    ids = [i for i in ids if i is not None]
-    if not ids or debouncer is None:
+    только пришли: пауза бота, английский, оплата, спутница, звонок, escort, голосовые — все как всегда (ревью:
+    прямой ответ модели все это обходил). Не трогаем: фото на проверке у человека и сообщения старше 12 ч (_espera).
+    Вернуть, сколько сообщений вернули."""
+    estado, ids = await _espera(phone)
+    if estado != "responde" or debouncer is None:
+        if estado in ("foto", "viejo"):
+            logger.info("чат вернули боту [%s]: %s — бот не отвечает сам", phone, estado)
         return 0
     n = await db.reopen_inbound(phone, ids)
     if n:

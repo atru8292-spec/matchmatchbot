@@ -56,7 +56,7 @@ export function LeadCard({ phone, onBack, embedded, compact }: Props) {
           <EmptyState title={t("common.loadFailed")} action={<Button variant="secondary" size="sm" onClick={() => refetch()}>{t("common.retry")}</Button>} />
         </>
       ) : (
-        <LeadCardInner detail={data} embedded={embedded} compact={compact} onBack={embedded ? undefined : onBack}
+        <LeadCardInner key={data.phone} detail={data} embedded={embedded} compact={compact} onBack={embedded ? undefined : onBack}
                        onClose={embedded ? onBack : undefined} />
       )}
     </div>
@@ -136,8 +136,13 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
     },
   });
 
-  const takeoverM = useMutation(optimistic(() => leadActions.takeover(phone), { mode: "manual" }));
-  const releaseM = useMutation(optimistic(() => leadActions.release(phone), { mode: "auto", escalateReason: null }));
+  // лид ждет дольше 12 ч: бот на старое сам не ответит — подсказать написать самой (2026-12-08)
+  const [oldWait, setOldWait] = useState(false);
+  const takeoverM = useMutation({ ...optimistic(() => leadActions.takeover(phone), { mode: "manual" }), onSuccess: () => setOldWait(false) });
+  const releaseM = useMutation({
+    ...optimistic(() => leadActions.release(phone), { mode: "auto", escalateReason: null }),
+    onSuccess: (r: unknown) => setOldWait((r as { waiting?: string } | undefined)?.waiting === "viejo"),
+  });
   const stopM = useMutation(optimistic(() => leadActions.stop(phone), { doNotContact: true }));
   const resumeM = useMutation(optimistic(() => leadActions.resume(phone), { doNotContact: false, mode: "auto" }));
   const wlAddM = useMutation(optimistic(() => leadActions.addWhitelist(phone), { isClient: true }));
@@ -159,6 +164,7 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
       }
     },
     onMutate: async ({ text }) => {
+      setOldWait(false);                      // написала сама — подсказка больше не нужна
       await qc.cancelQueries({ queryKey: key });
       const prev = qc.getQueryData<LeadDetail>(key);
       if (prev) {
@@ -264,6 +270,10 @@ function LeadCardInner({ detail, embedded, compact, onBack, onClose }: {
                   {detail.mode === "manual" && <Button size="sm" variant="secondary" disabled={busy} onClick={() => releaseM.mutate()}>{t("card.backToBot")}</Button>}
                 </div>} />
       ) : null}
+      {oldWait && detail.mode === "auto" && (
+        <Notice tone="danger" icon={<Hand size={15} />} text={t("card.oldWait")}
+                action={<button onClick={() => setOldWait(false)} aria-label={t("common.close")} className="text-danger/70 hover:text-danger"><X size={16} /></button>} />
+      )}
       {detail.isTest && <TestResetNotice phone={phone} onDone={onClose ?? onBack} />}
       {detail.fotoPendiente && <PhotoReviewNotice phone={phone} photos={detail.photos} />}
       {detail.redPendiente && !detail.doNotContact && <RedSocialNotice phone={phone} red={detail.redPendiente} />}
