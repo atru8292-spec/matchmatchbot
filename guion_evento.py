@@ -20,6 +20,7 @@ import interes
 import sender
 
 CARD_Q = "¿Quieres ir?"
+TARJETA_INICIO = "El evento sería:"
 SI = "Sí"
 INTRO = ("Súper! Seleccionamos a los invitados de nuestros eventos con mucho cuidado. "
          "Ayúdame con algunos datos básicos de ti.")
@@ -65,7 +66,7 @@ def tarjeta(settings: dict) -> list[str]:
     if precio and sender.event_token_value("event_presale_until", settings):
         precio = f"{precio}, PREVENTA"
     ciudad = _ciudad(settings)
-    lineas = ["El evento sería:"]
+    lineas = [TARJETA_INICIO]
     for icono, valor in (("🗓️", fecha_txt), ("💸", precio), ("📍", ciudad)):
         if valor:
             lineas.append(f"{icono} {valor}")
@@ -75,6 +76,13 @@ def tarjeta(settings: dict) -> list[str]:
 def _ciudad(settings: dict) -> str | None:
     import ai_conversation as rag
     return rag.event_city(settings) or (settings.get("event_address") or "").strip() or None
+
+
+def _es_tarjeta(x: str | None) -> bool:
+    """Карточка ивента или её вопрос. С 2026-12-10 между ними видео, и вопрос может не уйти (лид написал, пока шло
+    видео) — карточку узнаём и по её началу."""
+    t = (x or "").strip()
+    return t.endswith(CARD_Q) or t.startswith(TARJETA_INICIO)
 
 
 def _dicho(salientes: list[str], texto: str) -> bool:
@@ -122,7 +130,7 @@ def paso(lead: dict, texto: str, salientes: list[str], settings: dict, boton_eve
             return {"mensajes": [GRACIAS_ESPERA], "teclado": None, "espera": True}
         return None                                       # ивент есть — приглашение после фото, как раньше
 
-    if boton_evento and not _dicho(salientes, CARD_Q) and not empezado:
+    if boton_evento and not any(_es_tarjeta(x) for x in salientes) and not empezado:
         if vigente:
             return {"mensajes": tarjeta(settings), "teclado": "si", "espera": False}
         return {"mensajes": [SIN_FECHA] + _pedir(lead), "teclado": None, "espera": True}
@@ -131,7 +139,7 @@ def paso(lead: dict, texto: str, salientes: list[str], settings: dict, boton_eve
         return None                                       # вопрос — отвечает модель
 
     # карточка среди последних сообщений бота: между ней и «sí» лид мог спросить что-то, и ответила модель
-    if not empezado and any((x or "").strip().endswith(CARD_Q) for x in salientes[-6:]):
+    if not empezado and any(_es_tarjeta(x) for x in salientes[-6:]):
         if _NO_PUEDO_RE.search(texto):
             return {"mensajes": [NO_PUEDO] + _pedir(lead), "teclado": None, "espera": True}
         if _SI_RE.search(texto):

@@ -1127,9 +1127,12 @@ PIDE_WHATSAPP = "y me pasas tu número? asi te tengo agendado 🤍"  # её вы
 def _textos_enviados(mem: dict) -> list[str]:
     out = []
     salientes = rag._salientes(mem)
-    # 100 букв, не 60: фраза Риты после «Sí» начинается как её приглашение на звонок (2026-12-10)
+    # 100 букв, не 60: фраза Риты после «Sí» начинается как её приглашение на звонок (2026-12-10). Сравниваем до
+    # первого маркера ([event_link] и т.п.): в истории на его месте уже подставлено значение (ревью 2026-12-10)
+    def clave(t: str) -> str:
+        return antirepeticion.normalizar(t.split("[", 1)[0] or t)[:100]
     for n, ts in _textos().items():
-        if any(antirepeticion.normalizar(t)[:100] in antirepeticion.normalizar(s) for t in ts for s in salientes if t):
+        if any(clave(t) in antirepeticion.normalizar(s) for t in ts for s in salientes if t):
             out.append(n)
     return out
 

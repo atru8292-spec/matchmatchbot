@@ -86,3 +86,26 @@ async def test_event_button_card_then_video_then_question(monkeypatch):
     assert res["messages"][0].startswith("El evento sería:")
     assert res["after_media"] == [guion_evento.CARD_Q]           # вопрос с «Sí» — после видео
     assert res.get("send_event_video") and res.get("tg_keyboard") == "si"
+
+
+def test_card_without_question_still_counts():
+    """Вопрос «¿Quieres ir?» не ушел (лид написал, пока шло видео): «sí» все равно ведет по сценарию."""
+    card = guion_evento.tarjeta({**AJ, **ENERO})[0]
+    lead = {"interest": "event"}
+    r = guion_evento.paso(lead, "sí", [card], {**AJ, **ENERO}, boton_evento=False)
+    assert r and r["mensajes"][0].startswith(guion_evento.INTRO)
+    assert guion_evento.paso(lead, kb.INTEREST_LABELS[0], [card], {**AJ, **ENERO}, boton_evento=True) is None \
+        or not any(m.startswith(guion_evento.TARJETA_INICIO) for m in
+                   guion_evento.paso(lead, kb.INTEREST_LABELS[0], [card], {**AJ, **ENERO}, boton_evento=True)["mensajes"])
+
+
+def test_sent_text_with_filled_link_is_recognized():
+    mem = {"historial": []}
+    link_txt = agenda.LINK_EVENTO.replace("[event_link]", "https://x.mx/boleto")
+    import ai_conversation as rag
+    orig = rag._salientes
+    try:
+        rag._salientes = lambda m: [link_txt]
+        assert "invitacion_evento" in at._textos_enviados(mem)
+    finally:
+        rag._salientes = orig
