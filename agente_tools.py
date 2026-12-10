@@ -1071,7 +1071,7 @@ _FRASE_RE = re.compile(r"(?<=[.!?])\s+|(?<=[\U0001F300-\U0001FAFF☀-➿❤️])
 
 
 def sin_link_vacio(textos: list[str], settings: dict) -> list[str]:
-    """Ссылки на билет еще нет в CRM — её строку «comprar tu boleto: [event_link]» не даем (2026-12-10: модель
+    """Ссылки на билет еще нет в CRM — её строку со ссылкой ([event_link]) не даем (2026-12-10: модель
     получала пустой маркер, защита его отбрасывала, и модель сочиняла свой порядок и ссылку)."""
     if (settings.get("event_link") or "").strip():
         return list(textos)

@@ -43,7 +43,9 @@ INVITA_EVENTO = ("Seleccionamos a los invitados de nuestros eventos con mucho cu
 # Между её приглашением и временем звонка — ссылка на билет (владелица 2026-11-29: «надо ссылку: тут можете
 # приобрести билет и более подробную информацию, и её сообщение про отбор, и про звонок»). [event_link] подставляет
 # sender из раздела «Ивент» в CRM.
-LINK_EVENTO = "Aquí puedes ver más detalles del evento y comprar tu boleto: [event_link]"
+# 2026-12-10 (Арина): покупка после звонка с Ритой (данные для оплаты она дает в личке), поэтому после фото ссылка —
+# «все подробности», без «comprar tu boleto». На странице ивента тоже есть данные для перевода
+LINK_EVENTO = "Aquí puedes ver todos los detalles del evento: [event_link]"
 OFERTA_EVENTO = "estas disponible para una breve video llamada {cuando}, hora de Ciudad de México?"
 # согласие вместе с вопросом или сомнением («Si, cuánto dura?»): ответ и переспрос того же времени (2026-10-27)
 REOFERTA = "¿Te queda bien entonces el {cuando}, hora de Ciudad de México?"

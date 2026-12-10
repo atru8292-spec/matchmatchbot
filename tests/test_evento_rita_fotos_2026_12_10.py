@@ -2,7 +2,7 @@
 
 Было: после фото модель путала порядок («El 13 de enero tenemos…» → «Gracias por las fotos!» → приглашение без
 времени звонка). Причины: (1) фраза Риты после «Sí» начинается теми же 60 буквами, что её приглашение на звонок, и
-бот считал, что уже звал; (2) ссылки на билет нет — строка «comprar tu boleto: [event_link]» с пустым маркером.
+бот считал, что уже звал; (2) ссылки на билет нет — строка со ссылкой на билет с пустым маркером.
 Видео ивента пропало вместе с прежним ответом на кнопку «El evento» (карточка Риты 2026-12-07)."""
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ async def test_photo_without_ticket_link_thanks_then_call(monkeypatch):
     t = all_text(await d.say("", photo=True))
     assert t[0] == at.GRACIAS_FOTOS_EVENTO
     assert t[1].startswith(agenda.INVITA_EVENTO + " estas disponible para una breve video llamada")
-    assert not any("[event_link]" in x or "boleto" in x for x in t)
+    assert not any("[event_link]" in x or "detalles del evento" in x for x in t)
 
 
 @pytest.mark.asyncio
