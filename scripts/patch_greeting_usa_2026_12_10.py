@@ -21,7 +21,7 @@ import db  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 KB_ID = "greeting_hola"
 OLD = "mujeres eslavas solteras en México y hemos formado"
-NEW = "mujeres eslavas solteras en México y Estados Unidos y hemos formado"
+NEW = "mujeres eslavas solteras en México y Estados Unidos, y hemos formado"
 
 
 def plan(current: str | None, revert: bool) -> tuple[str | None, str | None]:

@@ -7,7 +7,7 @@ CUR = ("Hola! Somos Match Match Agency.\n\nEn tres años hemos creado la mayor b
 
 def test_applies_and_reverts():
     new, err = plan(CUR, revert=False)
-    assert err is None and "en México y Estados Unidos y hemos formado" in new and OLD not in new
+    assert err is None and "en México y Estados Unidos, y hemos formado" in new and OLD not in new
     back, err = plan(new, revert=True)
     assert err is None and back == CUR
 
