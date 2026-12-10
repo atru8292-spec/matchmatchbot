@@ -36,16 +36,37 @@ _NO_PUEDO_RE = re.compile(r"\bno\s+(?:puedo|podr[eé]|voy\s+a\s+poder|alcanzo|me
                           r"\b(?:esa|esta)\s+fecha\s+no\b|\bno\s+estoy\s+en\s+(?:cdmx|m[eé]xico)\b", re.IGNORECASE)
 
 
+def fecha(settings: dict) -> str:
+    """«martes 13 de enero» из настроек ивента; даты нет — пустая строка."""
+    return " ".join(x for x in (sender.event_token_value("event_weekday", settings),
+                                sender.event_token_value("event_date", settings)) if x)
+
+
+AMBOS_INICIO = "Perfecto, te cuento de los dos."
+
+
+def ambos(settings: dict) -> str:
+    """Её фраза на кнопку «✨ Evento y servicio» (2026-12-10): про оба, дальше — вопросы подбора. Город — только
+    город (не полный адрес места): вне CDMX по адресу, иначе CDMX."""
+    if not interes.evento_vigente(settings):
+        return (f"{AMBOS_INICIO} Ahorita estamos preparando la próxima fecha del evento y te aviso en cuanto la "
+                "tengamos. Mientras, puedo presentarte mujeres que seleccione especialmente para ti.")
+    import ai_conversation as rag
+    f = fecha(settings)
+    cuando = f"El {f} tenemos evento" if f else "Pronto tenemos evento"
+    return (f"{AMBOS_INICIO} {cuando} en {rag.event_city(settings) or 'CDMX'}, y también puedo presentarte "
+            "mujeres que seleccione especialmente para ti.")
+
+
 def tarjeta(settings: dict) -> list[str]:
     """Карточка ближайшего ивента из настроек «Ивент» в CRM. Чего-то нет — строку пропускаем."""
-    fecha = " ".join(x for x in (sender.event_token_value("event_weekday", settings),
-                                 sender.event_token_value("event_date", settings)) if x)
+    fecha_txt = fecha(settings)
     precio = sender.precio_evento(settings)
     if precio and sender.event_token_value("event_presale_until", settings):
         precio = f"{precio}, PREVENTA"
     ciudad = _ciudad(settings)
     lineas = ["El evento sería:"]
-    for icono, valor in (("🗓️", fecha), ("💸", precio), ("📍", ciudad)):
+    for icono, valor in (("🗓️", fecha_txt), ("💸", precio), ("📍", ciudad)):
         if valor:
             lineas.append(f"{icono} {valor}")
     return ["\n".join(lineas), CARD_Q]
@@ -86,7 +107,7 @@ def paso(lead: dict, texto: str, salientes: list[str], settings: dict, boton_eve
     """Шаг сценария: {"mensajes": [...], "teclado": "si"|None, "espera": bool} или None (дальше как раньше).
 
     lead — с данными этого хода (лид + datos_turno). salientes — исходящие бота по порядку. boton_evento — лид сейчас
-    выбрал ивент (кнопка «El evento» / «Evento y servicio»)."""
+    выбрал ивент (кнопка «El evento»; «Evento y servicio» — ветка подбора, см. ambos)."""
     if lead.get("videocall_event_id") or lead.get("is_single") is False:
         return None
     vigente = interes.evento_vigente(settings)

@@ -2611,9 +2611,28 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         return rag._silent("лид второй раз спрашивает цену услуги — ответь сама",
                            kind=rag.FUERA_DE_BASE, rag_meta={**meta, "fuentes": ["precio_segunda_vez"]})
 
+    # «✨ Evento y servicio» (2026-12-10): у интереса «both» ветка подбора (решение 2026-10-26) — карточка ивента
+    # с «Sí» тут рвалась: «Sí» уходил в ветку подбора, вопросы Риты не шли, ссылку на билет «both» не дает.
+    # Её фраза про оба (дата ивента, если есть) и вопросы подбора; дальше звонок, где Аня расскажет и про ивент
+    # Нажал второй раз, звонок уже записан или шага нет (все собрано) — общий путь, фразу не повторяем (ревью)
+    if is_tg(lead.get("phone") or "") and ya.get("presentacion") and texto.strip() == tg_keyboards.INTEREST_LABELS[2] \
+            and not lead_turno.get("videocall_event_id") and not agente._dijo(mem, guion_evento.AMBOS_INICIO):
+        siguiente = agente.siguiente_suyo(lead_turno, mem, texto, "servicio", bool(mem["datos_turno"]))
+        if siguiente:
+            mensajes = [guion_evento.ambos(settings)] + siguiente
+            if _whatsapp(lead_turno, mem, texto, "agencia").get("pidelo_ahora") \
+                    and not any(tg_keyboards.asks_phone(m) for m in mensajes) \
+                    and sum(1 for m in mensajes if "?" in m) < 2:
+                # её 🤍 — только если в прошлом ответе смайлика не было, как в общем пути
+                mensajes.append(rag._EMOJI_RE.sub("", PIDE_WHATSAPP).strip() if emoji_reciente(mem) else PIDE_WHATSAPP)
+            # ивента нет — «te aviso en cuanto la tengamos»: в «Следующий ивент», чтобы обещание выполнилось
+            return rag._result(mensajes, extracted=rag.con_datos({"interest": "both"}, mem),
+                               rag_meta={**meta, "fuentes": ["ambos_boton"], "literal": True},
+                               lista_espera=not interes.evento_vigente(settings))
+
     # сценарий Риты для ивента в Telegram: карточка ивента и «Sí», вопросы по одному, лист ожидания (2026-12-07)
     if is_tg(lead.get("phone") or "") and ya.get("presentacion"):
-        boton = texto.strip() in (tg_keyboards.INTEREST_LABELS[0], tg_keyboards.INTEREST_LABELS[2])
+        boton = texto.strip() == tg_keyboards.INTEREST_LABELS[0]
         if ruta == "evento" or boton:
             g = guion_evento.paso(lead_turno, texto, rag._salientes(mem), settings, boton)
             if g:
