@@ -209,7 +209,7 @@ def test_release_endpoint_reports_waiting(monkeypatch):
         app.dependency_overrides.clear()
 
 
-@pytest.mark.parametrize("estado,lang,piece", [("viejo", "en", "over 12 hours"), ("foto", "ru", "Фото лида"),
+@pytest.mark.parametrize("estado,lang,piece", [("viejo", "en", "a long time"), ("foto", "ru", "Фото лида"),
                                                 ("responde", "ru", None)])
 async def test_telegram_release_hint(monkeypatch, estado, lang, piece):
     import manager_bot

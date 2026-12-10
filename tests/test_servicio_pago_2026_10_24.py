@@ -141,6 +141,10 @@ class TestReciboMain:
                             AsyncMock(return_value=history + [dict(m, direction="inbound",
                                                                    created_at=NOW) for m in msgs]))
         monkeypatch.setattr(pago_recibo, "_now", lambda: NOW)
+        # дата объявления ивента — от NOW теста, не от сегодняшней (иначе окно «45 дней» memory.build
+        # уезжало с календарем, и тест начал падать 2026-12-08)
+        import memory
+        monkeypatch.setattr(memory, "_evento_desde", AsyncMock(return_value=NOW - timedelta(days=2)))
         if decision != "real":
             monkeypatch.setattr(filters, "decide", lambda *a, **k: filters.Decision(decision, "r"))
         self.photos = AsyncMock(); monkeypatch.setattr(main, "_process_photos", self.photos)

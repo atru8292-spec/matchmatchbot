@@ -925,8 +925,8 @@ async def _cb_takeover(chat_id, cb_id, phone, message_id=None) -> None:
 
 # Чат вернули боту, но сам он лиду не ответит (2026-12-08): подсказка тому, кто нажал (RU / EN по языку CRM)
 _ESPERA_TXT = {
-    "viejo": ("Лид ждет ответа больше 12 часов. На такое старое бот сам не отвечает, напиши ему.",
-              "The lead has been waiting over 12 hours. The bot doesn't answer messages that old, please write to him."),
+    "viejo": ("Лид ждет ответа давно. На такие старые сообщения бот сам не отвечает, напиши ему.",
+              "The lead has been waiting a long time. The bot doesn't answer messages that old, please write to him."),
     "foto": ("Фото лида ждет проверки. Бот продолжит, когда решишь по фото кнопками.",
              "The lead's photo is waiting for review. The bot will continue once you decide with the buttons."),
 }
