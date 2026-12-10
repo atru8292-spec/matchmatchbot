@@ -648,6 +648,15 @@ async def notify_agenda_alerta(lead: dict, motivo: str, oferta: str | None = Non
                                phone=phone, also_dev=True)
 
 
+# Подсказка к звонку (владелица 2026-12-10): лид выбрал и ивент, и подбор. Деньги в подборе, ивент — ступенька ниже
+CONSEJO_AMBOS = "💡 Интересует и ивент, и подбор. На звонке начни с подбора. Если к подбору не готов, предложи ближайший ивент"
+
+
+def consejo_llamada(lead: dict | None) -> str:
+    """Строка-подсказка для алертов о звонке или пустая строка."""
+    return CONSEJO_AMBOS if (lead or {}).get("interest") == "both" else ""
+
+
 async def notify_call_ready(lead: dict, last_msg: str, nombre: str | None = None,
                             email: str | None = None, cuando: str | None = None, evento: bool = False,
                             asignado: str | None = None, meet: str | None = None) -> None:
@@ -677,6 +686,7 @@ async def notify_call_ready(lead: dict, last_msg: str, nombre: str | None = None
         f"Email: {email or 'не дал'}\n"
         f"Номер: {digits}\n"
         f"Последнее сообщение: «{(last_msg or '')[:200]}»\n"
+        + (consejo_llamada(lead) + "\n" if consejo_llamada(lead) and not evento else "")   # звонок по ивенту — без
         + tail
     )
     await _send_business_alert(text, lead_action_kb(phone) if phone else None,
@@ -736,6 +746,7 @@ async def notify_videocall_booked(lead: dict, when_text: str, assignee: str | No
         f"{_lead_name(lead)}\n"
         f"🕐 {when_text}\n"
         + (f"👤 Ведёт: {assignee}\n" if assignee else "")
+        + (consejo_llamada(lead) + "\n" if consejo_llamada(lead) else "")
         + "⚠️ Отправь лиду ссылку на видеозвонок\n"
         f"👉 Написать: {_wa_link((lead or {}).get('phone', ''), lead)}"
     )
@@ -775,11 +786,14 @@ async def notify_call_confirm(lead: dict, accion: str, call_at=None, *, manual: 
         lines.append("✋ Ручной режим: бот лиду не ответил и звонок не трогал")
     elif accion == "cancelar":
         lines.append("Из календаря убрано" if calendario_ok else "⚠️ Из календаря НЕ убралось — убери руками")
+    if accion == "confirmo" and consejo_llamada(lead):
+        lines.append(consejo_llamada(lead))
     lines.append(f"👉 Написать: {_wa_link((lead or {}).get('phone', ''), lead)}")
     text = "\n".join(lines)
     ok = 0
     for chat_id in await _confirm_recipients((lead or {}).get("phone")):
-        if await _send_telegram(settings.tg_manager_bot_token, chat_id, text):
+        t, _ = await _for_chat(chat_id, text, None)      # EN в CRM — по-английски (2026-12-10: раньше мимо перевода)
+        if await _send_telegram(settings.tg_manager_bot_token, chat_id, t):
             ok += 1
     return ok
 
@@ -792,7 +806,8 @@ async def notify_call_analysis(lead: dict, brief: str, suggested: str) -> int:
     kb = {"inline_keyboard": [[_btn("📇 Карточка", "card", phone)]]} if phone else None
     ok = 0
     for chat_id in await _confirm_recipients(phone or None):
-        if await _send_telegram(settings.tg_manager_bot_token, chat_id, text, kb):
+        t, k = await _for_chat(chat_id, text, kb)        # EN в CRM — по-английски (2026-12-10)
+        if await _send_telegram(settings.tg_manager_bot_token, chat_id, t, k):
             ok += 1
     return ok
 
@@ -800,10 +815,11 @@ async def notify_call_analysis(lead: dict, brief: str, suggested: str) -> int:
 async def notify_admins(text: str, exclude_id: int | None = None) -> None:
     """Сообщение в личку всем админам менеджер-бота (TG_MANAGER_ADMIN_IDS), кроме exclude_id.
     Для управления ботом (пауза/включение) и сводки «пауза». Сбой к одному не мешает другим."""
-    for admin_id in sorted(settings.manager_admin_ids):
-        if admin_id == exclude_id:
-            continue
-        await _send_telegram(settings.tg_manager_bot_token, str(admin_id), text)
+    async def one(admin_id: int) -> None:
+        t, _ = await _for_chat(admin_id, text, None)     # Рита — админ, у нее EN (2026-12-10); перевод не задерживает других
+        await _send_telegram(settings.tg_manager_bot_token, str(admin_id), t)
+    await asyncio.gather(*(one(a) for a in sorted(settings.manager_admin_ids) if a != exclude_id),
+                         return_exceptions=True)
 
 
 async def notify_calendar_change(lead: dict, new_start) -> None:

@@ -118,3 +118,78 @@ async def test_event_button_still_shows_card(monkeypatch):
     d, g = _dlg(monkeypatch, ENERO, {"interest": "event"})
     res = await d.say(kb.INTEREST_LABELS[0])
     assert any(guion_evento.CARD_Q in m for m in all_text(res)) and res.get("tg_keyboard") == "si"
+
+
+# ── подсказка к звонку в алертах (владелица 2026-12-10: «прописывать в алертах, что сказать на звонке») ──
+
+from unittest.mock import AsyncMock  # noqa: E402
+
+import escalation  # noqa: E402
+
+BOTH = {"phone": "tg_5550001122", "name": "Juan", "interest": "both"}
+
+
+def test_consejo_only_for_both():
+    assert escalation.consejo_llamada(BOTH) == escalation.CONSEJO_AMBOS
+    assert escalation.consejo_llamada({"interest": "agency"}) == "" and escalation.consejo_llamada(None) == ""
+
+
+@pytest.mark.asyncio
+async def test_call_ready_and_booked_alerts_have_hint(monkeypatch):
+    send = AsyncMock(return_value=1)
+    monkeypatch.setattr(escalation, "_send_business_alert", send)
+    await escalation.notify_call_ready(BOTH, "ok", cuando="jueves 10:00")
+    await escalation.notify_videocall_booked(BOTH, "jueves 10:00", "Аня")
+    await escalation.notify_call_ready({**BOTH, "interest": "event"}, "ok", cuando="jueves 10:00")
+    textos = [c.args[0] for c in send.await_args_list]
+    assert "начни с подбора" in textos[0] and "начни с подбора" in textos[1]
+    assert "начни с подбора" not in textos[2]
+
+
+@pytest.mark.asyncio
+async def test_confirm_alert_has_hint(monkeypatch):
+    sent = []
+    monkeypatch.setattr(escalation, "_confirm_recipients", AsyncMock(return_value=("1",)))
+
+    async def fake(token, chat, text, kb=None):
+        sent.append(text)
+        return True
+    monkeypatch.setattr(escalation, "_send_telegram", fake)
+    await escalation.notify_call_confirm(BOTH, "confirmo")
+    await escalation.notify_call_confirm(BOTH, "cancelar")
+    assert "начни с подбора" in sent[0] and "начни с подбора" not in sent[1]
+
+
+@pytest.mark.asyncio
+async def test_confirm_analysis_admins_go_through_translation(monkeypatch):
+    """Рите (EN в CRM) «подтвердил звонок», «разбор созвона» и сообщения админам — по-английски (раньше мимо перевода)."""
+    seen, sent = [], []
+
+    async def for_chat(chat_id, text, kb):
+        seen.append(text)
+        return "EN:" + text, kb
+
+    async def fake(token, chat, text, kb=None):
+        sent.append(text)
+        return True
+    monkeypatch.setattr(escalation, "_for_chat", for_chat)
+    monkeypatch.setattr(escalation, "_send_telegram", fake)
+    monkeypatch.setattr(escalation, "_confirm_recipients", AsyncMock(return_value=("7421556718",)))
+    monkeypatch.setattr(escalation.settings, "tg_manager_admin_ids", "7421556718")
+    await escalation.notify_call_confirm(BOTH, "confirmo")
+    await escalation.notify_call_analysis(BOTH, "brief", "won")
+    await escalation.notify_admins("Бот на паузе")
+    assert len(sent) == 3 and all(t.startswith("EN:") for t in sent)
+
+
+def test_translation_glossary_names_matchmaking():
+    import traduccion
+    assert "personalized matchmaking" in traduccion.SYSTEM and "ивент = event" in traduccion.SYSTEM
+
+
+@pytest.mark.asyncio
+async def test_event_call_no_matchmaking_hint(monkeypatch):
+    send = AsyncMock(return_value=1)
+    monkeypatch.setattr(escalation, "_send_business_alert", send)
+    await escalation.notify_call_ready(BOTH, "ok", cuando="jueves 10:00", evento=True)
+    assert "начни с подбора" not in send.await_args.args[0]

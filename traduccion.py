@@ -27,6 +27,11 @@ SYSTEM = (
     "parts into short, natural English. Keep EXACTLY as they are: Spanish text (the lead's own words and the bot's "
     "messages), names, phone numbers, @usernames, links, dates and times, amounts, emoji, quotes «», line breaks and "
     "the order of lines. Stage and button names: translate their meaning briefly. Do not add or drop anything. "
+    # словарь (владелица 2026-12-10: «алерты Рите на английском понятные»): одни и те же слова — одними и теми же
+    "Use these terms: подбор / личный подбор / агентство / услуга = personalized matchmaking (the agency's main "
+    "paid service, not the event); ивент = event; лид = lead; звонок / созвон = call; ручной режим = manual mode "
+    "(a person writes, the bot is silent); вернуть боту = give back to the bot; карточка = lead card; "
+    "ведёт = host. Write for a salesperson: plain, short sentences. "
     'Answer JSON: {"text": "...", "buttons": ["...", ...]} with the buttons in the same order.')
 
 
