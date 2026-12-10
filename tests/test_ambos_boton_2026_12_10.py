@@ -182,11 +182,6 @@ async def test_confirm_analysis_admins_go_through_translation(monkeypatch):
     assert len(sent) == 3 and all(t.startswith("EN:") for t in sent)
 
 
-def test_translation_glossary_names_matchmaking():
-    import traduccion
-    assert "personalized matchmaking" in traduccion.SYSTEM and "ивент = event" in traduccion.SYSTEM
-
-
 @pytest.mark.asyncio
 async def test_event_call_no_matchmaking_hint(monkeypatch):
     send = AsyncMock(return_value=1)

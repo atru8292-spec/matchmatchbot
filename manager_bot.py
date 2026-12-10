@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import contextvars
 import logging
 import time
 
@@ -103,8 +104,23 @@ def _actor(frm: dict) -> str:
     return f"{name} (tg:{frm.get('id')})".strip()
 
 
+# Кто нажал кнопку (callback from.id): всплывающий ответ на кнопке — на его языке CRM (2026-12-10)
+_quien: contextvars.ContextVar = contextvars.ContextVar("manager_bot_quien", default=None)
+
+
+async def _para(chat_id, text: str, reply_markup: dict | None) -> tuple[str, dict | None]:
+    """Текст и кнопки для получателя: у кого в CRM EN — по-английски (словарь textos_en/manager_bot, без ИИ),
+    остальным и группам — как есть. Не бросает (escalation._for_chat ловит сбои и отдает исходное)."""
+    if reply_markup and "keyboard" in reply_markup:
+        # нижние кнопки (reply keyboard): подписи переводим так же, как inline-кнопки
+        t, kb = await escalation._for_chat(chat_id, text, {"inline_keyboard": reply_markup["keyboard"]})
+        return t, {**reply_markup, "keyboard": (kb or {}).get("inline_keyboard") or reply_markup["keyboard"]}
+    return await escalation._for_chat(chat_id, text, reply_markup)
+
+
 async def _reply(chat_id, text: str, reply_markup: dict | None = None) -> None:
-    """Ответить в исходный чат ботом «Лиды» (не обязательно чат Ани)."""
+    """Ответить в исходный чат ботом «Лиды» (не обязательно чат Ани). EN в CRM — по-английски."""
+    text, reply_markup = await _para(chat_id, text, reply_markup)
     await escalation._send_telegram(
         settings.tg_manager_bot_token, str(chat_id), text, reply_markup
     )
@@ -137,6 +153,8 @@ async def _answer_callback(callback_id: str, text: str = "") -> None:
     token = settings.tg_manager_bot_token
     if not token:
         return
+    if text:
+        text, _ = await escalation._for_chat(_quien.get(), text, None)   # язык того, кто нажал
     try:
         async with httpx.AsyncClient(timeout=10) as client:
             r = await client.post(
@@ -160,6 +178,8 @@ async def _send_photo(chat_id, photo_url: str, caption: str | None = None,
     token = settings.tg_manager_bot_token
     if not token or not photo_url:
         return
+    if caption or reply_markup:
+        caption, reply_markup = await _para(chat_id, caption or "", reply_markup)
     payload: dict = {"chat_id": str(chat_id), "photo": photo_url}
     if caption:
         payload["caption"] = caption
@@ -218,6 +238,8 @@ async def _edit_reply_markup(chat_id, message_id, reply_markup: dict) -> None:
     token = settings.tg_manager_bot_token
     if not token or not message_id:
         return
+    # кнопки на алерте, который этот человек получил по-английски, тоже по-английски
+    _, reply_markup = await _para(chat_id, "", reply_markup)
     try:
         async with httpx.AsyncClient(timeout=10) as client:
             r = await client.post(
@@ -417,6 +439,12 @@ def _control_kb() -> dict:
 def _control_action(text: str):
     """Нажатие кнопки или команда управления ботом → обработчик, иначе None."""
     by_text = {BTN_STOP: _bot_stop, BTN_START: _bot_start, BTN_STATUS: _bot_status}
+    try:
+        # у кого CRM на EN, нижние кнопки подписаны по-английски — нажатие приходит английским текстом
+        import textos_en
+        by_text.update({textos_en.traducir(k): v for k, v in list(by_text.items())})
+    except Exception:
+        logger.exception("manager_bot: английские подписи кнопок управления не прочитались")
     if text in by_text:
         return by_text[text]
     if text.startswith("/"):
@@ -778,6 +806,14 @@ async def _cmd_invitation_off(chat_id, args, frm) -> None:
 
 async def _handle_callback(cq: dict) -> None:
     from_id = (cq.get("from") or {}).get("id")
+    token = _quien.set(from_id)
+    try:
+        await _handle_callback_inner(cq, from_id)
+    finally:
+        _quien.reset(token)
+
+
+async def _handle_callback_inner(cq: dict, from_id) -> None:
     cb_id = cq.get("id", "")
     msg = cq.get("message") or {}
     chat_id = (msg.get("chat") or {}).get("id")
