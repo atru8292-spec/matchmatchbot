@@ -812,8 +812,7 @@ DURACION_CUAL = "¿Te refieres a la llamada antes del evento o a la de la búsqu
 
 def evento_invitado(mem: dict) -> bool:
     """Её приглашение на звонок перед ивентом или предложение времени для него уже звучали."""
-    inv = antirepeticion.normalizar(agenda.INVITA_EVENTO)[:60]
-    return any(inv in antirepeticion.normalizar(t) or "breve video llamada" in t.lower() for t in rag._salientes(mem))
+    return any(_oferta_evento(t) for t in rag._salientes(mem))
 
 
 def llamada_de(ruta: str, mem: dict) -> str | None:
@@ -832,7 +831,12 @@ def llamada_de(ruta: str, mem: dict) -> str | None:
 def _oferta_evento(texto: str) -> bool:
     """Ход бота — её приглашение перед ивентом или время для этого звонка."""
     t = antirepeticion.normalizar(texto or "")
-    return "breve video llamada" in (texto or "").lower() or antirepeticion.normalizar(agenda.INVITA_EVENTO)[:60] in t
+    return "breve video llamada" in (texto or "").lower() or _INVITA_EVENTO_CLAVE in t
+
+
+# Узнаём её приглашение по первым 100 буквам, не 60: фраза Риты после «Sí» (guion_evento.INTRO, 2026-12-07)
+# начинается теми же 60 буквами, и бот считал, что на звонок уже звал (тест Арины 2026-12-10)
+_INVITA_EVENTO_CLAVE = antirepeticion.normalizar(agenda.INVITA_EVENTO)[:100]
 
 
 def tipo_llamada(ruta: str, mem: dict) -> str:
@@ -878,7 +882,9 @@ async def invitar_evento(lead: dict, mem: dict, texto: str) -> dict | None:
     # временем звонка (владелица 2026-11-29: «сначала спасибо за фото, тут ссылка, и следом отдельно про звонок»)
     resto = list(oferta.get("messages") or [])
     llamada = f"{agenda.INVITA_EVENTO} {resto[0]}" if resto else agenda.INVITA_EVENTO
-    return {**oferta, "messages": [agenda.LINK_EVENTO, llamada] + resto[1:]}
+    # ссылки на билет еще нет (раздел «Ивент» в CRM) — без строки про билет, сразу приглашение (2026-12-10)
+    con_link = [agenda.LINK_EVENTO] if link.strip() else []
+    return {**oferta, "messages": con_link + [llamada] + resto[1:]}
 
 
 def boleto_textos(settings: dict) -> list[str]:

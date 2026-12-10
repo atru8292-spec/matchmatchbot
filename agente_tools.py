@@ -172,7 +172,7 @@ class Turno:
             out = [agente.render(x, self.settings) or "" for x in agente.boleto_textos(self.settings)]
             out = [x for x in out if x]
         else:
-            out = _textos().get(n, [])
+            out = sin_link_vacio(_textos().get(n, []), self.settings)
         if not out:
             return {"error": f"No existe el texto «{nombre}». Nombres: {', '.join(sorted(_textos()))}, precio_evento, boleto."}
         no = self._paso_no_toca(n, out)
@@ -1070,6 +1070,14 @@ def sin_pagina_sin_link(mensajes: list) -> list:
 _FRASE_RE = re.compile(r"(?<=[.!?])\s+|(?<=[\U0001F300-\U0001FAFF☀-➿❤️])\s+")
 
 
+def sin_link_vacio(textos: list[str], settings: dict) -> list[str]:
+    """Ссылки на билет еще нет в CRM — её строку «comprar tu boleto: [event_link]» не даем (2026-12-10: модель
+    получала пустой маркер, защита его отбрасывала, и модель сочиняла свой порядок и ссылку)."""
+    if (settings.get("event_link") or "").strip():
+        return list(textos)
+    return [x for x in textos if "[event_link]" not in x]
+
+
 # Спасибо за фото перед ссылкой на билет: без смайлика — в её приглашении уже ☺️ (не больше одного за ответ)
 GRACIAS_FOTOS_EVENTO = "gracias por las fotos!"
 
@@ -1119,8 +1127,9 @@ PIDE_WHATSAPP = "y me pasas tu número? asi te tengo agendado 🤍"  # её вы
 def _textos_enviados(mem: dict) -> list[str]:
     out = []
     salientes = rag._salientes(mem)
+    # 100 букв, не 60: фраза Риты после «Sí» начинается как её приглашение на звонок (2026-12-10)
     for n, ts in _textos().items():
-        if any(antirepeticion.normalizar(t)[:60] in antirepeticion.normalizar(s) for t in ts for s in salientes if t):
+        if any(antirepeticion.normalizar(t)[:100] in antirepeticion.normalizar(s) for t in ts for s in salientes if t):
             out.append(n)
     return out
 
@@ -2359,7 +2368,8 @@ async def preparar(t: Turno) -> dict:
     evento = t.tipo() == "evento"
     for n in ("anketa_evento" if evento else "anketa", "fotos", "invitacion_evento" if evento else "invitacion",
               "nombre_email"):
-        ts = [nombre_email_texto(t.lead, t.mem, t.texto)] if n == "nombre_email" else _textos()[n]
+        ts = [nombre_email_texto(t.lead, t.mem, t.texto)] if n == "nombre_email" else sin_link_vacio(_textos()[n],
+                                                                                                    t.settings)
         if t._paso_no_toca(n, ts) is None:
             t.listos[n] = ts
     if t.email_nuevo and (lead.get("videocall_event_id") or t.reserva) and not t.link:
@@ -2636,9 +2646,17 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         if ruta == "evento" or boton:
             g = guion_evento.paso(lead_turno, texto, rag._salientes(mem), settings, boton)
             if g:
-                return rag._result(g["mensajes"], extracted=rag.con_datos({}, mem),
-                                   rag_meta={**meta, "fuentes": ["guion_evento"], "literal": True},
-                                   tg_keyboard=g["teclado"], lista_espera=g["espera"])
+                res = rag._result(g["mensajes"], extracted=rag.con_datos({}, mem),
+                                  rag_meta={**meta, "fuentes": ["guion_evento"], "literal": True},
+                                  tg_keyboard=g["teclado"], lista_espera=g["espera"])
+                if g["teclado"] == "si" and len(g["mensajes"]) > 1 and not ya.get("video_enviado"):
+                    # видео ивента — к карточке, как раньше на кнопку «El evento» (владелица 2026-11-29); карточка
+                    # Риты 2026-12-07 его потеряла. «¿Quieres ir?» с кнопкой «Sí» — последним, после видео
+                    res["messages"] = g["mensajes"][:-1]
+                    res["after_media"] = g["mensajes"][-1:]
+                    res["send_event_video"] = True
+                    await rag._attach_media_captions(res, lead)
+                return res
 
     try:
         recs = knowledge.usable(await knowledge.records(), settings, knowledge.today_cdmx())
