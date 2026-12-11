@@ -28,8 +28,8 @@ async def test_photo_gives_thanks_link_then_call(monkeypatch, vigente):
     r = await d.say("", photo=True)
     t = all_text(r)
     assert t[:3] == [at.GRACIAS_FOTOS_EVENTO, agenda.LINK_EVENTO, t[2]]
-    assert t[2].startswith(agenda.INVITA_EVENTO + " estas disponible para una breve video llamada")
-    assert t[2].endswith("hora de Ciudad de México?")
+    assert t[2] == agenda.INVITA_EVENTO and t[3].startswith("estas disponible para una breve video llamada")
+    assert t[3].endswith("hora de Ciudad de México?")
     assert sum(x.count("☺️") + x.count("😊") + x.count("🤍") for x in t) <= 1   # не больше одного смайлика
     r2 = await d.say("sí, perfecto")
     assert agenda_stub.Calendario.ultimo.created, all_text(r2)

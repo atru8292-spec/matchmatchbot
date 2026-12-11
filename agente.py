@@ -881,10 +881,11 @@ async def invitar_evento(lead: dict, mem: dict, texto: str) -> dict | None:
     # спасибо за фото (ставит вызывающий) → ссылка на билет и подробности → отдельным сообщением её приглашение со
     # временем звонка (владелица 2026-11-29: «сначала спасибо за фото, тут ссылка, и следом отдельно про звонок»)
     resto = list(oferta.get("messages") or [])
-    llamada = f"{agenda.INVITA_EVENTO} {resto[0]}" if resto else agenda.INVITA_EVENTO
+    # вопрос со временем — отдельным сообщением, последним (Арина 2026-12-11: «про звонок надо отделять»)
+    llamada = agenda.INVITA_EVENTO
     # ссылки на билет еще нет (раздел «Ивент» в CRM) — без строки про билет, сразу приглашение (2026-12-10)
     con_link = [agenda.LINK_EVENTO] if link.strip() else []
-    return {**oferta, "messages": con_link + [llamada] + resto[1:]}
+    return {**oferta, "messages": con_link + [llamada] + resto}
 
 
 def boleto_textos(settings: dict) -> list[str]:

@@ -66,7 +66,7 @@ async def test_photo_after_rita_script_thanks_link_then_call(monkeypatch):
     _hasta_fotos(d)
     t = all_text(await d.say("", photo=True))
     assert t[:2] == [at.GRACIAS_FOTOS_EVENTO, agenda.LINK_EVENTO]
-    assert t[2].startswith(agenda.INVITA_EVENTO + " estas disponible para una breve video llamada")
+    assert t[2] == agenda.INVITA_EVENTO and t[3].startswith("estas disponible para una breve video llamada")
 
 
 @pytest.mark.asyncio
@@ -75,7 +75,7 @@ async def test_photo_without_ticket_link_thanks_then_call(monkeypatch):
     _hasta_fotos(d)
     t = all_text(await d.say("", photo=True))
     assert t[0] == at.GRACIAS_FOTOS_EVENTO
-    assert t[1].startswith(agenda.INVITA_EVENTO + " estas disponible para una breve video llamada")
+    assert t[1] == agenda.INVITA_EVENTO and t[2].startswith("estas disponible para una breve video llamada")
     assert not any("[event_link]" in x or "detalles del evento" in x for x in t)
 
 
