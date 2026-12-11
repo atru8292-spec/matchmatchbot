@@ -859,6 +859,18 @@ async def set_videocall_at(phone: str, when) -> None:
         raise
 
 
+def sin_recordatorio_hoy(when, now: datetime | None = None) -> bool:
+    """Звонок записан в тот же день по Мехико: утреннее напоминание с кнопками не нужно (тест Арины 2026-12-11:
+    записалась в 9:07 на 12:00, и через минуту пришло «buenos dias! tenemos una llamada hoy a las 12pm»)."""
+    try:
+        if when is None:
+            return False
+        now = now or datetime.now(_COUNTER_TZ)
+        return when.astimezone(_COUNTER_TZ).date() == now.astimezone(_COUNTER_TZ).date()
+    except Exception:
+        return False
+
+
 async def set_videocall_booking(phone: str, when, event_id: str, link: str,
                                 assignee: str | None = None, conn=None, meet: str | None = None,
                                 calendar: str | None = None, tipo: str | None = None) -> None:
@@ -868,14 +880,16 @@ async def set_videocall_booking(phone: str, when, event_id: str, link: str,
     на само событие в Google Calendar (для Ани; лиду Meet шлёт она вручную). assignee —
     кто из троих (Аня/Мила/Рита) ведёт звонок, для мини-CRM (extra_data.videocall_assignee,
     без миграции схемы — extra_data уже jsonb).
-    videocall_reminded_at сбрасываем → напоминание #49 уйдёт на новое время. conn — опц.
+    videocall_reminded_at сбрасываем → напоминание уйдёт на новое время; запись в тот же день — сразу «напомнили»
+    (sin_recordatorio_hoy). conn — опц.
     соединение (когда вызывается внутри транзакции с advisory-lock от гонки).
     """
     executor = conn or _get_pool()
+    # записался в день звонка — утреннее «buenos dias! tenemos una llamada hoy…» не шлем: считаем, что уже напомнили
+    args = [phone, when, event_id, link, assignee, sin_recordatorio_hoy(when)]
     # meet — ссылка Google Meet (extra_data.videocall_meet); при переносе без новой ссылки старая остаётся.
     # calendar — в каком календаре событие (extra_data.videocall_calendar, 2026-10-28: календарь сменили, старые
     # брони остались в прежнем — напоминание, перенос и отмена ищут событие там, где оно создано)
-    args = [phone, when, event_id, link, assignee]
     meet_sql = ""
     # tipo — evento/agencia (extra_data.videocall_tipo, 2026-12-02): название события при приглашении лида берется
     # из брони, а не из интереса, который мог смениться позже
@@ -886,7 +900,7 @@ async def set_videocall_booking(phone: str, when, event_id: str, link: str,
     try:
         await executor.execute(
             "UPDATE leads SET videocall_at = $2, videocall_event_id = $3, "
-            "calendar_link = $4, videocall_reminded_at = NULL, updated_at = now(), "
+            "calendar_link = $4, videocall_reminded_at = CASE WHEN $6::boolean THEN now() END, updated_at = now(), "
             "extra_data = COALESCE(extra_data, '{}'::jsonb) "
             "  || jsonb_build_object('videocall_assignee', $5::text) "
             + meet_sql +

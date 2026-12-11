@@ -210,7 +210,20 @@ async def test_reminder_rescheduled_goes_to_new_time(monkeypatch):
 
 def test_reschedule_resets_reminder_flag():
     import inspect
-    assert "videocall_reminded_at = NULL" in inspect.getsource(db.set_videocall_booking)
+    src = inspect.getsource(db.set_videocall_booking)
+    assert "videocall_reminded_at = CASE WHEN $6::boolean THEN now() END" in src   # перенос — заново (NULL)
+
+
+def test_same_day_booking_skips_morning_reminder():
+    """Записался в день звонка — «buenos dias! tenemos una llamada hoy» не шлем (тест Арины 2026-12-11)."""
+    from datetime import datetime as dt
+    from zoneinfo import ZoneInfo
+    mx = ZoneInfo("America/Mexico_City")
+    ahora = dt(2026, 12, 11, 9, 7, tzinfo=mx)
+    assert db.sin_recordatorio_hoy(dt(2026, 12, 11, 12, 0, tzinfo=mx), ahora)
+    assert not db.sin_recordatorio_hoy(dt(2026, 12, 12, 9, 0, tzinfo=mx), ahora)          # завтра — напомним
+    assert db.sin_recordatorio_hoy(dt(2026, 12, 12, 1, 0, tzinfo=ZoneInfo("UTC")), ahora)  # 19:00 11-го в Мехико
+    assert not db.sin_recordatorio_hoy(None, ahora)
 
 
 @pytest.mark.asyncio
