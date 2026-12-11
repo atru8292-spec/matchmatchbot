@@ -699,13 +699,14 @@ def sql_en_espera(a: str, desde: str) -> str:
       - сделка «Ивент» в «Следующий ивент» (deferred), поставленная после объявления текущего ивента (desde). Раньше —
         ждал как раз этого ивента («te aviso en cuanto tengamos la próxima fecha»): рассылка этого ивента и есть
         обещанное «aviso». desde = NULL (неизвестно или передан литерал NULL) — любая deferred-сделка;
-      - флаг rag_estado.espera_siguiente_evento (режим agente): даты у него нет, поэтому навсегда — так же он
-        действует и на приглашение на звонок (agente.invitar_evento)."""
+      - флаг rag_estado.espera_siguiente_evento (режим agente) с датой espera_desde после объявления текущего ивента.
+        Без даты (старые записи) — не исключаем: иначе он не узнал бы и о следующем ивенте, которого ждет."""
     return (
         f"(EXISTS (SELECT 1 FROM deals ed WHERE ed.lead_phone = {a}.phone AND ed.product = 'event' "
         f"AND ed.status = 'deferred' AND ({desde}::timestamptz IS NULL OR ed.stage_changed_at IS NULL "
         f"OR ed.stage_changed_at >= {desde}::timestamptz)) "
-        f"OR COALESCE({a}.rag_estado->>'espera_siguiente_evento', '') = 'true')"
+        f"OR (COALESCE({a}.rag_estado->>'espera_siguiente_evento', '') = 'true' "
+        f"AND COALESCE(({a}.rag_estado->>'espera_desde')::timestamptz >= {desde}::timestamptz, false)))"
     )
 
 

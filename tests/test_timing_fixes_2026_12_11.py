@@ -349,6 +349,7 @@ async def test_event_recipients_sql_excludes_waitlist(pool):
     assert "AND NOT (EXISTS (SELECT 1 FROM deals ed WHERE" in sql
     assert "ed.status = 'deferred'" in sql and "ed.stage_changed_at >= $7::timestamptz" in sql
     assert "rag_estado->>'espera_siguiente_evento'" in sql
+    assert "rag_estado->>'espera_desde')::timestamptz >= $7::timestamptz" in sql   # флаг без даты — не навсегда
     # Instagram/фото на проверке — рассылка со ссылкой идет (владелица 2026-11-27), не исключаем
     assert "red_pendiente" not in sql and "foto_pendiente" not in sql
 

@@ -1428,7 +1428,8 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     if no_puede_evento(texto, mem, ruta) and not saludo:
         extra_codigo = no_puede_evento_textos(lead_turno, mem)
         prev = lead.get("rag_estado") if isinstance(lead.get("rag_estado"), dict) else {}
-        estado = {**prev, "espera_siguiente_evento": True}
+        # дата — чтобы рассылки ивента знали, ждет ли он ЭТОГО ивента или следующего (db.sql_en_espera, 2026-12-11)
+        estado = {**prev, "espera_siguiente_evento": True, "espera_desde": datetime.now().astimezone().isoformat()}
     # (5) зачем фото — отвечает модель смыслом Ани (промпт; аудит 2026-10-29)
     # возраст девушек, ветка не ясна — сначала её уточнение (2026-10-27)
     edad_sin_ruta = any(_EDAD_MUJERES_RE.search(q) for q in cobertura.preguntas(texto)) and ruta not in ("evento", "servicio") and not evento_ctx \
