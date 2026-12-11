@@ -83,7 +83,8 @@ async def test_photo_without_ticket_link_thanks_then_call(monkeypatch):
 async def test_event_button_card_then_video_then_question(monkeypatch):
     d, g = _dlg(monkeypatch, {})
     res = await d.say(kb.INTEREST_LABELS[0])
-    assert res["messages"][0].startswith("El evento sería:")
+    assert res["messages"][0] == guion_evento.DESCRIPCION                    # сначала что за ивент
+    assert res["messages"][1].startswith("El evento sería:")
     assert res["after_media"] == [guion_evento.CARD_Q]           # вопрос с «Sí» — после видео
     assert res.get("send_event_video") and res.get("tg_keyboard") == "si"
 

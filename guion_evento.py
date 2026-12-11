@@ -19,6 +19,11 @@ import agente
 import interes
 import sender
 
+# Что за ивент — перед карточкой с датой и ценой (Арина 2026-12-11: «сначала кратко, что это, потом дата, цена»).
+# Факты из базы: event_name, event_what, event_attendees, event_owner_facts_2026_10_23, event_includes. Без смайликов
+DESCRIPCION = ("Es nuestra Slavic-Latino Connect Night: una noche para conocer en persona a mujeres eslavas solteras que "
+               "buscan una relación seria. Van 30 mujeres y 30 hombres, puedes platicar con cada una, y si te da pena "
+               "acercarte, nosotros te presentamos. Incluye bebida de bienvenida y botanas.")
 CARD_Q = "¿Quieres ir?"
 TARJETA_INICIO = "El evento sería:"
 SI = "Sí"
@@ -132,7 +137,7 @@ def paso(lead: dict, texto: str, salientes: list[str], settings: dict, boton_eve
 
     if boton_evento and not any(_es_tarjeta(x) for x in salientes) and not empezado:
         if vigente:
-            return {"mensajes": tarjeta(settings), "teclado": "si", "espera": False}
+            return {"mensajes": [DESCRIPCION] + tarjeta(settings), "teclado": "si", "espera": False}
         return {"mensajes": [SIN_FECHA] + _pedir(lead), "teclado": None, "espera": True}
 
     if pregunta_lead:

@@ -31,6 +31,7 @@ def test_card_from_event_settings():
 def test_button_shows_card_with_si():
     r = g.paso({}, "🎉 El evento", SAL, EV, boton_evento=True)
     assert r["mensajes"][-1] == g.CARD_Q and r["teclado"] == "si" and not r["espera"]
+    assert r["mensajes"][0] == g.DESCRIPCION and r["mensajes"][1].startswith(g.TARJETA_INICIO)   # сначала что это
     assert tg_keyboards.for_reply("tg_1", {}, {"tg_keyboard": "si"}, r["mensajes"], True) is tg_keyboards.SI_IR
 
 
