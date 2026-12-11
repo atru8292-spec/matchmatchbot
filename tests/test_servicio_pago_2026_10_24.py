@@ -239,6 +239,10 @@ async def test_payment_alert_survives_send_failure(monkeypatch):
     monkeypatch.setattr(main.sender, "send", AsyncMock(side_effect=RuntimeError("wazzup")))
     alert = AsyncMock(); monkeypatch.setattr(escalation, "notify_payment", alert)
     err = AsyncMock(); monkeypatch.setattr(escalation, "notify_error", err)
+    # отметка «сказал, что оплатил» (2026-12-11) ставится и при сбое ответа
+    monkeypatch.setattr(db, "get_settings", AsyncMock(return_value={"event_date": "2026-12-12"}))
+    marca = AsyncMock(); monkeypatch.setattr(db, "marcar_pago_avisado", marca)
     await main._payment_reply("wa_5215512345678", {}, posible=True, detalle="x")
     alert.assert_awaited_once()
     err.assert_awaited_once()
+    marca.assert_awaited_once_with("wa_5215512345678", "2026-12-12")

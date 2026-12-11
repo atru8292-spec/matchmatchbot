@@ -27,6 +27,8 @@ import db
 import escalation
 import funnel
 import gcal
+import interes
+import memory
 import sender
 import servicio
 import textos_auto
@@ -51,8 +53,8 @@ async def _lead_pause(bounds: tuple[float, float]) -> None:
     """Антибан-пауза между лидами внутри тика (рандом в диапазоне). Тесты мокают в ноль."""
     await asyncio.sleep(random.uniform(*bounds))
 
-# Ключи app_settings ивента.
-EVENT_KEYS = ["event_active", "event_date", "event_time", "event_address"]
+# Ключи app_settings ивента. event_start — время начала из формы CRM (event_time — его зеркало / /set_event).
+EVENT_KEYS = ["event_active", "event_date", "event_time", "event_start", "event_address"]
 REMIND_1D_SCENARIO = 50       # «завтра ивент»
 # За день до ивента тем, кто не купил (владелица 2026-11-29: «сразу ставь ссылку, мы поменяем»): её фразы из №54
 # («todavía estás a tiempo de sumarte», «aquí lo reservas») и №57/№52 («cada evento es diferente», «cupo limitado»).
@@ -64,9 +66,16 @@ REMIND_DAY_SCENARIO = 47      # «сегодня ивент» — Шаблон A
 REMIND_DAY_UNPAID_SCENARIO = 54  # «сегодня ивент» — Шаблон B (неоплатившим, со ссылкой на билет)
 CHECKIN_MORNING_SCENARIO = 23  # утренний check-in на следующий день после ивента
 
-# Стадии «уже оплатил/клиент» → в день ивента шлём Шаблон A без призыва купить билет.
-# Клиенты агентства (whitelist) исключены из выборки отдельно (event_recipients).
+# Стадии «уже оплатил/клиент» — только для ручной отправки в CRM (mini_api._default_template). Планировщик с
+# 2026-12-11 решает по билету на ЭТОТ ивент (db.event_recipients: pagado / pago_avisado): стадию «Купил билет»
+# никто не сбрасывает, и покупатель прошлого ивента получал тексты оплатившего про ивент, на который не покупал.
 PAID_STAGES = {"event_attended", "client_agency"}
+
+
+def _pagado(ld: dict) -> bool:
+    """Билет на этот ивент (или клиент агентства) — или написал «ya pagué» и ждет подтверждения: билет не продаем,
+    шлем текст оплатившего (время и адрес), без ссылки и фото."""
+    return bool(ld.get("pagado") or ld.get("pago_avisado"))
 
 # Напоминание о видеозвонке (сценарий 49).
 VIDEOCALL_SCENARIO = 49
@@ -126,13 +135,27 @@ def _canal_activo(phone: str) -> bool:
     return phone.startswith("tg_") or bool(settings.wazzup_token)
 
 
-async def run_followups() -> int:
+async def _dia_de_recordatorio(now: datetime) -> bool:
+    """Сегодня (по Мехико) уходит напоминание об ивенте (T-1 / день ивента) — interes.dia_de_recordatorio.
+    Настройки не прочитались — считаем, что да: догон аудитории ивента подождет тик, двойного сообщения не будет."""
+    try:
+        s = await db.get_settings(EVENT_KEYS)
+    except Exception:
+        logger.exception("followups: настройки ивента не прочитались — аудиторию ивента сегодня не догоняю")
+        return True
+    return interes.dia_de_recordatorio(s, now.astimezone(CDMX_TZ).date())
+
+
+async def run_followups(now: datetime | None = None) -> int:
     """Разослать очередные ХОЛОДНЫЕ фоллоу-апы (#33/#36/#38). Вернуть число отправленных.
 
     Антибан WhatsApp: суточный лимит cold_followup_daily_cap (счётчик в app_settings) + пауза между лидами.
-    В Telegram ни лимита, ни пауз (владелица 2026-11-28: «в тг похер скок»). Тихое окно — в db.due_followups."""
+    В Telegram ни лимита, ни пауз (владелица 2026-11-28: «в тг похер скок»). Тихое окно — в db.due_followups.
+    Один проактивный текст за раз (2026-12-11): не догоняем, если за 20 часов лиду что-то уходило, а за день до
+    ивента и в день ивента — аудиторию ивента (ей уходит напоминание); оба фильтра в db.due_followups."""
+    now = now or datetime.now(timezone.utc)
     # не пишем ночью: с 10 до 20 по Мехико, как напоминания об ивенте (2026-11-28)
-    if not _followup_window_open():
+    if not _followup_window_open(now):
         logger.info("followups: вне окна %d–%d по Мехико — позже", EVENT_SEND_HOUR_FROM, EVENT_SEND_HOUR_TO)
         return 0
     cap = settings.cold_followup_daily_cap
@@ -141,7 +164,8 @@ async def run_followups() -> int:
     leads = await db.due_followups(list(funnel.NO_FOLLOWUP_STAGES), funnel.MAX_FOLLOWUPS,
                                    settings.followup_quiet_hours,
                                    limit=FOLLOWUP_BATCH,
-                                   max_silence_days=settings.followup_max_silence_days)
+                                   max_silence_days=settings.followup_max_silence_days,
+                                   sin_audiencia_evento=await _dia_de_recordatorio(now))
     done = 0
     for ld in leads:
         phone = ld["phone"]
@@ -243,14 +267,28 @@ async def run_event_reminders(now: datetime | None = None) -> int:
     # не срабатывает; явная проверка — чтобы правка веток случайно это не сломала).
     if today > event_date + timedelta(days=1):
         return 0
+    if today < event_date - timedelta(days=1):
+        return 0
+    # когда объявлен ивент: билет «на этот ивент» и лист ожидания именно этого ивента (db.event_recipients)
+    desde = await memory.evento_desde()
     if today == event_date - timedelta(days=1):
         # T-1 (владелица 2026-11-29): оплатившим №50, только время и адрес, без фото; остальным продающий текст
         # со ссылкой на билет и фото прошлых ивентов
         return await _send_event_batch("remind_1d", REMIND_1D_SCENARIO, s, date_str,
                                        attach_photos=True, photos_unpaid_only=True,
-                                       unpaid_text=await textos_auto.get("ev_dia_antes") or REMIND_1D_UNPAID)
+                                       unpaid_text=await textos_auto.get("ev_dia_antes") or REMIND_1D_UNPAID,
+                                       desde=desde)
     if today == event_date:
-        return await _send_event_daytime(s, date_str)
+        # Ивент уже начался (время начала из CRM, по Мехико) — «hoy… todavía estás a tiempo… [ссылка]» и фото не
+        # шлем: порции по 30 за почасовой тик дотягивали рассылку до начала и позже (2026-12-11). Время не
+        # разобрали — как раньше, до конца окна 10–20.
+        if interes.evento_empezado(s, local):
+            logger.info("day-of: ивент %s уже начался (%s по Мехико) — напоминания не шлю", date_str,
+                        local.strftime("%H:%M"))
+            return 0
+        inicio = interes.inicio_evento(s)
+        return await _send_event_daytime(s, date_str, desde=desde,
+                                         hasta_inicio=(inicio - local).total_seconds() if inicio else None)
     if today == event_date + timedelta(days=1):
         # Утренний check-in на следующий день после ивента (сценарий 23) — без медиа (ивент прошёл).
         # Только оплатившим/пришедшим: «cómo te fue ayer?» тому, кто не был, звучит нелепо.
@@ -259,14 +297,15 @@ async def run_event_reminders(now: datetime | None = None) -> int:
         if (await db.get_settings(["post_event_survey_enabled"])).get("post_event_survey_enabled") == "1":
             return 0
         return await _send_event_batch("checkin_morning", CHECKIN_MORNING_SCENARIO, s, date_str,
-                                       only_stages=sorted(PAID_STAGES))
+                                       only_paid=True, desde=desde)
     return 0
 
 
 async def _send_event_batch(kind: str, scenario_id: int, settings_map: dict,
                             date_str: str, attach_photos: bool = False,
-                            only_stages: list[str] | None = None,
-                            photos_unpaid_only: bool = False, unpaid_text: str | None = None) -> int:
+                            only_paid: bool = False,
+                            photos_unpaid_only: bool = False, unpaid_text: str | None = None,
+                            desde: datetime | None = None) -> int:
     tmpl = await textos_auto.for_scenario(scenario_id)
     if not tmpl:
         logger.error("event reminder: нет template сценария %s", scenario_id)
@@ -281,7 +320,7 @@ async def _send_event_batch(kind: str, scenario_id: int, settings_map: dict,
     recipients = await db.event_recipients(list(funnel.EVENT_REMINDER_EXCLUDE_STAGES),
                                            kind, date_str, limit=EVENT_REMINDER_BATCH,
                                            exclude_phones=await db.bypass_phone_set(),
-                                           only_stages=only_stages)
+                                           only_paid=only_paid, desde=desde)
     sent = 0
     for ld in recipients:
         phone = ld["phone"]
@@ -291,14 +330,14 @@ async def _send_event_batch(kind: str, scenario_id: int, settings_map: dict,
             if await db.event_reminder_sent(phone, kind, date_str):
                 continue  # уже слали это напоминание на эту дату — идемпотентность
             # не купил и для него свой текст: со ссылкой на билет, ссылку шлем даже если уже видел (как в день ивента)
-            unpaid = bubbles_unpaid is not None and ld.get("funnel_stage") not in PAID_STAGES
+            unpaid = bubbles_unpaid is not None and not _pagado(ld)
             ok = await (sender.send(phone, bubbles_unpaid, allow_repeat_links=True) if unpaid
                         else sender.send(phone, bubbles))
             if ok == 0:
                 continue  # Wazzup не принял — не логируем маркер, повторим на след. тике
             await db.log_event_reminder(phone, kind, date_str)
             sent += 1
-            if attach_photos and not (photos_unpaid_only and ld.get("funnel_stage") in PAID_STAGES):
+            if attach_photos and not (photos_unpaid_only and _pagado(ld)):
                 # FOMO: фото атмосферы после текста. Дедуп по дате ивента (вар. B) — не
                 # повторяем этому лиду в рамках этого ивента. Сбой не роняет напоминание.
                 try:
@@ -314,14 +353,18 @@ async def _send_event_batch(kind: str, scenario_id: int, settings_map: dict,
     return sent
 
 
-async def _send_event_daytime(settings_map: dict, date_str: str) -> int:
+async def _send_event_daytime(settings_map: dict, date_str: str, desde: datetime | None = None,
+                              hasta_inicio: float | None = None) -> int:
     """День ивента: оплатившим/членам — Шаблон A (#47, без ссылки), остальным —
-    Шаблон B (#54, призыв + ссылка на билет). Выбор по funnel_stage получателя.
+    Шаблон B (#54, призыв + ссылка на билет).
 
-    «Оплатил» = funnel_stage в PAID_STAGES (event_attended/client_agency). Клиенты агентства
+    «Оплатил» = _pagado: билет на этот ивент / клиент агентства / ждет подтверждения своего «ya pagué»
+    (db.event_recipients, 2026-12-11). Клиенты агентства
     (whitelist) в выборку не попадают вовсе (event_recipients фильтрует w.phone IS NULL).
     Неоплатившим ссылку шлём ВСЕГДА (allow_repeat_links=True): факт оплаты важнее дедупа
     по тексту — «видел ссылку» ≠ «оплатил». Один day-of на лида (идемпотентность по kind).
+    hasta_inicio — сколько секунд от начала тика до начала ивента: порция с паузами между лидами идет до ~20 минут,
+    и ивент может начаться посреди нее — тогда остальным не шлем (2026-12-11). None — время начала неизвестно.
     """
     kind = "remind_day"
     tmpl_paid = await textos_auto.for_scenario(REMIND_DAY_SCENARIO)      # A: без ссылки
@@ -333,16 +376,21 @@ async def _send_event_daytime(settings_map: dict, date_str: str) -> int:
         return 0
     recipients = await db.event_recipients(list(funnel.EVENT_REMINDER_EXCLUDE_STAGES),
                                            kind, date_str, limit=EVENT_REMINDER_BATCH,
-                                           exclude_phones=await db.bypass_phone_set())
+                                           exclude_phones=await db.bypass_phone_set(), desde=desde)
     sent = 0
+    reloj = asyncio.get_running_loop().time   # монотонные часы: сколько прошло с начала тика (now в тестах подставной)
+    limite = None if hasta_inicio is None else reloj() + hasta_inicio
     for ld in recipients:
         phone = ld["phone"]
+        if limite is not None and reloj() >= limite:
+            logger.info("day-of: ивент начался посреди рассылки — остальным %s не шлю", date_str)
+            break
         try:
             if not _canal_activo(phone):
                 continue  # WhatsApp без ключа — писать нечем
             if await db.event_reminder_sent(phone, kind, date_str):
                 continue  # один day-of на лида на эту дату (идемпотентность), любой шаблон
-            paid = ld.get("funnel_stage") in PAID_STAGES
+            paid = _pagado(ld)
             bubbles = _bubbles(_fill_event(tmpl_paid if paid else tmpl_unpaid, settings_map))
             ok = await sender.send(phone, bubbles, allow_repeat_links=not paid)
             if ok == 0:

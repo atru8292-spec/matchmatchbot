@@ -406,7 +406,7 @@ async def set_setting(key: str, value: str) -> None:
 
 async def due_followups(no_followup_stages: list[str], max_followups: int,
                         quiet_hours: int, limit: int = 50,
-                        max_silence_days: int = 21) -> list[dict]:
+                        max_silence_days: int = 21, sin_audiencia_evento: bool = False) -> list[dict]:
     """Лиды, которым пора фоллоу-ап: next_followup_at<=now, auto, не do_not_contact,
     стадия не в no_followup_stages, попыток < max, НЕ в whitelist. Свежие сверху по сроку.
 
@@ -415,14 +415,22 @@ async def due_followups(no_followup_stages: list[str], max_followups: int,
     таймера на входящем (main.reset_followup_timer).
 
     Защита от залпа: только лиды, писавшие за последние max_silence_days дней (молчун
-    дольше / ни разу не писавший — не догоняем вообще)."""
+    дольше / ни разу не писавший — не догоняем вообще).
+
+    Один проактивный текст за раз (аудит 2026-12-11: в тик 10:05 за день до ивента лиду ушли догон, «после звонка»
+    и напоминание T-1 с фото): не догоняем, если за 20 часов лиду уже что-то уходило (sql_sin_salientes_20h), и —
+    sin_audiencia_evento=True (сегодня T-1 или день ивента) — аудиторию ивента (selected_service='event', ей сегодня
+    уходит напоминание). Это фильтр в SQL, а не пропуск в цикле: таймер не трогаем, догон уйдет в следующий тик
+    после, и пропущенные не забивают LIMIT. en_espera — лист ожидания следующего ивента (funnel.en_lista_espera)."""
     try:
         rows = await _get_pool().fetch(
             "SELECT l.phone, l.funnel_stage, COALESCE(l.followup_sent_count, 0) AS followup_sent_count, "
             "       l.whatsapp_name, l.name, "
             # анкета-сигналы + звонок + теги → для стадийного выбора догона (funnel.followup_scenario_for)
             "       l.email, l.date_of_birth, l.country, l.desired_partner_age, l.videocall_at, l.tags, "
-            "       l.interest, l.is_single, l.age, l.profession, l.photo_received, l.videocall_event_id "
+            "       l.interest, l.is_single, l.age, l.profession, l.photo_received, l.videocall_event_id, "
+            # лист ожидания — любой, без даты объявления ивента: «te aviso» = догонами его не гоним (literal NULL)
+            f"       l.selected_service, {sql_en_espera('l', 'NULL')} AS en_espera "
             f"FROM leads l LEFT JOIN bot_whitelist w ON {_WL_JOIN} "
             "WHERE l.next_followup_at IS NOT NULL AND l.next_followup_at <= now() "
             "  AND l.mode = 'auto' AND COALESCE(l.do_not_contact, false) = false "
@@ -435,8 +443,10 @@ async def due_followups(no_followup_stages: list[str], max_followups: int,
             "  AND (l.last_inbound_at IS NULL OR l.last_inbound_at <= now() - make_interval(hours => $3)) "
             "  AND l.last_inbound_at >= now() - make_interval(days => $5) "
             "  AND w.phone IS NULL "
+            f"  AND {sql_sin_salientes_20h('l')} "
+            "  AND NOT ($6::boolean AND COALESCE(l.selected_service, '') = 'event') "
             "ORDER BY l.next_followup_at ASC LIMIT $4",
-            no_followup_stages, max_followups, quiet_hours, limit, max_silence_days,
+            no_followup_stages, max_followups, quiet_hours, limit, max_silence_days, bool(sin_audiencia_evento),
         )
     except Exception:
         logger.exception("due_followups failed")
@@ -649,10 +659,68 @@ async def mark_followup_sent(phone: str, next_followup_at) -> None:
         raise
 
 
+# ── Билет на ЭТОТ ивент, лист ожидания, «писали за 20 часов» (аудит рассылок 2026-12-11) ──
+# Фрагменты SQL для рассылок планировщика. a — алиас leads; fecha/desde — ИМЕНА параметров ('$3'), не значения.
+# fecha — дата текущего ивента 'ГГГГ-ММ-ДД' (везде как $N::text, в дату — уже в SQL; пусто/мусор не передавать —
+# только валидная дата или None), desde — timestamptz «когда объявлен ивент» (memory.evento_desde, может быть NULL).
+
+def _fecha_iso(v) -> str | None:
+    """Дата ивента для SQL-параметра: только 'ГГГГ-ММ-ДД', иначе None ('' в ::date уронил бы весь запрос)."""
+    try:
+        return datetime.strptime((v or "").strip(), "%Y-%m-%d").date().isoformat()
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
+def sql_boleto_evento(a: str, fecha: str, desde: str) -> str:
+    """Условие «у лида билет именно на текущий ивент» (никогда не NULL — годится под NOT).
+
+    Стадия «Купил билет» сама по себе — нет: ее никто не сбрасывает, и покупатель ноябрьского ивента в декабре
+    получал тексты оплатившего («cómo te fue ayer?» про ивент, на который не покупал) и выпадал из «после звонка».
+    Билет на этот ивент — любое из (как memory.boleto_del_evento_actual у ответов бота, плюс сделки и гости):
+      - сделка «Ивент» «купил» с датой этого ивента (подтверждение оплаты пишет дату — actions._deal_paid);
+      - сделка «Ивент» «купил» без даты (итог звонка, перенос в CRM), закрытая после объявления ивента;
+      - в списке гостей этого ивента «оплатил» / «пришел» (extra_data.event_guests[дата]);
+      - стадия «Купил билет» поставлена после объявления ивента или с датой этого ивента в meta."""
+    return (
+        f"(EXISTS (SELECT 1 FROM deals bd WHERE bd.lead_phone = {a}.phone AND bd.product = 'event' "
+        f"AND bd.status = 'won' AND (bd.event_date = ({fecha}::text)::date "
+        f"OR (bd.event_date IS NULL AND bd.closed_at >= {desde}::timestamptz))) "
+        f"OR COALESCE({a}.extra_data->'event_guests'->({fecha}::text)->>'status' IN ('paid', 'attended'), false) "
+        f"OR (COALESCE({a}.funnel_stage, '') = 'event_attended' AND EXISTS (SELECT 1 FROM funnel_events bf "
+        f"WHERE bf.lead_phone = {a}.phone AND bf.to_stage = 'event_attended' "
+        f"AND (bf.meta->>'event_date' = {fecha}::text OR bf.changed_at >= {desde}::timestamptz))))"
+    )
+
+
+def sql_en_espera(a: str, desde: str) -> str:
+    """Условие «лид в листе ожидания следующего ивента» (никогда не NULL). После «no puedo» бот обещает «te apunto
+    para el siguiente evento y te aviso con tiempo» — продавать ему текущий ивент нельзя.
+      - сделка «Ивент» в «Следующий ивент» (deferred), поставленная после объявления текущего ивента (desde). Раньше —
+        ждал как раз этого ивента («te aviso en cuanto tengamos la próxima fecha»): рассылка этого ивента и есть
+        обещанное «aviso». desde = NULL (неизвестно или передан литерал NULL) — любая deferred-сделка;
+      - флаг rag_estado.espera_siguiente_evento (режим agente): даты у него нет, поэтому навсегда — так же он
+        действует и на приглашение на звонок (agente.invitar_evento)."""
+    return (
+        f"(EXISTS (SELECT 1 FROM deals ed WHERE ed.lead_phone = {a}.phone AND ed.product = 'event' "
+        f"AND ed.status = 'deferred' AND ({desde}::timestamptz IS NULL OR ed.stage_changed_at IS NULL "
+        f"OR ed.stage_changed_at >= {desde}::timestamptz)) "
+        f"OR COALESCE({a}.rag_estado->>'espera_siguiente_evento', '') = 'true')"
+    )
+
+
+def sql_sin_salientes_20h(a: str = "l") -> str:
+    """Условие «за 20 часов лиду ничего не уходило» (бот или человек) — как у своих фоллоу апов (cfu_candidates).
+    Догоны и «после звонка» не шлем вдогонку другой рассылке/разговору; таймер не сбрасываем — уйдет позже."""
+    return (f"NOT EXISTS (SELECT 1 FROM messages s20 WHERE s20.lead_phone = {a}.phone "
+            "AND s20.direction = 'outbound' AND s20.created_at > now() - interval '20 hours')")
+
+
 async def event_recipients(exclude_stages: list[str], kind: str, event_date: str,
                            limit: int = 30,
                            exclude_phones: frozenset[str] = frozenset(),
-                           only_stages: list[str] | None = None) -> list[dict]:
+                           only_paid: bool = False,
+                           desde: datetime | None = None) -> list[dict]:
     """Кому слать напоминания об ивенте: selected_service='event', mode='auto',
     не do_not_contact, стадия не в exclude_stages, НЕ в whitelist (клиенты агентства
     исключаются полностью — их ведёт Аня напрямую), и это напоминание (kind+event_date)
@@ -670,13 +738,19 @@ async def event_recipients(exclude_stages: list[str], kind: str, event_date: str
     sent=0, а лиды после 30-го никогда не попадали в выборку вообще. Теперь дедуп —
     в SQL (NOT EXISTS), LIMIT реально означает «следующие N ещё не отправленных»;
     ORDER BY для детерминированности порядка между тиками.
-    mode='auto' — не пишем тем, кого Аня ведёт вручную (/takeover). funnel_stage —
-    для выбора шаблона в день ивента (оплатившие событие/члены → без ссылки, остальные
-    → со ссылкой).
-    only_stages — если задан, только эти стадии (check-in после ивента — только оплатившим)."""
+    mode='auto' — не пишем тем, кого Аня ведёт вручную (/takeover).
+    Выбор шаблона (2026-12-11, раньше — по одной стадии, а ее никто не сбрасывает после ивента):
+    pagado — клиент агентства или билет именно на этот ивент (sql_boleto_evento) → без ссылки;
+    pago_avisado — написал «ya pagué» по этому ивенту и ждет подтверждения (main._payment_reply) → билет ему
+    тоже не продаем. Лист ожидания следующего ивента (sql_en_espera) не получает ничего.
+    Ждущих проверки фото/Instagram НЕ исключаем: владелица 2026-11-27 — «ссылка пусть отправляется, пусть
+    покупают» (tests/test_red_social_revision_2026_11_27.py).
+    only_paid — только pagado (check-in после ивента). desde — когда объявлен ивент (memory.evento_desde)."""
+    pagado = f"(COALESCE(l.funnel_stage, '') = 'client_agency' OR {sql_boleto_evento('l', '$3', '$7')})"
     try:
         rows = await _get_pool().fetch(
-            "SELECT l.phone, l.whatsapp_name, l.name, l.funnel_stage "
+            f"SELECT l.phone, l.whatsapp_name, l.name, l.funnel_stage, {pagado} AS pagado, "
+            "COALESCE(l.extra_data->'pago_avisado'->>'event_date' = $3::text, false) AS pago_avisado "
             f"FROM leads l LEFT JOIN bot_whitelist w ON {_WL_JOIN} "
             "WHERE l.selected_service = 'event' "
             "  AND l.mode = 'auto' "
@@ -684,14 +758,15 @@ async def event_recipients(exclude_stages: list[str], kind: str, event_date: str
             "  AND l.funnel_stage <> ALL($1::text[]) "
             "  AND w.phone IS NULL "
             "  AND NOT EXISTS (SELECT 1 FROM events e WHERE e.lead_phone = l.phone "
-            "                  AND e.event_type = $2 AND e.meta->>'event_date' = $3) "
+            "                  AND e.event_type = $2 AND e.meta->>'event_date' = $3::text) "
             f"  AND {sql_canonical('l.phone')} <> ALL($5::text[]) "
-            "  AND ($6::text[] IS NULL OR l.funnel_stage = ANY($6::text[])) "
+            f"  AND NOT {sql_en_espera('l', '$7')} "
+            f"  AND (NOT $6::boolean OR {pagado}) "
             "ORDER BY l.created_at "
             "LIMIT $4",
             exclude_stages, kind, event_date, limit,
             [c for c in (canonical_phone(p) for p in exclude_phones) if c],
-            list(only_stages) if only_stages else None,
+            bool(only_paid), desde,
         )
     except Exception:
         logger.exception("event_recipients failed: kind=%s event_date=%s", kind, event_date)
@@ -1002,13 +1077,16 @@ async def upcoming_booked_calls(since) -> list[dict]:
 
 async def move_videocall(phone: str, start, event_id: str, old_at) -> bool:
     """Звонок передвинули в календаре: новое время; утреннее напоминание и подтверждение — заново.
+    Перенос на сегодня (по Мехико) — как запись в тот же день (set_videocall_booking): считаем, что уже напомнили,
+    иначе через пару минут после переноса уходило «buenos dias! tenemos una llamada hoy», а подтвердившему утром —
+    второе такое же. На другой день — напоминание заново (NULL).
     Только если бронь та же, что видела сверка (бот мог ее только что поменять). True — обновили."""
     try:
         row = await _get_pool().fetchrow(
-            "UPDATE leads SET videocall_at = $2, videocall_reminded_at = NULL, "
+            "UPDATE leads SET videocall_at = $2, videocall_reminded_at = CASE WHEN $5::boolean THEN now() END, "
             "extra_data = COALESCE(extra_data, '{}'::jsonb) - 'call_confirm', updated_at = now() "
             "WHERE phone = $1 AND videocall_event_id = $3 AND videocall_at = $4 RETURNING phone",
-            phone, start, event_id, old_at)
+            phone, start, event_id, old_at, sin_recordatorio_hoy(start))
     except Exception:
         logger.exception("move_videocall failed: phone=%s", phone)
         raise
@@ -3483,7 +3561,7 @@ async def cfu_candidates(rule_id: str, interest: str, stages: list[str], trigger
             return int(await _get_pool().fetchval("SELECT count(*) " + sql_from + " AND $6::int >= 0",
                                                   *args, 0, ex) or 0)
         rows = await _get_pool().fetch(
-            "SELECT l.phone, l.name, l.whatsapp_name, l.interest, l.funnel_stage " + sql_from
+            "SELECT l.phone, l.name, l.whatsapp_name, l.interest, l.funnel_stage, l.selected_service " + sql_from
             + " ORDER BY l.last_inbound_at NULLS LAST LIMIT $6::int", *args, int(limit), ex)
     except Exception:
         logger.exception("cfu_candidates failed: rule=%s", rule_id)
@@ -3515,25 +3593,51 @@ async def cfu_stats() -> dict[str, dict]:
     return {r["id"]: {"total": int(r["total"]), "week": int(r["week"])} for r in rows}
 
 
-async def deals_esperando_pago() -> list[dict]:
-    """Ивент: был звонок, ждет оплаты (сделка event в proposal) — для напоминаний через 2 и 5 дней (tras_llamada)."""
+async def deals_esperando_pago(event_date: str | None = None, desde: datetime | None = None) -> list[dict]:
+    """Ивент: был звонок, ждет оплаты (сделка event в proposal) — для напоминаний через 2 и 5 дней (tras_llamada).
+
+    event_date — дата текущего ивента, desde — когда он объявлен (memory.evento_desde). Не шлем «оплати» (2026-12-11):
+    - купившему билет на ЭТОТ ивент (sql_boleto_evento) или после этого звонка (сделка «купил» позже). Раньше
+      исключали по стадии «Купил билет» — и покупатель прошлого ивента не получал напоминаний о новом;
+    - написавшему «ya pagué» по этому ивенту (extra_data.pago_avisado, ставит main._payment_reply): бот ответил
+      «Ahora lo confirmo y te escribo», ждет подтверждения. Прежняя проверка extra_data.rag_estado.ya_hecho была
+      мертвой: rag_estado — отдельная колонка, и ya_hecho в ней не хранится;
+    - если за 20 часов лиду уже что-то уходило (sql_sin_salientes_20h) — напоминание уйдет на следующем тике.
+    Срок давности и «тот же ивент» (d.event_date) проверяет tras_llamada.run."""
+    fecha = _fecha_iso(event_date)
     try:
         rows = await _get_pool().fetch(
-            "SELECT d.id, d.lead_phone AS phone, d.stage_changed_at, COALESCE(l.name, l.whatsapp_name) AS name, "
-            "l.extra_data FROM deals d JOIN leads l ON l.phone = d.lead_phone "
+            "SELECT d.id, d.lead_phone AS phone, d.stage_changed_at, d.event_date, "
+            "COALESCE(l.name, l.whatsapp_name) AS name, l.extra_data, l.selected_service, l.mode "
+            "FROM deals d JOIN leads l ON l.phone = d.lead_phone "
             "WHERE d.product = 'event' AND d.status = 'proposal' AND d.stage_changed_at IS NOT NULL "
             "AND COALESCE(l.do_not_contact, false) = false "
             "AND NOT EXISTS (SELECT 1 FROM bot_whitelist w WHERE w.phone = l.phone) "
-            # уже купил (другой записью «Ивент» или этап «Купил билет») — «оплати» не шлем (ревью 2026-12-07)
-            "AND COALESCE(l.funnel_stage, '') <> 'event_attended' "
+            # уже купил (другой записью «Ивент» после звонка или билет на этот ивент) — «оплати» не шлем
             "AND NOT EXISTS (SELECT 1 FROM deals w2 WHERE w2.lead_phone = l.phone AND w2.product = 'event' "
             "AND w2.status = 'won' AND w2.closed_at >= d.stage_changed_at) "
-            "AND COALESCE(l.extra_data->'rag_estado'->'ya_hecho'->>'boleto_comprado', '') = '' "
-            "AND l.phone LIKE 'tg\\_%' ORDER BY d.stage_changed_at")
+            f"AND NOT {sql_boleto_evento('l', '$1', '$2')} "
+            "AND NOT COALESCE(l.extra_data->'pago_avisado'->>'event_date' = $1::text, false) "
+            f"AND {sql_sin_salientes_20h('l')} "
+            "AND l.phone LIKE 'tg\\_%' ORDER BY d.stage_changed_at", fecha, desde)
     except Exception:
         logger.exception("deals_esperando_pago failed")
         raise
     return [dict(r) for r in rows]
+
+
+async def marcar_pago_avisado(phone: str, event_date: str | None) -> None:
+    """Лид написал «ya pagué» / прислал чек, бот ответил «Ahora lo confirmo y te escribo» → extra_data.pago_avisado
+    = {at, event_date}. До подтверждения оплаты рассылки (после звонка, T-1, день ивента) не продают ему билет этого
+    ивента. В истории это видно только по тексту ответа (memory.ya_hecho.pago_avisado) — планировщику нужна отметка."""
+    try:
+        await _get_pool().execute(
+            "UPDATE leads SET extra_data = COALESCE(extra_data, '{}'::jsonb) || jsonb_build_object('pago_avisado', "
+            "jsonb_build_object('at', now()::text, 'event_date', $2::text)), updated_at = now() WHERE phone = $1",
+            phone, _fecha_iso(event_date))
+    except Exception:
+        logger.exception("marcar_pago_avisado failed: phone=%s", phone)
+        raise
 
 
 async def marcar_tras_llamada(phone: str, deal_id: str, dia: int) -> None:

@@ -236,10 +236,11 @@ class TestRunEventReminders:
         """T-1 (владелица 2026-11-29): напоминание всем, фото прошлых ивентов только неоплатившим."""
         monkeypatch.setattr(db, "get_settings", AsyncMock(return_value=_event_settings()))
         monkeypatch.setattr(db, "get_scenario_template", AsyncMock(return_value="mañana [event_time]"))
+        # «оплатил» решает SQL (pagado: билет на этот ивент / клиент агентства), не одна стадия (2026-12-11)
         monkeypatch.setattr(db, "event_recipients", AsyncMock(return_value=[
-            {"phone": "wa_paid", "whatsapp_name": None, "name": None, "funnel_stage": "event_attended"},
-            {"phone": "wa_client", "whatsapp_name": None, "name": None, "funnel_stage": "client_agency"},
-            {"phone": "wa_unpaid", "whatsapp_name": None, "name": None, "funnel_stage": "qualified"}]))
+            {"phone": "wa_paid", "whatsapp_name": None, "name": None, "funnel_stage": "event_attended", "pagado": True},
+            {"phone": "wa_client", "whatsapp_name": None, "name": None, "funnel_stage": "client_agency", "pagado": True},
+            {"phone": "wa_unpaid", "whatsapp_name": None, "name": None, "funnel_stage": "qualified", "pagado": False}]))
         monkeypatch.setattr(db, "event_reminder_sent", AsyncMock(return_value=False))
         monkeypatch.setattr(db, "log_event_reminder", AsyncMock())
         monkeypatch.setattr(scheduler, "_lead_pause", AsyncMock())
@@ -288,7 +289,8 @@ class TestRunEventReminders:
         monkeypatch.setattr(db, "get_scenario_template", AsyncMock(side_effect=tmpl))
         monkeypatch.setattr(db, "event_recipients",
                             AsyncMock(return_value=[{"phone": "wa_2", "whatsapp_name": None,
-                                                     "name": None, "funnel_stage": "event_attended"}]))
+                                                     "name": None, "funnel_stage": "event_attended",
+                                                     "pagado": True}]))
         monkeypatch.setattr(db, "event_reminder_sent", AsyncMock(return_value=False))
         monkeypatch.setattr(db, "log_event_reminder", AsyncMock())
         send = AsyncMock(); monkeypatch.setattr(sender, "send", send)
@@ -601,7 +603,7 @@ class TestPastEventNoReminders:
         monkeypatch.setattr(db, "get_settings", AsyncMock(return_value={
             "event_active": "1", "event_date": "2026-10-14"}))
         await scheduler.run_event_reminders(now=_noon_cdmx(date(2026, 10, 15)))
-        assert sorted(recips.call_args.kwargs["only_stages"]) == sorted(scheduler.PAID_STAGES)
+        assert recips.call_args.kwargs["only_paid"] is True     # билет на этот ивент, не одна стадия (2026-12-11)
         photos.assert_not_awaited()
 
 
