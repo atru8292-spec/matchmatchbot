@@ -1040,7 +1040,7 @@ def descripcion_evento(lead: dict, mem: dict, ruta: str, settings: dict) -> list
     ya = mem.get("ya_hecho") or {}
     if ruta != "evento" or not interes.evento_vigente(settings) or not ya.get("presentacion"):
         return []
-    if any((x or "").strip().startswith(guion_evento.TARJETA_INICIO) for x in rag._salientes(mem)):
+    if any(guion_evento.TARJETA_INICIO in (x or "") for x in rag._salientes(mem)):
         return []          # карточка ивента уже была (сценарий Риты) — описание не вставляем перед «gracias por las fotos!»
     out = [agente.render(b, settings) for b in rag._desc_evento(mem, mem.get("by_id") or {})]
     return [b.strip() for b in out if b and b.strip()]

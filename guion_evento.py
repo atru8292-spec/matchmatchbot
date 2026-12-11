@@ -87,7 +87,7 @@ def _es_tarjeta(x: str | None) -> bool:
     """Карточка ивента или её вопрос. С 2026-12-10 между ними видео, и вопрос может не уйти (лид написал, пока шло
     видео) — карточку узнаём и по её началу."""
     t = (x or "").strip()
-    return t.endswith(CARD_Q) or t.startswith(TARJETA_INICIO)
+    return t.endswith(CARD_Q) or TARJETA_INICIO in t          # карточка может идти после описания ивента
 
 
 def _dicho(salientes: list[str], texto: str) -> bool:
@@ -137,7 +137,9 @@ def paso(lead: dict, texto: str, salientes: list[str], settings: dict, boton_eve
 
     if boton_evento and not any(_es_tarjeta(x) for x in salientes) and not empezado:
         if vigente:
-            return {"mensajes": [DESCRIPCION] + tarjeta(settings), "teclado": "si", "espera": False}
+            # описание и карточка — одним сообщением (Арина 2026-12-11), видео и «¿Quieres ir?» — после
+            card = tarjeta(settings)
+            return {"mensajes": [f"{DESCRIPCION}\n\n{card[0]}"] + card[1:], "teclado": "si", "espera": False}
         return {"mensajes": [SIN_FECHA] + _pedir(lead), "teclado": None, "espera": True}
 
     if pregunta_lead:

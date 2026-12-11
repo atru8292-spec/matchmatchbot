@@ -83,8 +83,10 @@ async def test_photo_without_ticket_link_thanks_then_call(monkeypatch):
 async def test_event_button_card_then_video_then_question(monkeypatch):
     d, g = _dlg(monkeypatch, {})
     res = await d.say(kb.INTEREST_LABELS[0])
-    assert res["messages"][0] == guion_evento.DESCRIPCION                    # сначала что за ивент
-    assert res["messages"][1].startswith("El evento sería:")
+    assert res["messages"] == [res["messages"][0]] and res["messages"][0].startswith(guion_evento.DESCRIPCION)
+    assert "\n\nEl evento sería:\n🗓️ " in res["messages"][0]                 # описание и карточка — одно сообщение
+    import sender
+    assert all(i in sender.un_emoji(res["messages"])[0] for i in ("🗓", "💸", "📍"))   # значки не режутся
     assert res["after_media"] == [guion_evento.CARD_Q]           # вопрос с «Sí» — после видео
     assert res.get("send_event_video") and res.get("tg_keyboard") == "si"
 

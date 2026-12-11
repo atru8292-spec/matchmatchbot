@@ -604,7 +604,7 @@ def un_emoji(bubbles: list) -> list:
         if not isinstance(b, str):
             out.append(b)
             continue
-        if b.startswith(CARD_HEAD):
+        if CARD_HEAD in b:                        # и после описания ивента в том же сообщении (2026-12-11)
             out.append(b)                         # карточка ивента (guion_evento): 🗓️ 💸 📍 — значки, не смайлики
             continue
         if b.startswith(SALUDO_HEAD) and not visto:
