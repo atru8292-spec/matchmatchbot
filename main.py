@@ -624,6 +624,14 @@ async def _payment_reply(phone: str, lead: dict, *, posible: bool, detalle: str 
     except Exception as e:
         logger.exception("оплата: алерт не ушёл [%s]", phone)
         await escalation.notify_error("main._payment_reply.alert", repr(e), phone)
+    # Отметка «сказал, что оплатил» по текущему ивенту (2026-12-11): до подтверждения оплаты рассылки (после звонка,
+    # T-1, день ивента) не продают ему билет. Ставим и при сбое ответа ниже — он все равно написал, что оплатил.
+    try:
+        fecha = (await db.get_settings(["event_date"])).get("event_date")
+        await db.marcar_pago_avisado(phone, fecha)
+    except Exception as e:
+        logger.exception("оплата: отметка pago_avisado не записалась [%s]", phone)
+        await escalation.notify_error("main._payment_reply.marca", repr(e), phone)
     try:
         await sender.send(phone, [pago_recibo.ACK])
     except Exception as e:

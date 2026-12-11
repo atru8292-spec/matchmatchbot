@@ -1502,7 +1502,8 @@ class TestDueFollowups:
         # страховка: не слать активному лиду (last_inbound_at свежее тихого окна)
         assert "last_inbound_at" in sql
         assert "make_interval(days => $5)" in sql  # защита от залпа: давние молчуны не догоняются
-        assert params == [["lost", "rejected"], 3, 24, 50, 21]
+        assert "interval '20 hours'" in sql        # за 20 часов лиду уже писали — не догоняем (2026-12-11)
+        assert params == [["lost", "rejected"], 3, 24, 50, 21, False]
 
     async def test_returns_dicts(self, pool):
         pool.fetch.return_value = [{"phone": "wa_1", "funnel_stage": "qualified",
@@ -1531,16 +1532,15 @@ class TestEventRecipients:
         assert "ORDER BY" in sql              # детерминированный порядок между тиками
         assert "NOT EXISTS" in sql            # дедуп уже отправленных — в самом SQL
         assert "<> ALL($5" in sql             # тестовые/bypass-номера исключены (по канону)
-        assert params == [["lost", "rejected"], "remind_1d", "2026-08-15", 30, [], None]
+        assert params == [["lost", "rejected"], "remind_1d", "2026-08-15", 30, [], False, None]
 
-    async def test_only_stages_filter(self, pool):
-        """only_stages (check-in после ивента) → фильтр по стадиям в SQL."""
+    async def test_only_paid_filter(self, pool):
+        """only_paid (check-in после ивента) → только с билетом на этот ивент / клиенты (2026-12-11)."""
         pool.fetch.return_value = []
-        await db.event_recipients([], "checkin_morning", "2026-10-14",
-                                  only_stages=["client_agency", "event_attended"])
+        await db.event_recipients([], "checkin_morning", "2026-10-14", only_paid=True)
         sql, *params = pool.fetch.call_args.args
-        assert "ANY($6" in sql
-        assert params[-1] == ["client_agency", "event_attended"]
+        assert "NOT $6::boolean OR" in sql
+        assert params[5] is True
 
     async def test_exclude_phones_passed_through(self, pool):
         """Тестовые номера (bypass) не должны попадать в реальную рассылку."""

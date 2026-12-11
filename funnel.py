@@ -85,6 +85,16 @@ def anketa_ready_to_save(lead: dict) -> bool:
     return anketa_complete(lead) and lead.get("funnel_stage") == "videocall_set"
 
 
+def en_lista_espera(lead: dict) -> bool:
+    """Лид в листе ожидания следующего ивента: бот сказал «te apunto para el siguiente evento y te aviso» (сделка
+    «Ивент» в «Следующий ивент» — en_espera из db.due_followups, или флаг rag_estado.espera_siguiente_evento).
+    Такого догонами не гоним (2026-12-11): ждет следующего ивента, его новое сообщение снова взведет таймер."""
+    if lead.get("en_espera"):
+        return True
+    estado = lead.get("rag_estado")
+    return isinstance(estado, dict) and estado.get("espera_siguiente_evento") is True
+
+
 def followup_scenario_for(lead: dict) -> int | None:
     """Какой сценарий-догон слать по состоянию лида (стадийная логика, не слепая лестница).
 
@@ -99,7 +109,10 @@ def followup_scenario_for(lead: dict) -> int | None:
     - ранний молчун (new/qualifying/photo_pending — ещё НЕ прошёл квалификацию) → #36
       «sigues soltero y buscando algo serio?» + мягкий опт-аут — тут это уместно, это
       реально то, что ещё не выяснили
+    - лист ожидания следующего ивента → None (en_lista_espera, 2026-12-11)
     """
+    if en_lista_espera(lead):
+        return None
     if "old_base" in (lead.get("tags") or []):
         return 38
     if lead.get("funnel_stage") == "videocall_set":
@@ -139,7 +152,11 @@ def followup_tg(lead: dict) -> int | str | None:
     - данные есть, фото нет → «solo me faltan tus fotos»
     - данные и фото есть, звонка нет → «agendamos una videollamada?» (лиду ивента — короткий звонок перед ивентом)
     - узнал цену (pitched) → ивент: «cada evento es diferente… todavía estás a tiempo»; иначе №59 (её «perfiles
-      de nuevas mujeres… video llamada»)"""
+      de nuevas mujeres… video llamada»)
+    - лист ожидания следующего ивента («no puedo» → «te apunto para el siguiente evento») → None: «todavía estás a
+      tiempo de apartar tu lugar» ему — противоречие (en_lista_espera, 2026-12-11)"""
+    if en_lista_espera(lead):
+        return None
     if lead.get("funnel_stage") == "videocall_set" or lead.get("videocall_at") or lead.get("videocall_event_id"):
         return None
     if lead.get("is_single") is False:
@@ -160,8 +177,10 @@ def followup_tg(lead: dict) -> int | str | None:
     return FU_LLAMADA_EVENTO if evento else FU_LLAMADA
 
 
-# Напоминания об ивенте НЕ шлём тем, кто уже в этих стадиях (отказ/не подошёл).
-EVENT_REMINDER_EXCLUDE_STAGES: tuple[str, ...] = ("lost", "rejected")
+# Напоминания об ивенте НЕ шлём тем, кто уже в этих стадиях (отказ/не подошёл/«no me interesa»).
+# nurture (2026-12-11): ставят сценарии №10/№17 («no me interesa», низкий доход) и «suerte» — ссылку на билет и фото
+# такому не шлем. Лист ожидания следующего ивента (сделка deferred) — отдельно, в db.event_recipients.
+EVENT_REMINDER_EXCLUDE_STAGES: tuple[str, ...] = ("lost", "rejected", "nurture")
 
 
 def stage_label(code: str | None) -> str:

@@ -16,7 +16,8 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import date
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import knowledge
 import sender
@@ -81,6 +82,60 @@ def evento_vigente(settings: dict, hoy: date | None = None) -> bool:
     if d is None:
         return True
     return d >= (hoy or date.fromisoformat(knowledge.today_cdmx()))
+
+
+# ── Время начала ивента и дни напоминаний (аудит рассылок 2026-12-11) ──
+CDMX = ZoneInfo("America/Mexico_City")
+# Время в CRM — свободный текст: «8:30 PM», «20:30», «8pm», «8:30 p. m.», «20 hrs». Час, минуты, am/pm или «h/hrs».
+_HORA_RE = re.compile(r"(?<!\d)(\d{1,2})(?:\s*[:.]\s*(\d{2}))?(?!\d)\s*(?:([ap])\.?\s?m\b\.?|(h|hrs?|horas)\b)?",
+                      re.IGNORECASE)
+
+
+def hora_inicio(settings: dict) -> time | None:
+    """Час начала ивента: event_start (форма ивента в CRM), иначе event_time (/set_event). Не разобрали — None.
+
+    Без am/pm час 1–11 считаем вечерним (ивенты вечерние: «8:30» = 20:30). Ошибка в эту сторону — отсечка позже,
+    то есть как было до 2026-12-11, а не обрыв напоминаний с утра."""
+    raw = ((settings or {}).get("event_start") or (settings or {}).get("event_time") or "").strip()
+    for m in _HORA_RE.finditer(raw):
+        h, mins, ampm, hrs = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower(), m.group(4)
+        if m.group(2) is None and not ampm and not hrs:
+            continue                       # одно число без минут и без am/pm — не время
+        if h > 23 or mins > 59 or (ampm and not 1 <= h <= 12):
+            continue
+        if ampm:
+            h = h % 12 + (12 if ampm == "p" else 0)
+        elif 1 <= h <= 11:
+            h += 12
+        return time(h, mins)
+    return None
+
+
+def inicio_evento(settings: dict) -> datetime | None:
+    """Начало ивента (дата + час, по Мехико) или None, если даты или времени нет / не разобрали."""
+    d = sender._iso_date((settings or {}).get("event_date") or "")
+    hora = hora_inicio(settings)
+    if d is None or hora is None:
+        return None
+    return datetime.combine(d, hora, tzinfo=CDMX)
+
+
+def evento_empezado(settings: dict, now: datetime) -> bool:
+    """Ивент уже начался (по Мехико): «hoy… todavía estás a tiempo… [ссылка]» после начала не шлём.
+    Даты или времени начала нет / не разобрали — False (как раньше: отсечки нет)."""
+    inicio = inicio_evento(settings)
+    return inicio is not None and now >= inicio
+
+
+def dia_de_recordatorio(settings: dict, hoy: date) -> bool:
+    """Сегодня (по Мехико) уходит напоминание об ивенте — за день (T-1) или в день ивента.
+
+    В эти два дня напоминание — единственное проактивное сообщение аудитории ивента: догоны и «после звонка» ей
+    не шлем (в один тик 10:05 лиду пришли догон, «после звонка» и T-1 с фото — одно и то же три раза)."""
+    if (settings or {}).get("event_active") != "1":
+        return False
+    d = sender._iso_date((settings or {}).get("event_date") or "")
+    return d is not None and hoy in (d - timedelta(days=1), d)
 
 
 def render_evento(text: str, settings: dict) -> str | None:

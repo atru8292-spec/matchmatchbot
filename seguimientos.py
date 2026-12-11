@@ -22,6 +22,7 @@ from zoneinfo import ZoneInfo
 import db
 import escalation
 import funnel
+import interes
 import sender
 import tg_channel
 
@@ -188,11 +189,26 @@ def _window_open(now: datetime) -> bool:
     return HOUR_FROM <= now.astimezone(CDMX).hour < HOUR_TO
 
 
+async def _dia_de_recordatorio(now: datetime) -> bool:
+    """Сегодня T-1 или день ивента (interes.dia_de_recordatorio). Настройки не прочитались — считаем, что да."""
+    try:
+        s = await db.get_settings(["event_active", "event_date"])
+    except Exception:
+        logger.exception("seguimientos: настройки ивента не прочитались — аудиторию ивента сегодня пропускаю")
+        return True
+    return interes.dia_de_recordatorio(s, now.astimezone(CDMX).date())
+
+
 async def run(now: datetime | None = None) -> int:
-    """Шаг планировщика: разослать включенные свои фоллоу апы. Вернуть, сколько ушло."""
+    """Шаг планировщика: разослать включенные свои фоллоу апы. Вернуть, сколько ушло.
+
+    За день до ивента и в день ивента аудитории ивента (selected_service='event') не шлем — ей уходит напоминание
+    об ивенте, одно сообщение вместо двух (как догоны и «после звонка», 2026-12-11). Отметку не ставим: правило уйдет
+    ему после ивента, если еще подходит."""
     now = now or datetime.now(timezone.utc)
     if not _window_open(now):
         return 0
+    dia_evento = await _dia_de_recordatorio(now)
     done = 0
     touched: set[str] = set()                 # одному лиду за тик не больше одного своего фоллоу апа
     for rule in [r for r in await get_rules() if r.get("enabled")]:
@@ -205,6 +221,8 @@ async def run(now: datetime | None = None) -> int:
             continue
         for lead in leads:
             if lead["phone"] in touched:
+                continue
+            if dia_evento and lead.get("selected_service") == "event":
                 continue
             try:
                 if await send_to_lead(lead, rule):

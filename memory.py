@@ -662,6 +662,12 @@ async def _evento_desde() -> datetime | None:
     return max(dates) if dates else None
 
 
+async def evento_desde() -> datetime | None:
+    """Когда объявлен текущий ивент — та же граница «прошлый / текущий ивент», что у ответов бота (для рассылок
+    планировщика: купил ли билет именно на этот ивент, в листе ожидания ли он для этого ивента). Сбой — None."""
+    return await _evento_desde()
+
+
 def _live(raw) -> datetime | None:
     if not raw:
         return None

@@ -6,6 +6,14 @@ in 5 days, 1 day before the event»). За день до ивента — обы
 все равно уходит; ответ лида приходит команде алертом «Лид написал, отвечаешь ты». Только Telegram, не клиентам и не
 «не писать», пока ивент впереди, с 10 до 20 по Мехико, каждое один раз. Опоздали (сервер лежал) — только последнее.
 Тексты — вкладка «Фоллоу апы» (textos_auto: ev_tras_llamada_2 / ev_tras_llamada_5).
+
+Аудит рассылок 2026-12-11 — не шлем:
+- звонку старше MAX_EDAD (сделка «ждет оплаты» с 20 октября получила «¿te animas a venir al evento del 12 de
+  diciembre?» через 52 дня, когда включили новый ивент) и звонку про другой ивент (d.event_date, если записана);
+- купившему билет на этот ивент, написавшему «ya pagué» (ждет подтверждения), и если за 20 часов лиду уже что-то
+  уходило (db.deals_esperando_pago);
+- за день до ивента и в день ивента — аудитории ивента: ей уходит напоминание (scheduler), одно сообщение, а не три;
+- в день ивента после его начала — «aquí apartas tu lugar» уже не к месту.
 """
 from __future__ import annotations
 
@@ -17,6 +25,7 @@ from zoneinfo import ZoneInfo
 import db
 import escalation
 import interes
+import memory
 import sender
 import textos_auto
 
@@ -25,6 +34,10 @@ logger = logging.getLogger("matchmatch.tras_llamada")
 CDMX = ZoneInfo("America/Mexico_City")
 DIAS = (5, 2)                      # от позднего к раннему: опоздали — только последнее
 HOUR_FROM, HOUR_TO = 10, 20
+# Срок давности звонка: последнее напоминание — на 5-й день; 14 дней — это 5 дней и запас на простой сервера
+# (опоздали — уходит только последнее). Звонок старше — из прошлого цикла ивентов: «después de nuestra llamada»
+# через месяц звучит нелепо, а ивент мог смениться (2026-12-11).
+MAX_EDAD = timedelta(days=14)
 
 
 def _enviados(extra, deal_id) -> dict:
@@ -47,15 +60,27 @@ async def run(now: datetime | None = None) -> int:
     now = now or datetime.now(timezone.utc)
     if not HOUR_FROM <= now.astimezone(CDMX).hour < HOUR_TO:
         return 0
-    s = await db.get_settings(["event_active", "event_date"])
-    if not interes.evento_vigente(s, now.astimezone(CDMX).date()):
+    s = await db.get_settings(["event_active", "event_date", "event_start", "event_time"])
+    hoy = now.astimezone(CDMX).date()
+    if not interes.evento_vigente(s, hoy):
         return 0
+    if interes.evento_empezado(s, now):
+        return 0                       # ивент уже идет — «aquí apartas tu lugar» не шлем
+    dia_evento = interes.dia_de_recordatorio(s, hoy)
+    fecha = (s.get("event_date") or "").strip()
     done = 0
-    for r in await db.deals_esperando_pago():
+    for r in await db.deals_esperando_pago(fecha, await memory.evento_desde()):
         try:
             desde = r["stage_changed_at"]
             if desde.tzinfo is None:
                 desde = desde.replace(tzinfo=timezone.utc)
+            if now - desde > MAX_EDAD:
+                continue               # звонок из прошлого цикла — не напоминаем
+            ev = r.get("event_date")
+            if ev and fecha and str(ev) != fecha:
+                continue               # звонок был про другой ивент
+            if dia_evento and r.get("selected_service") == "event" and r.get("mode") == "auto":
+                continue               # сегодня ему уходит напоминание об ивенте (scheduler) — его хватит
             enviados = _enviados(r.get("extra_data"), r["id"])
             dia = next((d for d in DIAS if now - desde >= timedelta(days=d)), None)
             if dia is None or str(dia) in enviados or (dia == 2 and "5" in enviados):
