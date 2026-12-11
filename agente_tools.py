@@ -1541,15 +1541,22 @@ def datos_tras_si(texto: str, lead: dict) -> dict:
     t = guion_evento.SI_INICIO_RE.sub("", re.sub(r"\[[^\]]*\]", " ", texto or ""), count=1)
     partes = [p.strip(" .!¡,-") for p in re.split(r"[,;\n]+|\.\s+|\s+y\s+(?=[a-záéíóúñ])", t) if p.strip(" .!¡,-")]
     out: dict = {}
-    nums = [int(n) for n in _EDAD_SUELTA_RE.findall(t)]
-    if len(nums) == 1 and rag.MIN_AGE <= nums[0] <= rag.MAX_AGE and not lead.get("age"):
-        out["age"] = nums[0]
+    # возраст — отдельный кусок «35» / «tengo 35» / «35 años»; «el 28 puedo» — дата, не возраст (ревью 2026-12-11)
+    edades = [int(m.group(1)) for p in partes
+              if (m := re.fullmatch(r"(?:tengo\s+)?(\d{2})(?:\s+a[nñ]os)?", p, re.IGNORECASE))]
+    if len(edades) == 1 and rag.MIN_AGE <= edades[0] <= rag.MAX_AGE and not lead.get("age"):
+        out["age"] = edades[0]
+    # профессия — только рядом с возрастом (явная анкета «sí, 35, abogado») и не слова согласия («me interesa mucho»)
     resto = [p for p in partes if not _NUM_RE.search(p)]
-    if resto and not lead.get("profession"):
+    if out.get("age") and resto and not lead.get("profession"):
         prof = _PREFIJO_PROF_RE.sub("", resto[-1]).strip(" ,.")
-        if _parece_profesion(prof):
+        if _parece_profesion(prof) and not _INTERES_RE.search(prof):
             out["profession"] = prof
     return out
+
+
+_INTERES_RE = re.compile(r"\b(?:interes|gust|encant|quiero|vamos|voy|ir|estar[eé]|claro|ah[ií]|mucho|gracias)\w*",
+                         re.IGNORECASE)
 
 
 def edad_suelta(texto: str, mem: dict) -> int | None:
@@ -1616,7 +1623,7 @@ def tras_numero(lead: dict, mem: dict) -> list[str] | None:
 _PROMESA_ESPERA_RE = re.compile(
     r"\bte\s+(?:aviso|escribo|apunto|anoto)\b.{0,40}\b(?:pr[oó]xim|siguiente)|"
     r"\b(?:pr[oó]xim[oa]|siguiente)\s+(?:evento|fecha)\b.{0,40}\bte\s+(?:aviso|escribo)\b|"
-    r"\bte\s+(?:apunto|anoto)\s+(?:en\s+la\s+lista|para\s+(?:el|la))\b", re.IGNORECASE)
+    r"\bte\s+(?:apunto|anoto)\s+en\s+la\s+lista\s+de\s+espera\b", re.IGNORECASE)
 _PROMESA_LINK_RE = re.compile(r"\bte\s+(?:mando|env[ií]o|paso|comparto)\s+(?:el|la|tu)?\s*(?:link|enlace|liga)\b",
                               re.IGNORECASE)
 _PROMESA_DATO_RE = re.compile(r"\bd[eé]jame\s+(?:confirmarlo|confirmar|checarlo|revisarlo|preguntar)\b.{0,30}"
@@ -1633,7 +1640,8 @@ def promesas(t: "Turno", mensajes: list, result: dict, user_text: str) -> None:
     if t.ruta == "evento" and any(_PROMESA_ESPERA_RE.search(m) for m in textos):
         result["lista_espera"] = True
     if not t.link and any(_PROMESA_LINK_RE.search(m) for m in textos) \
-            and (t.reserva or t._lead_q().get("videocall_event_id")):
+            and not any(rag._URL_RE.search(m) for m in textos) \
+            and (t.reserva or t._lead_q().get("videocall_event_id")):      # ссылка (на билет) в ответе есть — не алерт
         result["agenda_alerta"] = ALERTA_LINK
     if not result.get("sin_respuesta") and any(_PROMESA_DATO_RE.search(m) for m in textos) and (user_text or "").strip():
         result["sin_respuesta"] = [re.sub(r"\[[^\]]*\]", " ", user_text).strip()[:200]]
@@ -2882,8 +2890,16 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         burb = sin_venta(t, burb)
     # сценарий Риты в процессе (карточка без «Sí», её вопрос или фото): шаг кодом и номер не добавляем, ответ кончается
     # её вопросом (аудит 2026-12-11)
-    pend = guion_evento.pendiente(lead_turno, rag._salientes(mem)) \
-        if is_tg(lead.get("phone") or "") and ruta == "evento" and not t.reserva and not t.link else None
+    pend = guion_evento.pendiente({**lead_turno, **(t.datos or {})}, rag._salientes(mem)) \
+        if is_tg(lead.get("phone") or "") and ruta == "evento" and not t.reserva and not t.link and not es_charla \
+        else None
+    if pend:
+        # её вопрос заново — только если он спросил своё (вопрос «¿cuánto cuesta?» посреди анкеты) или прошлым ходом
+        # мы его не задавали, и не больше двух ходов подряд (ревью 2026-12-11: «prefiero no decir» — тот же вопрос
+        # каждый ход бесконечно)
+        previos = [any(pend in x for x in turno) for turno in (_turnos_bot(mem) or [])[:2]]
+        if (previos[:1] == [True] and not agente.has_q(texto)) or previos == [True, True]:
+            pend = None
     if burb and not t.respuesta_lista and not es_charla and not pend:
         try:
             falta_p = await paso_que_falta(t, list(saludo or []) + burb)
@@ -2934,7 +2950,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         # её 🤍 — только если в прошлом ответе смайлика не было (смайлики не подряд)
         mensajes.append(rag._EMOJI_RE.sub("", PIDE_WHATSAPP).strip() if emoji_reciente(mem) else PIDE_WHATSAPP)
         meta.setdefault("notas", []).append("whatsapp: pedido por código")
-    if pend and mensajes and not t.respuesta_lista:
+    if pend and mensajes and not t.respuesta_lista and not es_charla:
         # её вопрос — последним; свои вопросы модели о данных рядом с ним не шлем (их заменит её вопрос)
         mensajes = [m for m in (rag._drop_sentences(m, lambda x: _pide_datos(x, set(_DATOS)))
                                 if isinstance(m, str) and m != pend else m for m in mensajes)

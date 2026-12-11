@@ -39,12 +39,6 @@ ICONOS = ("🗓", "💸", "📍")         # значки карточки — н
 # Начало «да» на «¿Quieres ir?» («sí, 35, abogado» — «да» и данные). Само «да» — только из слов-согласий (es_si)
 SI_INICIO_RE = re.compile(r"^\W*(?:s[ií]+|claro|va|dale|ok(?:ay|ey)?|me\s+interesa|quiero(?:\s+ir)?|por\s+supuesto|"
                           r"me\s+late|obvio|de\s+una|perfecto)\b", re.IGNORECASE)
-_SI_PALABRAS = {"si", "sí", "sii", "siii", "sip", "claro", "va", "dale", "ok", "okay", "okey", "me", "interesa", "quiero",
-                "ir", "por", "supuesto", "late", "obvio", "de", "una", "perfecto", "que", "super", "súper", "genial",
-                "vale", "sale", "seguro", "encanta", "voy", "yo", "también", "tambien", "porfa", "favor", "excelente"}
-_SI_NUCLEO = {"si", "sí", "sii", "siii", "sip", "claro", "va", "dale", "ok", "okay", "okey", "interesa", "quiero",
-              "supuesto", "late", "obvio", "perfecto", "super", "súper", "genial", "vale", "sale", "seguro", "encanta",
-              "voy", "excelente"}
 # Отказ от ДАТЫ, а не любое «no puedo» (аудит 2026-12-11: «no me queda claro», «no puedo abrir el video» уводили в лист
 # ожидания, и на этот ивент его больше не звали)
 _NO_PUEDO_RE = re.compile(
@@ -55,14 +49,30 @@ _NO_PUEDO_RE = re.compile(
     r"\bestoy\s+(?:de\s+viaje|fuera\s+de\s+(?:la\s+ciudad|m[eé]xico))\b", re.IGNORECASE)
 
 
+_NO_SI = {"no", "pero", "saber", "más", "mas", "info", "información", "informacion", "déjame", "dejame", "deja", "ver",
+          "después", "despues", "luego", "primero", "pensar", "pienso", "checo", "checar", "reviso", "revisar", "aviso",
+          "cuánto", "cuanto", "dónde", "donde", "cuándo", "cuando", "precio", "video", "nunca", "tampoco", "difícil",
+          "dificil", "duda", "dudas", "quizás", "quizas", "tal", "vez", "creo"}
+_SI_FUERTE = {"si", "sí", "sii", "siii", "sip", "claro", "quiero", "interesa", "encanta", "voy", "vamos", "gustaría",
+              "gustaria", "estaré", "estare", "supuesto", "obvio", "late"}
+
+
 def es_si(texto: str) -> bool:
-    """«Да» на «¿Quieres ir?»: только слова согласия («sí», «claro que sí», «sí, me interesa», «👍»). «Claro que no»,
-    «quiero saber más», «ok gracias», «va, déjame ver» — не «да», отвечает модель (аудит 2026-12-11)."""
+    """«Да» на «¿Quieres ir?»: начинается с согласия («sí», «claro», «va», «👍»), короткое, без цифр и вопроса, без
+    отказа и сомнения («claro que no», «quiero saber más», «va, déjame ver» — не «да», аудит 2026-12-11). «Ok gracias»
+    без сильного «да» — вежливость, не «да». «Sí me interesa mucho», «sí, vamos», «sí me gustaría ir» — «да»."""
     t = (texto or "").strip().lower()
     if t in ("👍", "👌", "🙌") or t == SI.lower():
         return True
     palabras = re.findall(r"[a-záéíóúñü]+", t)
-    return bool(palabras) and all(p in _SI_PALABRAS for p in palabras) and any(p in _SI_NUCLEO for p in palabras)
+    if not palabras or "?" in t or "¿" in t or re.search(r"\d", t) or len(palabras) > 8 or not SI_INICIO_RE.match(t):
+        return False
+    if any(p in _NO_SI for p in palabras):
+        return False
+    if palabras[0] in ("ok", "okay", "okey", "va", "dale", "sale", "vale") and "gracias" in palabras \
+            and not any(p in _SI_FUERTE for p in palabras):
+        return False
+    return True
 
 
 def fecha(settings: dict) -> str:

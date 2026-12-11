@@ -179,7 +179,8 @@ def test_not_yes_not_waitlist_goes_to_model(t):
     assert guion_evento.paso({}, t, sal, {**AJ, **ENERO}, False) is None, t
 
 
-@pytest.mark.parametrize("t", ["Sí", "si", "sí, me interesa", "claro que sí", "va", "👍", "sí quiero ir", "dale"])
+@pytest.mark.parametrize("t", ["Sí", "si", "sí, me interesa", "claro que sí", "va", "👍", "sí quiero ir", "dale",
+                               "sí me interesa mucho", "sí, vamos", "sí me gustaría ir", "sí gracias", "sí, ahí estaré"])
 def test_card_yes(t):
     assert guion_evento.es_si(t), t
 
@@ -278,3 +279,45 @@ async def test_no_phone_ask_while_offer_pending(monkeypatch):
     await d.say("", photo=True)
     t = all_text(await d.say("¿cuánto dura la llamada?"))
     assert not any(kb.asks_phone(x) for x in t), t
+
+
+# ── ревью 2026-12-11 ──
+
+@pytest.mark.parametrize("t", ["sí, me interesa mucho", "sí, el 28 puedo", "sí, ahí estaré", "sí me gustaría ir"])
+def test_yes_words_are_not_data(t):
+    assert at.datos_tras_si(t, {}) == {}, t
+
+
+@pytest.mark.asyncio
+async def test_non_answer_does_not_loop_same_question(monkeypatch):
+    d, g = _dlg(monkeypatch, guion={"prefiero": [fin(["claro, sin problema"])]})
+    _tarjeta(d)
+    d._add("lead", "Sí")
+    d._add("anna", f"{guion_evento.INTRO} ¿Eres soltero?")
+    d._add("lead", "si")
+    d._add("anna", "¿Tu edad?")
+    d._add("lead", "35")
+    d._add("anna", "¿A qué te dedicas?")
+    d.lead.update({"is_single": True, "age": 35})
+    t = all_text(await d.say("prefiero no decir"))
+    assert "¿A qué te dedicas?" not in t and "profession" not in d.lead, t
+
+
+@pytest.mark.asyncio
+async def test_not_interested_on_card_no_pressure(monkeypatch):
+    d, g = _dlg(monkeypatch, guion={"no me interesa": [fin(["entiendo, sin problema 🤍"])]})
+    _tarjeta(d)
+    r = await d.say("no me interesa")
+    assert guion_evento.CARD_Q not in all_text(r) and r.get("tg_keyboard") != "si", all_text(r)
+
+
+def test_invite_to_current_event_is_not_waitlist():
+    r = {}
+    at.promesas(_T(), ["te apunto para el evento del martes 13"], r, "quiero ir")
+    assert not r.get("lista_espera")
+
+
+def test_ticket_link_is_not_call_link_promise():
+    r = {}
+    at.promesas(_T(lead={"videocall_event_id": "ev1"}), ["te mando el link: https://x.mx/boleto"], r, "y el boleto?")
+    assert "agenda_alerta" not in r
