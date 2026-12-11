@@ -110,3 +110,56 @@ def test_sent_text_with_filled_link_is_recognized():
         assert "invitacion_evento" in at._textos_enviados(mem)
     finally:
         rag._salientes = orig
+
+
+# ── номер — не «да» на час звонка (тест Арины 2026-12-11) ──
+
+@pytest.mark.asyncio
+async def test_offer_turn_does_not_also_ask_number(monkeypatch):
+    """Предложение часа и «y me pasas tu número?» — не в одном ответе: он ответит только номером."""
+    d, g = _dlg(monkeypatch, {})
+    _hasta_fotos(d)
+    t = all_text(await d.say("", photo=True))
+    assert any("breve video llamada" in x for x in t)
+    assert not any(kb.asks_phone(x) for x in t)
+
+
+@pytest.mark.asyncio
+async def test_number_after_offer_reoffers_same_hour_not_booked(monkeypatch):
+    d, g = _dlg(monkeypatch, {})
+    _hasta_fotos(d)
+    oferta = all_text(await d.say("", photo=True))
+    r = await d.say("[compartió su número: +525512345678]")
+    t = all_text(r)
+    assert len(t) == 1 and t[0].startswith("gracias! ¿Te queda bien entonces el ")
+    assert "confirmo" not in t[0] and not agenda_stub.Calendario.ultimo.created
+    cuando = t[0].split("entonces el ", 1)[1].split(",")[0]
+    assert any(cuando in x for x in oferta)                       # тот же час, что предлагали
+    r2 = await d.say("sí")
+    assert agenda_stub.Calendario.ultimo.created, all_text(r2)    # «да» — записываем
+
+
+def test_confirmation_with_offered_hour_is_not_an_offer(monkeypatch):
+    """«te confirmo la videollamada el <предложенный час>» без reservar — защита ловит, хоть день и час те же."""
+    from tests.test_rita_2026_12_02 import HOY_10
+    import agenda as ag
+    monkeypatch.setattr(ag, "ahora", lambda: HOY_10)
+    lead = {"interest": "event", "is_single": True, "age": 35, "profession": "abogado", "photo_received": True}
+    t = at.Turno(dict(lead), {"prior": []}, "[compartió su número: +525512345678]", "evento", AJ, [], None)
+    slot = HOY_10.replace(hour=11)
+    t.slots, t.textos_slot = [slot], [ag.OFERTA_EVENTO.format(cuando=ag.cuando_es(slot))]
+    b = f"gracias! te confirmo la videollamada el {ag.cuando_es(slot)}. nos vemos por aquí."
+    assert any("sin reservar" in n for n in at.revisar(t, [b], {}))
+    assert not any("sin reservar" in n for n in at.revisar(t, [t.textos_slot[0]], {}))   # само предложение — можно
+
+
+@pytest.mark.asyncio
+async def test_no_old_event_description_after_card(monkeypatch):
+    """Карточка была — перед «gracias por las fotos!» старое описание ивента не идет (тест Арины 2026-12-11)."""
+    d, g = _dlg(monkeypatch, {})
+    _hasta_fotos(d)
+    t = all_text(await d.say("", photo=True))
+    assert t[0] == at.GRACIAS_FOTOS_EVENTO
+    assert at.descripcion_evento(d.lead, {"ya_hecho": {"presentacion": True}, "prior": [
+        {"direction": "outbound", "sender": "anna", "text": guion_evento.tarjeta({**AJ, **ENERO})[0]}]},
+        "evento", {**AJ, **ENERO}) == []

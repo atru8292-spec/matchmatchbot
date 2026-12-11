@@ -1040,6 +1040,8 @@ def descripcion_evento(lead: dict, mem: dict, ruta: str, settings: dict) -> list
     ya = mem.get("ya_hecho") or {}
     if ruta != "evento" or not interes.evento_vigente(settings) or not ya.get("presentacion"):
         return []
+    if any((x or "").strip().startswith(guion_evento.TARJETA_INICIO) for x in rag._salientes(mem)):
+        return []          # карточка ивента уже была (сценарий Риты) — описание не вставляем перед «gracias por las fotos!»
     out = [agente.render(b, settings) for b in rag._desc_evento(mem, mem.get("by_id") or {})]
     return [b.strip() for b in out if b and b.strip()]
 
@@ -1552,6 +1554,24 @@ def separado(texto: str) -> str | None:
     return m.group(0).lower() if m and not _NO_ESTADO_RE.search(t) else None
 
 
+# кнопка «поделиться номером» (tg_channel): это не ответ на вопрос про звонок
+_NUMERO_RE = re.compile(r"^\s*\[compartió su número: [^\]]*\]\s*$")
+
+
+def tras_numero(lead: dict, mem: dict) -> list[str] | None:
+    """Лид поделился номером, а час из прошлого ответа еще не принял: спасибо и тот же час еще раз, без модели. Номер —
+    не «да»: звонок записываем только на его согласие (тест Арины 2026-12-11: модель написала «te confirmo la
+    videollamada», а звонка не было). Часа в прошлом ответе нет или он прошел — None (дальше как раньше)."""
+    if lead.get("videocall_event_id"):
+        return None
+    ahora = agenda.ahora()
+    for m in reversed((_turnos_bot(mem) or [[]])[0]):
+        dt = agenda.ofrecido(m, ahora)
+        if dt and dt > ahora:
+            return [f"gracias! {agenda.reoferta_texto(dt)}"]
+    return None
+
+
 def _turnos_bot(mem: dict) -> list[list[str]]:
     """Ответы бота (и Ани, и приветствие) между сообщениями лида, последний — первым."""
     turnos: list[list[str]] = []
@@ -1674,7 +1694,10 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
     agendado = bool(t._lead_q().get("videocall_event_id"))
     if not t.reserva:
         prom = [x for b in burbujas for x in (rag._sentences(b) or [b])
-                if _promete(_sin_hora_evento(x, t), t) and not _es_oferta(x, t) and not sobre_evento(x)]
+                if _promete(_sin_hora_evento(x, t), t) and (not _es_oferta(x, t) or _HECHO_RE.search(x))
+                and not sobre_evento(x)]
+        # «te confirmo la videollamada el viernes 11… a las 11:00» — день и час предложенные, но это подтверждение, а не
+        # предложение: без reservar нельзя (тест Арины 2026-12-11: номер приняли за «да», звонок не записан)
         if agendado:      # записан — «nos vemos el martes 😊» можно; новый час или «ya quedó» без reservar — нет
             prom = [x for x in prom if (_HORA_TXT_RE.search(x) and not _hora_agendada(x, t)) or _CAMBIO_RE.search(x)]
         if prom:
@@ -2628,6 +2651,11 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     # с «Sí» тут рвалась: «Sí» уходил в ветку подбора, вопросы Риты не шли, ссылку на билет «both» не дает.
     # Её фраза про оба (дата ивента, если есть) и вопросы подбора; дальше звонок, где Аня расскажет и про ивент
     # Нажал второй раз, звонок уже записан или шага нет (все собрано) — общий путь, фразу не повторяем (ревью)
+    if is_tg(lead.get("phone") or "") and _NUMERO_RE.match(texto):
+        reoferta = tras_numero(lead_turno, mem)
+        if reoferta:
+            return rag._result(reoferta, extracted=rag.con_datos({}, mem),
+                               rag_meta={**meta, "fuentes": ["tras_numero"], "literal": True})
     if is_tg(lead.get("phone") or "") and ya.get("presentacion") and texto.strip() == tg_keyboards.INTEREST_LABELS[2] \
             and not lead_turno.get("videocall_event_id") and not agente._dijo(mem, guion_evento.AMBOS_INICIO):
         siguiente = agente.siguiente_suyo(lead_turno, mem, texto, "servicio", bool(mem["datos_turno"]))
@@ -2788,7 +2816,10 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     if mensajes and not es_saludo and not es_charla and not t.link and not _DESPIDE_RE.search(texto) \
             and _whatsapp(lead, mem, texto, rama).get("pidelo_ahora") \
             and not any(tg_keyboards.asks_phone(m) for m in mensajes if isinstance(m, str)) \
-            and sum(1 for m in mensajes if isinstance(m, str) and "?" in m) < 2:
+            and sum(1 for m in mensajes if isinstance(m, str) and "?" in m) < 2 \
+            and not any(isinstance(m, str) and agenda.ofrecido(m, agenda.ahora()) for m in mensajes):
+        # с предложением часа номер не спрашиваем (тест Арины 2026-12-11): он ответил только номером, а «да» на час не
+        # сказал; номер спросим следующим ходом (pidelo_ahora останется)
         # не больше двух вопросов за ход (аудит 2026-11-26): уже два — номер в следующий ход (pidelo_ahora останется)
         # не на прощании / «не интересно» и не когда звонок уже записан и данные отправлены
         # номер лида из Telegram — обязательно (решение владелицы 2026-11-26: «лида надо запомнить»):
