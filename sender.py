@@ -594,6 +594,8 @@ _EMOJI_SEND_RE = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF]\uFE0F?(?:[\U00
 
 
 CARD_HEAD = "El evento sería:"     # guion_evento.tarjeta
+SALUDO_HEAD = "Hola! Soy Anna, fundadora de Match Match Agency"   # приветствие greeting_hola (2026-12-11)
+SALUDO_MAX_EMOJI = 2
 
 
 def un_emoji(bubbles: list) -> list:
@@ -604,6 +606,18 @@ def un_emoji(bubbles: list) -> list:
             continue
         if b.startswith(CARD_HEAD):
             out.append(b)                         # карточка ивента (guion_evento): 🗓️ 💸 📍 — значки, не смайлики
+            continue
+        if b.startswith(SALUDO_HEAD) and not visto:
+            # приветствие Ани одним сообщением (2026-12-11, Арина): до двух смайликов, дальше в ответе — ни одного
+            n = 0
+
+            def keep_two(m):
+                nonlocal n
+                n += 1
+                return m.group(0) if n <= SALUDO_MAX_EMOJI else ""
+            nb = _EMOJI_SEND_RE.sub(keep_two, b)
+            out.append(re.sub(r"[ \t]{2,}", " ", nb).replace(" \n", "\n").strip() if nb != b else b)
+            visto = visto or n > 0
             continue
         def keep_first(m):
             nonlocal visto
