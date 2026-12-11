@@ -706,8 +706,17 @@ def sql_en_espera(a: str, desde: str) -> str:
         f"AND ed.status = 'deferred' AND ({desde}::timestamptz IS NULL OR ed.stage_changed_at IS NULL "
         f"OR ed.stage_changed_at >= {desde}::timestamptz)) "
         f"OR (COALESCE({a}.rag_estado->>'espera_siguiente_evento', '') = 'true' "
-        f"AND COALESCE(({a}.rag_estado->>'espera_desde')::timestamptz >= {desde}::timestamptz, false)))"
+        f"AND ({desde}::timestamptz IS NULL "
+        f"OR COALESCE(({a}.rag_estado->>'espera_desde')::timestamptz >= {desde}::timestamptz, false))))"
     )
+
+
+def sql_pago_avisado(a: str, fecha: str) -> str:
+    """«ya pagué» по этому ивенту за последние 48 часов (main._payment_reply). Не подтвердили за 48 часов — отметка не
+    действует, ему снова продаем билет: ложное «ya pagué» не должно выкинуть его из продажи навсегда (ревью
+    2026-12-11). Подтвердили — он и так «оплатил» (sql_boleto_evento)."""
+    return (f"COALESCE({a}.extra_data->'pago_avisado'->>'event_date' = {fecha}::text "
+            f"AND ({a}.extra_data->'pago_avisado'->>'at')::timestamptz > now() - interval '48 hours', false)")
 
 
 def sql_sin_salientes_20h(a: str = "l") -> str:
@@ -751,7 +760,7 @@ async def event_recipients(exclude_stages: list[str], kind: str, event_date: str
     try:
         rows = await _get_pool().fetch(
             f"SELECT l.phone, l.whatsapp_name, l.name, l.funnel_stage, {pagado} AS pagado, "
-            "COALESCE(l.extra_data->'pago_avisado'->>'event_date' = $3::text, false) AS pago_avisado "
+            f"{sql_pago_avisado('l', '$3')} AS pago_avisado "
             f"FROM leads l LEFT JOIN bot_whitelist w ON {_WL_JOIN} "
             "WHERE l.selected_service = 'event' "
             "  AND l.mode = 'auto' "
@@ -3618,7 +3627,9 @@ async def deals_esperando_pago(event_date: str | None = None, desde: datetime | 
             "AND NOT EXISTS (SELECT 1 FROM deals w2 WHERE w2.lead_phone = l.phone AND w2.product = 'event' "
             "AND w2.status = 'won' AND w2.closed_at >= d.stage_changed_at) "
             f"AND NOT {sql_boleto_evento('l', '$1', '$2')} "
-            "AND NOT COALESCE(l.extra_data->'pago_avisado'->>'event_date' = $1::text, false) "
+            f"AND NOT {sql_pago_avisado('l', '$1')} "
+            # «no puedo» после звонка — лист ожидания, «¿te animas a venir?» не шлем (ревью 2026-12-11)
+            f"AND NOT {sql_en_espera('l', '$2')} "
             f"AND {sql_sin_salientes_20h('l')} "
             "AND l.phone LIKE 'tg\\_%' ORDER BY d.stage_changed_at", fecha, desde)
     except Exception:

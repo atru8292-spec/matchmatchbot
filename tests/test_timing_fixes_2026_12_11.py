@@ -409,7 +409,9 @@ async def test_tras_llamada_query_skips_said_paid_and_dead_check_gone(pool):
     await db.deals_esperando_pago("2026-12-12", DESDE)
     sql = pool.fetch.await_args.args[0]
     assert "extra_data->'rag_estado'" not in sql               # мертвая проверка: rag_estado — своя колонка
-    assert "NOT COALESCE(l.extra_data->'pago_avisado'->>'event_date' = $1::text, false)" in sql
+    assert "NOT COALESCE(l.extra_data->'pago_avisado'->>'event_date' = $1::text" in sql
+    assert "interval '48 hours'" in sql                                   # ложное «ya pagué» не навсегда
+    assert "rag_estado->>'espera_siguiente_evento'" in sql and "ed.status = 'deferred'" in sql   # лист ожидания
 
 
 async def test_event_recipients_select_pago_avisado(pool):
@@ -444,3 +446,9 @@ async def test_tras_llamada_other_event_not_sent(tl):
     assert await tras_llamada.run(hoy) == 0
     tl["rows"][0]["event_date"] = date(2026, 12, 12)
     assert await tras_llamada.run(hoy) == 1
+
+
+def test_waitlist_flag_without_announcement_date_counts_for_followups():
+    """В догонах (desde = NULL) флаг листа ожидания действует и без даты (ревью 2026-12-11)."""
+    sql = db.sql_en_espera("l", "NULL")
+    assert "NULL::timestamptz IS NULL OR COALESCE((l.rag_estado->>'espera_desde')" in sql
