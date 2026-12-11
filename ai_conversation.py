@@ -4578,8 +4578,9 @@ async def _generate_core(lead: dict, user_text: str, prompt: str, cost: Cost, me
     if mem.get("pago_en_evento"):
         context["pago_en_evento"] = (
             "El cliente pregunta si puede pagar en el evento (en la puerta, en efectivo). Contesta directo, "
-            "en 1 o 2 frases cortas, con la ficha event_pay_onsite: no se puede pagar en el evento, el "
-            "registro y el pago se hacen antes en la página del boleto. Pon el link del boleto con [event_link].")
+            "en 1 o 2 frases cortas, con la ficha event_pay_onsite: no se puede pagar en el evento, el pago se "
+            "hace antes, por transferencia o en OXXO o Walmart con código QR. Pon el link del evento con "
+            "[event_link]: ahí están los datos para pagar.")
     if agencia:
         context["rama"] = "agencia"
         if mem.get("no_responder"):
