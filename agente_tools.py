@@ -73,7 +73,7 @@ def _textos() -> dict[str, list[str]]:
         # «дорого» / «подорожало?» / «нет денег» про ивент — по её перепискам (разбор 2026-11-26, ок владелицы)
         # без «ah ok ok»: так Аня отвечала про подбор, на «дорого» про ивент — сразу что входит (владелица 2026-11-26)
         "caro_evento": ["te entiendo. en el boleto vienen la bebida de bienvenida y las botanas, y conoces en "
-                        "persona a 30 mujeres eslavas solteras que buscan algo serio, todas en una noche"],
+                        "persona hasta 40 mujeres eslavas solteras que buscan algo serio, todas en una noche"],
         "precio_subio": ["el precio original es [event_price_old] MXN, pero ahorita esta en [precio_plano]"],
         "sin_dinero": ["uff que lastima. si cambia algo, aqui estoy"],
         # её ответ на «фото девушек заранее?» для ивента — дословно из её переписки (опечатки исправлены, 2026-11-26);

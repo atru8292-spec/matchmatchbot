@@ -103,7 +103,7 @@
 
 **Текст (es):**
 
-> Van 30 mujeres eslavas solteras y 30 hombres solteros.
+> Van hasta 40 mujeres eslavas solteras y 30 hombres solteros.
 
 **Перевод:** Будут 30 славянок и 30 мужчин, все холостые.
 
@@ -398,7 +398,7 @@
 
 **Текст (es):**
 
-> En el evento puedes platicar con cada una de las 30 mujeres. Si te da pena acercarte, nosotros mismos te presentamos. En la agencia ya llevamos más de 180 parejas formadas.
+> En el evento van hasta 40 mujeres y puedes platicar con cada una. Si te da pena acercarte, nosotros mismos te presentamos. En la agencia ya llevamos más de 180 parejas formadas.
 
 **Перевод:** На ивенте можно поговорить с каждой из 30 девушек. Если стесняешься подойти — мы сами познакомим. В агентстве уже больше 180 пар.
 
@@ -961,7 +961,7 @@
 
 **Текст (es):**
 
-> Te entiendo 🤍 Mira, no es solo una entrada: es una noche para conocer en persona a 30 mujeres solteras y platicar con cada una de ellas. Si te da pena acercarte, nosotros mismos te presentamos. Y en la agencia ya llevamos más de 180 parejas formadas.
+> Te entiendo 🤍 Mira, no es solo una entrada: es una noche para conocer en persona hasta 40 mujeres solteras y platicar con cada una de ellas. Si te da pena acercarte, nosotros mismos te presentamos. Y en la agencia ya llevamos más de 180 parejas formadas.
 
 **Перевод:** Понимаю 🤍 Это не просто билет: это вечер, чтобы лично познакомиться с 30 свободными девушками и поговорить с каждой; если стесняешься подойти, мы сами познакомим; в агентстве уже больше 180 пар.
 
@@ -1368,7 +1368,7 @@
 
 - **Лид:** ¿cuántas personas van?
 - **Плохо:** Se llama Slavic-Latino Connect Night: es una noche especial… El precio es de 6000 MXN… Aquí está el enlace…
-- **Хорошо:** Van 30 mujeres eslavas solteras y 30 hombres solteros.
+- **Хорошо:** Van hasta 40 mujeres eslavas solteras y 30 hombres solteros.
 - **Почему (для модели):** Responde solo lo que preguntó; el precio y el enlace no los pidió.
 - **Перевод:** «Сколько человек придёт?» Плохо: весь рассказ с ценой и ссылкой. Хорошо: «Будут 30 женщин и 30 мужчин, все одинокие.»
 

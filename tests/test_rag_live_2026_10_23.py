@@ -21,7 +21,7 @@ import ai_conversation as rag
 import knowledge
 from tests.test_rag_e2e import Dialog, all_text, model
 
-OBJ_TEXT = ("Te entiendo 🤍 Mira, no es solo una entrada: es una noche para conocer en persona a 30 "
+OBJ_TEXT = ("Te entiendo 🤍 Mira, no es solo una entrada: es una noche para conocer en persona hasta 40 "
             "mujeres solteras y platicar con cada una de ellas. Si te da pena acercarte, nosotros "
             "mismos te presentamos. Y en la agencia ya llevamos más de 180 parejas formadas.")
 AGE_PROF_Q = "¿Cuántos años tienes y a qué te dedicas?"

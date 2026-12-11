@@ -223,7 +223,7 @@ def test_site_facts_2026_10_21():
 
 def test_owner_autoreply_facts_2026_10_22():
     by_id = {r["id"]: r for r in RECORDS}
-    expect = {"event_attendees": "Van 30 mujeres eslavas solteras y 30 hombres solteros.",
+    expect = {"event_attendees": "Van hasta 40 mujeres eslavas solteras y 30 hombres solteros.",
               "event_women_profile": "Las mujeres son eslavas, educadas, viven en CDMX y buscan una relación seria.",
               "event_women_languages": "Las mujeres hablan español e inglés.",
               "event_men_profile": "Los hombres que asisten son solteros y respetan a las mujeres.",

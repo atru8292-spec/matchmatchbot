@@ -977,8 +977,8 @@ class TestVerifierFromSmoke:
         assert "CONVERSACION" not in self.payload
 
     @pytest.mark.parametrize("claim", [
-        "No incluye botanas.", "La entrada es gratis.", "Son 40 mujeres.", "Termina a la 1:00.",
-        "Van 40 mujeres y 40 hombres.", "Hay valet parking gratis.",
+        "No incluye botanas.", "La entrada es gratis.", "Son 50 mujeres.", "Termina a la 1:00.",
+        "Van 50 mujeres y 40 hombres.", "Hay valet parking gratis.",
         "Es el único evento así en América Latina.", "Puedes pagar en efectivo en OXXO.",
     ])
     async def test_inventions_kept_even_with_model_quote(self, monkeypatch, claim):
@@ -1263,7 +1263,7 @@ class TestVerifierReview2:
         assert claims
 
     @pytest.mark.parametrize("bubble", ["Puedes pagar en efectivo en OXXO.", "No incluye botanas.",
-                                        "Hay valet parking.", "Van 40 mujeres y 40 hombres.",
+                                        "Hay valet parking.", "Van 50 mujeres y 40 hombres.",
                                         "La entrada es gratis.", "Incluye cena."])
     async def test_backstop_when_model_lists_nothing(self, monkeypatch, bubble):
         assert await self._run(monkeypatch, [], [bubble]) == [bubble]
@@ -1462,7 +1462,7 @@ class TestLiveRun2Fixes:
     @pytest.mark.parametrize("texto", [
         "El evento empieza a las [event_start], pero no hay una hora fija de cierre: suele terminar "
         "cuando la mayoría ya se va.",
-        "Van 40 mujeres eslavas solteras y 40 hombres.",
+        "Van 50 mujeres eslavas solteras y 40 hombres.",
     ])
     async def test_correct_silences_kept(self, monkeypatch, texto):
         assert await self._verify(monkeypatch, texto)
@@ -1948,7 +1948,7 @@ class TestVerifierSmallTalkRun5:
             monkeypatch, "La verdad no le voy a ningún equipo, pero disfruto ver los partidos importantes.") == []
 
     @pytest.mark.parametrize("texto", [
-        "Van 40 mujeres y 40 hombres.", "La entrada es gratis.", "Termina a la medianoche.",
+        "Van 50 mujeres y 40 hombres.", "La entrada es gratis.", "Termina a la medianoche.",
         "Aquí te conseguimos pareja en una semana.", "El evento tiene barra libre.",
         "Las chicas son todas modelos."])
     async def test_domain_claims_still_checked(self, monkeypatch, texto):
@@ -2172,9 +2172,9 @@ class TestOwnerAutoreplyFacts:
                                  "Polanco, CDMX:")
 
     def test_attendees_answered_not_silent(self):
-        b, reason, _ = check(["Van 30 mujeres eslavas solteras y 30 hombres solteros."],
+        b, reason, _ = check(["Van hasta 40 mujeres eslavas solteras y 30 hombres solteros."],
                              user_text="¿cuántas personas van?", fichas=[BY_ID["event_attendees"]])
-        assert reason is None and b == ["Van 30 mujeres eslavas solteras y 30 hombres solteros."]
+        assert reason is None and b == ["Van hasta 40 mujeres eslavas solteras y 30 hombres solteros."]
 
     @pytest.mark.asyncio
     async def test_new_facts_verified(self, monkeypatch):
@@ -2183,7 +2183,7 @@ class TestOwnerAutoreplyFacts:
         async def chat(model, system, user, cost, **kw):
             return {"afirmaciones": []}
         monkeypatch.setattr(rag, "_chat", chat)
-        for text in ("Van 30 mujeres eslavas solteras y 30 hombres solteros.",
+        for text in ("Van hasta 40 mujeres eslavas solteras y 30 hombres solteros.",
                      "Las mujeres hablan español e inglés.",
                      "Todos van con la misma intención: conocer a alguien especial y construir una "
                      "relación seria."):
@@ -2248,7 +2248,7 @@ class TestReviewNumbers:
         # 4.1: склейка «evento número 30» + «3,000 mujeres» и запись услуги «15 mujeres»
         ("Van 15 mujeres al evento.", None),
         ("Van 15 mujeres al evento.", "te presento a 15 mujeres eslavas"),
-        ("Van 40 mujeres.", None),
+        ("Van 50 mujeres.", None),
         ("Al evento van 3,000 mujeres.", "Trabajo con más de 3,000 mujeres eslavas."),
         # 4.6: числа словами
         ("Van unas cuarenta mujeres.", None),
@@ -2258,7 +2258,7 @@ class TestReviewNumbers:
         assert await self._verify(monkeypatch, texto, respaldo) == [texto]
 
     async def test_attendees_only_from_event_attendees(self, monkeypatch):
-        text = "Van 30 mujeres eslavas solteras y 30 hombres solteros."
+        text = "Van hasta 40 mujeres eslavas solteras y 30 hombres solteros."
         assert await self._verify(monkeypatch, text) == []
         no_att = [r for r in self.RECS if r["id"] not in ("event_attendees",)]
 
@@ -2394,7 +2394,7 @@ async def test_service_payment_without_interest_goes_to_model(monkeypatch):
 @pytest.mark.asyncio
 async def test_purchase_plus_other_question_goes_to_model(monkeypatch):
     p = Pipe(monkeypatch, history=RUN2_BASE, lead_extra=CARLOS)
-    p.chat_replies = [reply(["Van 30 mujeres eslavas solteras y 30 hombres solteros."])] * 2   # + повторная попытка (2026-10-23)
+    p.chat_replies = [reply(["Van hasta 40 mujeres eslavas solteras y 30 hombres solteros."])] * 2   # + повторная попытка (2026-10-23)
     await rag.generate_reply(p.lead, RUN2_BASE, "¿Cómo pago? ¿Y cuántas mujeres van?")
     assert len(p.model_calls()) >= 1
 

@@ -22,7 +22,7 @@ import sender
 # Что за ивент — перед карточкой с датой и ценой (Арина 2026-12-11: «сначала кратко, что это, потом дата, цена»).
 # Факты из базы: event_name, event_what, event_attendees, event_owner_facts_2026_10_23, event_includes. Без смайликов
 DESCRIPCION = ("Es nuestra Slavic-Latino Connect Night: una noche para conocer en persona a mujeres eslavas solteras que "
-               "buscan una relación seria. Van 30 mujeres y 30 hombres, puedes platicar con cada una, y si te da pena "
+               "buscan una relación seria. Van hasta 40 mujeres y 30 hombres, puedes platicar con cada una, y si te da pena "
                "acercarte, nosotros te presentamos. Incluye bebida de bienvenida y botanas.")
 CARD_Q = "¿Quieres ir?"
 TARJETA_INICIO = "El evento sería:"
