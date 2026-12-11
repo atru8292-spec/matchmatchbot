@@ -36,10 +36,33 @@ NO_PUEDO = "Sin problema 🤍 te apunto para el siguiente evento y te aviso con 
 GRACIAS_ESPERA = "¡Gracias! Te aviso en cuanto tengamos la próxima fecha 🤍"
 ICONOS = ("🗓", "💸", "📍")         # значки карточки — не в счет «одно эмодзи на ответ» (sender.un_emoji)
 
-_SI_RE = re.compile(r"^\s*(?:s[ií]+|claro|va|dale|ok(?:ay)?|me\s+interesa|quiero(?:\s+ir)?|por\s+supuesto|"
-                    r"me\s+late|obvio|de\s+una|perfecto)\b", re.IGNORECASE)
-_NO_PUEDO_RE = re.compile(r"\bno\s+(?:puedo|podr[eé]|voy\s+a\s+poder|alcanzo|me\s+queda)\b|"
-                          r"\b(?:esa|esta)\s+fecha\s+no\b|\bno\s+estoy\s+en\s+(?:cdmx|m[eé]xico)\b", re.IGNORECASE)
+# Начало «да» на «¿Quieres ir?» («sí, 35, abogado» — «да» и данные). Само «да» — только из слов-согласий (es_si)
+SI_INICIO_RE = re.compile(r"^\W*(?:s[ií]+|claro|va|dale|ok(?:ay|ey)?|me\s+interesa|quiero(?:\s+ir)?|por\s+supuesto|"
+                          r"me\s+late|obvio|de\s+una|perfecto)\b", re.IGNORECASE)
+_SI_PALABRAS = {"si", "sí", "sii", "siii", "sip", "claro", "va", "dale", "ok", "okay", "okey", "me", "interesa", "quiero",
+                "ir", "por", "supuesto", "late", "obvio", "de", "una", "perfecto", "que", "super", "súper", "genial",
+                "vale", "sale", "seguro", "encanta", "voy", "yo", "también", "tambien", "porfa", "favor", "excelente"}
+_SI_NUCLEO = {"si", "sí", "sii", "siii", "sip", "claro", "va", "dale", "ok", "okay", "okey", "interesa", "quiero",
+              "supuesto", "late", "obvio", "perfecto", "super", "súper", "genial", "vale", "sale", "seguro", "encanta",
+              "voy", "excelente"}
+# Отказ от ДАТЫ, а не любое «no puedo» (аудит 2026-12-11: «no me queda claro», «no puedo abrir el video» уводили в лист
+# ожидания, и на этот ивент его больше не звали)
+_NO_PUEDO_RE = re.compile(
+    r"\bno\s+(?:puedo|podr[eé]|voy\s+a\s+poder|alcanzo|llego|creo\s+que\s+pueda)\s+(?:ir|asistir|llegar|ese\s+d[ií]a|"
+    r"esa\s+fecha|ese\s+mi[eé]rcoles|el\s+\d{1,2}|en\s+esa\s+fecha|en\s+enero|este\s+mes|esa\s+noche)\b|"
+    r"\bno\s+me\s+queda\s+(?:la\s+fecha|ese\s+d[ií]a|el\s+d[ií]a|bien\s+(?:la\s+fecha|ese\s+d[ií]a))\b|"
+    r"\b(?:esa|esta)\s+fecha\s+no\b|\bese\s+d[ií]a\s+no\b|\bno\s+estoy\s+en\s+(?:cdmx|m[eé]xico|la\s+ciudad)\b|"
+    r"\bestoy\s+(?:de\s+viaje|fuera\s+de\s+(?:la\s+ciudad|m[eé]xico))\b", re.IGNORECASE)
+
+
+def es_si(texto: str) -> bool:
+    """«Да» на «¿Quieres ir?»: только слова согласия («sí», «claro que sí», «sí, me interesa», «👍»). «Claro que no»,
+    «quiero saber más», «ok gracias», «va, déjame ver» — не «да», отвечает модель (аудит 2026-12-11)."""
+    t = (texto or "").strip().lower()
+    if t in ("👍", "👌", "🙌") or t == SI.lower():
+        return True
+    palabras = re.findall(r"[a-záéíóúñü]+", t)
+    return bool(palabras) and all(p in _SI_PALABRAS for p in palabras) and any(p in _SI_NUCLEO for p in palabras)
 
 
 def fecha(settings: dict) -> str:
@@ -88,6 +111,34 @@ def _es_tarjeta(x: str | None) -> bool:
     видео) — карточку узнаём и по её началу."""
     t = (x or "").strip()
     return t.endswith(CARD_Q) or TARJETA_INICIO in t          # карточка может идти после описания ивента
+
+
+def empezado(salientes: list[str]) -> bool:
+    """Анкета Риты началась (её «Súper!…», лист ожидания или «no puedo»)."""
+    return _dicho(salientes, INTRO) or _dicho(salientes, SIN_FECHA) or _dicho(salientes, NO_PUEDO)
+
+
+def tarjeta_pendiente(salientes: list[str]) -> bool:
+    """Карточка показана, ответа «Sí» ещё не было (анкета не началась)."""
+    return not empezado(salientes) and any(_es_tarjeta(x) for x in salientes[-6:])
+
+
+def pendiente(lead: dict, salientes: list[str]) -> str | None:
+    """Что сейчас ждём по сценарию Риты: «¿Quieres ir?» (карточка без ответа), её вопрос анкеты или фото. Ответ
+    модели в этот момент кончается этим вопросом, без своего шага и без номера (аудит 2026-12-11: вставки кода
+    вытесняли её вопрос, и ответ «35» не сохранялся, вопрос шёл 2–3 раза)."""
+    if lead.get("videocall_event_id") or lead.get("is_single") is False:
+        return None
+    if tarjeta_pendiente(salientes):
+        return CARD_Q
+    if not empezado(salientes):
+        return None
+    q = siguiente(lead)
+    if q:
+        return q
+    if not lead.get("photo_received") and _dicho(salientes, FOTOS):
+        return FOTOS
+    return None
 
 
 def _dicho(salientes: list[str], texto: str) -> bool:
@@ -149,7 +200,7 @@ def paso(lead: dict, texto: str, salientes: list[str], settings: dict, boton_eve
     if not empezado and any(_es_tarjeta(x) for x in salientes[-6:]):
         if _NO_PUEDO_RE.search(texto):
             return {"mensajes": [NO_PUEDO] + _pedir(lead), "teclado": None, "espera": True}
-        if _SI_RE.search(texto):
+        if es_si(texto):
             q = siguiente(lead)
             if q:
                 return {"mensajes": [f"{INTRO} {q}"], "teclado": None, "espera": False}

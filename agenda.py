@@ -31,6 +31,9 @@ logger = logging.getLogger("matchmatch.agenda")
 
 CDMX = booking.CDMX
 MIN_ADELANTO = timedelta(hours=2)     # предлагаем не раньше чем через 2 часа
+# записываем не ближе часа до начала: «sí» на вчерашнее предложение за 8 минут до звонка — новое время (аудит
+# 2026-12-11). Час, а не два: на свежее предложение (2 ч) он отвечает в пределах часа, и это запись
+MIN_RESERVA = timedelta(hours=1)
 HORIZONTE = timedelta(days=14)        # дальше двух недель свободный час не ищем
 MAX_CONSULTAS = 60                    # не больше 60 запросов к календарю на один поиск
 MAX_OFERTAS = 2                       # после двух отказов подряд — вопрос о его времени
@@ -51,7 +54,13 @@ OFERTA_EVENTO = "estas disponible para una breve video llamada {cuando}, hora de
 REOFERTA = "¿Te queda bien entonces el {cuando}, hora de Ciudad de México?"
 # сомнение рядом с «sí» — не ясное согласие: время переспрашиваем, не записываем
 _DUDA_RE = re.compile(r"\bpero\b|\bno\s+s[eé]\b|\btal\s+vez\b|\bcreo\b|\bquiz[aá]s?\b|\bdepende\b|\ba\s+ver\b|"
-                      r"\bigual\s+y\b|\bm[aá]s\s+o\s+menos\b", re.IGNORECASE)
+                      r"\bigual\s+y\b|\bm[aá]s\s+o\s+menos\b|"
+                      # «я проверю / потом скажу» — не «да» (аудит 2026-12-11: «ok, déjame checar mi agenda y te aviso»
+                      # записывал звонок)
+                      r"\bd[eé]j(?:a|e)me\b|\blo\s+(?:reviso|checo|veo|pienso|consulto)\b|\bchec(?:ar|o)\b|"
+                      r"\brevis(?:ar|o)\b|\bte\s+(?:aviso|digo|escribo)\b|\bluego\b|\bm[aá]s\s+tarde\b|"
+                      r"\bdespu[eé]s\b|\bestoy\s+(?:manejando|trabajando|ocupad[oa]|en\s+(?:el\s+)?(?:trabajo|junta|reuni[oó]n))\b|"
+                      r"\ben\s+el\s+trabajo\b|\bahorita\s+(?:no|estoy)\b|\bsi\s+puedo\b|\bno\s+puedo\b", re.IGNORECASE)
 ALERTA_SIN_RITA = "звонок перед ивентом: окна Риты в мини-CRM не заданы, взяла окна Ани, проверь слот"
 # Алерты Ане и Арине при подборе слота без календаря или без окон (решение 2026-10-26)
 ALERTA_CALENDARIO = "календарь не прочитался, проверь слот вручную"
@@ -387,9 +396,12 @@ _RECHAZO_RE = re.compile(r"^\W*no\b|\bno\s+(?:puedo|me\s+queda|alcanzo|voy\s+a\s
 _CAMBIO_RE = re.compile(r"\botro\s+d[ií]a\b|\botra\s+hora\b|\b(?:ya\s+)?no\s+(?:voy\s+a\s+poder|podr[eé]|"
                         r"puedo\s+(?:ese|el|a\s+esa|ma[nñ]ana|hoy|ir|asistir|conectarme))|"
                         r"\b(?:cambiar|mover|reagendar|reprogramar|recorrer)\b", re.IGNORECASE)
-_SI_RE = re.compile(r"^\W*(?:s[ií]+|ok|okay|va|vale|dale|sale|perfecto|claro|listo|excelente|genial|"
+_SI_RE = re.compile(r"^\W*(?:s[ií]+|ok|okay|okey|va|vale|dale|sale|perfecto|claro|listo|excelente|genial|"
                     r"de\s+acuerdo|me\s+queda|me\s+parece|est[aá]\s+bien|por\s+supuesto|con\s+gusto|"
-                    r"ah[ií]\s+(?:estar[eé]|nos\s+vemos))\b", re.IGNORECASE)
+                    r"ah[ií]\s+(?:estar[eé]|nos\s+vemos)|"
+                    # «me late», «agéndala», «apártamela», «súper», «de una» — тоже «да» (аудит 2026-12-11)
+                    r"me\s+late|ag[eé]nd(?:a|ala|alo|amela|amelo)|ap[aá]rt(?:a|ala|alo|amela|amelo)|s[uú]per|de\s+una|"
+                    r"obvio|seguro)\b|^\s*👍", re.IGNORECASE)
 
 
 _OTRO_DIA_RE = re.compile(r"otro\s+d[ií]a|ese\s+d[ií]a\s+no", re.IGNORECASE)
@@ -643,6 +655,8 @@ async def _reservar(lead: dict, dt: datetime, now: datetime, mem: dict | None = 
     pendiente = _calificacion(lead)
     if pendiente is not None:
         return pendiente
+    if now < dt < now + MIN_RESERVA:
+        return await _proponer(lead, now, now, tipo=tipo)    # слишком близко — следующий свободный час
     res = await booking.resolve_and_book(lead, dt.isoformat(), now, tipo=tipo)
     if (mem or {}).get("modelo_agencia") and res.hours_text:
         res.hours_text = horas_lead(res.hours_text, HORA_MIN_LEAD)

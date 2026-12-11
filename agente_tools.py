@@ -342,12 +342,19 @@ class Turno:
         if not self._consintio(dt):
             return {"ok": False, "razon": "Él todavía no dijo que sí a esta hora: ofrécesela y espera su sí."}
         now = agenda.ahora()
+        if now < dt < now + agenda.MIN_RESERVA:
+            return {"ok": False, "razon": "Esa hora ya está muy cerca (falta menos de una hora): dile que esa ya no "
+                                          "alcanza y ofrécele la siguiente de horarios_libres."}
         res = await booking.resolve_and_book(lead_q, dt.isoformat(), now, tipo=tipo)
         if res.outcome not in (booking.Outcome.BOOKED, booking.Outcome.RESCHEDULED, booking.Outcome.SAME):
             hours = agenda.horas_lead(res.hours_text, agenda.HORA_MIN_LEAD) if res.hours_text else None
             razon = {"out_of_hours": f"Fuera de horario. Atiendes de {hours}, hora de Ciudad de México.",
                      "busy": "Esa hora ya está ocupada: ofrécele otra de horarios_libres.",
                      "past": "Esa hora ya pasó.", "error": "No se pudo agendar: llama a llamar_a_anya."}
+            if res.outcome == booking.Outcome.ERROR:
+                # календарь не ответил: ручной режим и алерт команде, как в agenda._reservar (аудит 2026-12-11: лиду
+                # «te escribo en un ratito», а команда ничего не знала)
+                self.agenda_error = True
             return {"ok": False, "razon": razon.get(res.outcome.value, f"No se pudo ({res.outcome.value}).")}
         self.reserva = {"paso": res.outcome.value, "when": res.when.isoformat() if res.when else None,
                         "assignee": res.assignee, "tipo": tipo}
@@ -616,10 +623,24 @@ def respuestas_sueltas(texto: str, mem: dict, ya: dict) -> dict:
         if resto:
             prof = _NUM_RE.sub("", _PREFIJO_PROF_RE.sub("", resto[-1])).strip(" ,.")
             prof = re.sub(r"^\W*(?:s[ií]|tengo|años)\b\W*", "", prof, flags=re.IGNORECASE).strip()
-            if 3 <= len(prof) <= 60 and re.search(r"[a-záéíóúñ]{3}", prof, re.IGNORECASE) \
-                    and not _NO_PROFESION_RE.search(prof) and prof.lower() not in _NO_DATO:
+            if _parece_profesion(prof) and not _NO_ES_PROFESION_RE.search(t) and t not in tg_keyboards.INTEREST_LABELS:
                 out["profession"] = prof
     return out
+
+
+# отказ, смех, «ок», кнопки — не профессия (аудит 2026-12-11: «prefiero no decir», «jajaja», «okey» записывались, и
+# профессию никто не проверял)
+_NO_ES_PROFESION_RE = re.compile(
+    r"\b(?:prefiero|privad[oa]|secreto|confidencial|no\s+(?:te\s+)?(?:voy|quiero|puedo)\s+(?:a\s+)?decir|no\s+(?:te\s+)?digo|"
+    r"ja(?:ja)+|je(?:je)+|ji(?:ji)+|ok(?:ey|ay)?|mm+|dale|perfecto|vale|sale|nada|ninguno|depende|da\s+igual|"
+    r"qu[eé]\s+te\s+importa|para\s+qu[eé])\b", re.IGNORECASE)
+
+
+def _parece_profesion(prof: str) -> bool:
+    return 3 <= len(prof) <= 60 and bool(re.search(r"[a-záéíóúñ]{3}", prof, re.IGNORECASE)) \
+        and len(re.findall(r"\w+", prof)) <= 6 and not _NO_PROFESION_RE.search(prof) and prof.lower() not in _NO_DATO \
+        and not _NO_ES_PROFESION_RE.search(prof) and not _CORTESIA_RE.search(prof) \
+        and prof not in tg_keyboards.INTEREST_LABELS
 
 
 # «¿tienen fotos de ellas?» — тоже про каталог (живой прогон 2026-11-29: ушло про фото ивентов и ссылка на сайт)
@@ -987,6 +1008,8 @@ async def con_valor_evento(t: "Turno", burbujas: list) -> list:
             if frases:
                 limpias.append(" ".join(frases))
         burbujas = limpias or burbujas
+    if any(guion_evento.TARJETA_INICIO in (x or "") for x in rag._salientes(t.mem)):
+        return burbujas      # карточка с описанием ивента уже была — не пересказываем (аудит 2026-12-11)
     ahora = norm(" ".join(b for b in burbujas if isinstance(b, str)))
     nuevos = [h for h in hechos if h not in dichos and norm(h)[:40] not in ahora][:2]
     if not nuevos:
@@ -1512,6 +1535,23 @@ _EDAD_SUELTA_RE = re.compile(r"(?<![\d:$.,/])\b([2-7]\d)\b(?![:.,/]?\d)(?!\s*(?:
                              r"septiembre|octubre|noviembre|diciembre)))", re.IGNORECASE)
 
 
+def datos_tras_si(texto: str, lead: dict) -> dict:
+    """«sí, 35, abogado» на «¿Quieres ir?»: возраст (голое число 28–76) и профессия (последний кусок, похожий на
+    профессию). «Sí» здесь — «хочу пойти», не «холост»: холост ли, спросит её вопрос."""
+    t = guion_evento.SI_INICIO_RE.sub("", re.sub(r"\[[^\]]*\]", " ", texto or ""), count=1)
+    partes = [p.strip(" .!¡,-") for p in re.split(r"[,;\n]+|\.\s+|\s+y\s+(?=[a-záéíóúñ])", t) if p.strip(" .!¡,-")]
+    out: dict = {}
+    nums = [int(n) for n in _EDAD_SUELTA_RE.findall(t)]
+    if len(nums) == 1 and rag.MIN_AGE <= nums[0] <= rag.MAX_AGE and not lead.get("age"):
+        out["age"] = nums[0]
+    resto = [p for p in partes if not _NUM_RE.search(p)]
+    if resto and not lead.get("profession"):
+        prof = _PREFIJO_PROF_RE.sub("", resto[-1]).strip(" ,.")
+        if _parece_profesion(prof):
+            out["profession"] = prof
+    return out
+
+
 def edad_suelta(texto: str, mem: dict) -> int | None:
     """«si, soy soltero 36» на её вопрос о возрасте: голое число 28–76 — возраст (её переписка 2026-11-01: код не
     читал, модель не сохранила, и часы не давались)."""
@@ -1567,9 +1607,36 @@ def tras_numero(lead: dict, mem: dict) -> list[str] | None:
     ahora = agenda.ahora()
     for m in reversed((_turnos_bot(mem) or [[]])[0]):
         dt = agenda.ofrecido(m, ahora)
-        if dt and dt > ahora:
+        if dt and dt > ahora + agenda.MIN_RESERVA:
             return [f"gracias! {agenda.reoferta_texto(dt)}"]
     return None
+
+
+# Обещания, за которыми должно стоять действие системы (аудит 2026-12-11): лист ожидания, ссылка на звонок, «уточню»
+_PROMESA_ESPERA_RE = re.compile(
+    r"\bte\s+(?:aviso|escribo|apunto|anoto)\b.{0,40}\b(?:pr[oó]xim|siguiente)|"
+    r"\b(?:pr[oó]xim[oa]|siguiente)\s+(?:evento|fecha)\b.{0,40}\bte\s+(?:aviso|escribo)\b|"
+    r"\bte\s+(?:apunto|anoto)\s+(?:en\s+la\s+lista|para\s+(?:el|la))\b", re.IGNORECASE)
+_PROMESA_LINK_RE = re.compile(r"\bte\s+(?:mando|env[ií]o|paso|comparto)\s+(?:el|la|tu)?\s*(?:link|enlace|liga)\b",
+                              re.IGNORECASE)
+_PROMESA_DATO_RE = re.compile(r"\bd[eé]jame\s+(?:confirmarlo|confirmar|checarlo|revisarlo|preguntar)\b.{0,30}"
+                              r"\bte\s+(?:digo|aviso|escribo|confirmo)\b|\blo\s+(?:confirmo|reviso|checo)\s+y\s+te\s+"
+                              r"(?:digo|aviso|escribo)\b", re.IGNORECASE)
+ALERTA_LINK = "Бот пообещал прислать ссылку на звонок. Пришли ему ссылку"
+
+
+def promesas(t: "Turno", mensajes: list, result: dict, user_text: str) -> None:
+    """Обещание в ответе — действие системы: «te aviso del próximo» — лист ожидания (как её NO_PUEDO); «te mando el
+    link» без отправленной ссылки — алерт команде; «déjame confirmarlo y te digo» — его вопрос в «бот ответил не на
+    всё», чтобы ответил человек. Без этого обещали, и никто не делал (аудит 2026-12-11)."""
+    textos = [m for m in mensajes if isinstance(m, str)]
+    if t.ruta == "evento" and any(_PROMESA_ESPERA_RE.search(m) for m in textos):
+        result["lista_espera"] = True
+    if not t.link and any(_PROMESA_LINK_RE.search(m) for m in textos) \
+            and (t.reserva or t._lead_q().get("videocall_event_id")):
+        result["agenda_alerta"] = ALERTA_LINK
+    if not result.get("sin_respuesta") and any(_PROMESA_DATO_RE.search(m) for m in textos) and (user_text or "").strip():
+        result["sin_respuesta"] = [re.sub(r"\[[^\]]*\]", " ", user_text).strip()[:200]]
 
 
 def _turnos_bot(mem: dict) -> list[list[str]]:
@@ -1700,6 +1767,14 @@ def revisar(t: Turno, burbujas: list[str], card: dict) -> list[str]:
         # предложение: без reservar нельзя (тест Арины 2026-12-11: номер приняли за «да», звонок не записан)
         if agendado:      # записан — «nos vemos el martes 😊» можно; новый час или «ya quedó» без reservar — нет
             prom = [x for x in prom if (_HORA_TXT_RE.search(x) and not _hora_agendada(x, t)) or _CAMBIO_RE.search(x)]
+        # «listo, agendado para el lunes…», «ya te agendé», «te espero el viernes», «te llega la invitación» — запись
+        # состоялась, а reservar её не делал (аудит 2026-12-11: из 22 формулировок проходили 20). Не записан — всегда
+        # нельзя; записан — нельзя, пока висит предложение другого часа (перенос: «listo, ya quedó», а время старое)
+        hecho = [x for b in burbujas if not tg_keyboards.asks_phone(b) for x in (rag._sentences(b) or [b])
+                 if "?" not in x and _RESERVA_HECHA_RE.search(x)
+                 and not (sobre_evento(x) and not _LLAMADA_FRASE_RE.search(x))
+                 and (not agendado or (_oferta_pendiente(t) and not _hora_agendada(x, t)))]
+        prom = list(dict.fromkeys(prom + hecho))
         if prom:
             notas.append(f"Prometes hora o cita sin reservar: {prom}. La hora sale de horarios_libres y la cita solo "
                          "existe si reservar dijo que sí.")
@@ -1931,6 +2006,25 @@ _COMPROMISO_RE = re.compile(r"\bagend(?:o|amos|ado|ada|ar[eé]|aremos)\b|\bte\s+
                             r"\b(?:ya\s+)?(?:est[aá]|queda|qued[oó])\s+(?:agendad|confirmad|apartad|reservad)", re.IGNORECASE)
 _HECHO_RE = re.compile(r"\b(?:ya\s+)?(?:est[aá]|queda|qued[oó])\s+(?:agendad|confirmad|apartad|reservad)|"
                        r"\bte\s+confirmo\s+la\s+(?:llamada|videollamada)|\bnos\s+vemos\s+el\b", re.IGNORECASE)
+
+
+# Запись уже сделана (утверждение, не вопрос): ловим без reservar при любом часе в тексте (аудит 2026-12-11)
+_RESERVA_HECHA_RE = re.compile(
+    r"\bagend[eé]\b|\bagendad[oa]s?\b|\bte\s+(?:reserv[eé]|apart[eé]|anot[eé]|apunt[eé])\b|\bya\s+qued[oó]\b|"
+    r"\bqued[oó]\s+(?:para|el|agendad|confirmad|apartad|reservad|lista)|"
+    r"\b(?:ya\s+)?(?:est[aá]|queda)\s+(?:agendad|confirmad|apartad|reservad)|"
+    r"\bte\s+confirmo\s+(?:la|tu)\s+(?:video\s*)?llamada|\b(?:video\s*)?llamada\s+(?:confirmada|agendada|reservada|apartada)|"
+    r"\bte\s+espero\s+(?:el|ma[nñ]ana|hoy|a\s+las|en\s+la\s+(?:video\s*)?llamada)\b|"
+    r"\bnos\s+vemos\s+(?:el|ma[nñ]ana|hoy|a\s+las|en\s+la\s+(?:video\s*)?llamada)\b|"
+    r"\bte\s+(?:llega|llegar[aá]|mando|env[ií]o)\s+(?:la\s+)?invitaci[oó]n\b", re.IGNORECASE)
+
+
+def _oferta_pendiente(t: "Turno") -> bool:
+    """Час предложен (в этом ходе horarios_libres или прошлым ответом бота) и ещё не наступил."""
+    if t.slots:
+        return True
+    ahora = agenda.ahora()
+    return any((agenda.ofrecido(m, ahora) or ahora) > ahora for m in (_turnos_bot(t.mem) or [[]])[0])
 
 
 def _promete(x: str, t: "Turno | None" = None) -> bool:
@@ -2675,9 +2769,17 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     if is_tg(lead.get("phone") or "") and ya.get("presentacion"):
         boton = texto.strip() == tg_keyboards.INTEREST_LABELS[0]
         if ruta == "evento" or boton:
-            g = guion_evento.paso(lead_turno, texto, rag._salientes(mem), settings, boton)
+            salientes_g = rag._salientes(mem)
+            texto_g, datos_card = texto, {}
+            if guion_evento.tarjeta_pendiente(salientes_g) and guion_evento.SI_INICIO_RE.match(texto) \
+                    and not guion_evento.es_si(texto):
+                # «sí, 35, abogado» на «¿Quieres ir?»: «да» и данные — данные не теряем (аудит 2026-12-11)
+                datos_card = datos_tras_si(texto, lead_turno)
+                if datos_card:
+                    texto_g = guion_evento.SI
+            g = guion_evento.paso({**lead_turno, **datos_card}, texto_g, salientes_g, settings, boton)
             if g:
-                res = rag._result(g["mensajes"], extracted=rag.con_datos({}, mem),
+                res = rag._result(g["mensajes"], extracted=rag.con_datos(datos_card, mem),
                                   rag_meta={**meta, "fuentes": ["guion_evento"], "literal": True},
                                   tg_keyboard=g["teclado"], lista_espera=g["espera"])
                 if g["teclado"] == "si" and len(g["mensajes"]) > 1 and not ya.get("video_enviado"):
@@ -2778,7 +2880,11 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         # он пишет не про дело («jaja ok», «me retiro de molestarte») — ответить по-человечески, ничего не продавать
         # (владелица 2026-11-26: «чтобы продаваном не чувствовалось»): без анкеты, номера и шага кодом
         burb = sin_venta(t, burb)
-    if burb and not t.respuesta_lista and not es_charla:
+    # сценарий Риты в процессе (карточка без «Sí», её вопрос или фото): шаг кодом и номер не добавляем, ответ кончается
+    # её вопросом (аудит 2026-12-11)
+    pend = guion_evento.pendiente(lead_turno, rag._salientes(mem)) \
+        if is_tg(lead.get("phone") or "") and ruta == "evento" and not t.reserva and not t.link else None
+    if burb and not t.respuesta_lista and not es_charla and not pend:
         try:
             falta_p = await paso_que_falta(t, list(saludo or []) + burb)
         except Exception:
@@ -2817,6 +2923,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
             and _whatsapp(lead, mem, texto, rama).get("pidelo_ahora") \
             and not any(tg_keyboards.asks_phone(m) for m in mensajes if isinstance(m, str)) \
             and sum(1 for m in mensajes if isinstance(m, str) and "?" in m) < 2 \
+            and not pend and not _oferta_pendiente(t) \
             and not any(isinstance(m, str) and agenda.ofrecido(m, agenda.ahora()) for m in mensajes):
         # с предложением часа номер не спрашиваем (тест Арины 2026-12-11): он ответил только номером, а «да» на час не
         # сказал; номер спросим следующим ходом (pidelo_ahora останется)
@@ -2827,9 +2934,22 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
         # её 🤍 — только если в прошлом ответе смайлика не было (смайлики не подряд)
         mensajes.append(rag._EMOJI_RE.sub("", PIDE_WHATSAPP).strip() if emoji_reciente(mem) else PIDE_WHATSAPP)
         meta.setdefault("notas", []).append("whatsapp: pedido por código")
+    if pend and mensajes and not t.respuesta_lista:
+        # её вопрос — последним; свои вопросы модели о данных рядом с ним не шлем (их заменит её вопрос)
+        mensajes = [m for m in (rag._drop_sentences(m, lambda x: _pide_datos(x, set(_DATOS)))
+                                if isinstance(m, str) and m != pend else m for m in mensajes)
+                    if not isinstance(m, str) or (m.strip() and not re.fullmatch(r"[\W_]*", m))] or mensajes
+        ya_pide = any(isinstance(m, str) and (pend in m or (pend == guion_evento.FOTOS and rag.pide_foto(m)))
+                      for m in mensajes)
+        if not ya_pide:
+            mensajes.append(pend)
     extra: dict = {}
+    if pend == guion_evento.CARD_Q and mensajes and mensajes[-1] == pend:
+        extra["tg_keyboard"] = "si"                       # «¿Quieres ir?» снова с кнопкой «Sí»
     if t.reserva:
         extra.update(agenda=t.reserva, funnel_stage="videocall_set")
+    if getattr(t, "agenda_error", False) and not t.reserva:
+        extra["agenda_error"] = True                       # main: ручной режим и алерт «запись не удалась»
     if t.link:
         extra.update(llamada_lista=True, llamada_datos={"nombre": t.link.get("nombre"), "email": t.link.get("email")},
                      llamada_evento=bool(t.link.get("evento")), meet_link=t.link.get("meet"))
@@ -2860,6 +2980,7 @@ async def responder(lead: dict, user_text: str, cost, mem: dict) -> dict:
     result = rag._result(mensajes, extracted=extracted, rag_meta=meta, **extra)
     if sin_dato:
         result["sin_respuesta"] = sin_dato
+    promesas(t, mensajes, result, user_text)
     if interes.evento_vigente(settings):
         if not ya.get("video_enviado") and out.get("video_evento"):
             result["send_event_video"] = True

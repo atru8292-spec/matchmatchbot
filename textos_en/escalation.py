@@ -208,6 +208,8 @@ _TEXTOS: list[tuple[str, str]] = [
 
     # --- notify_agenda_alerta ---
     ("Бот предложил: «", "The bot offered: «"),
+    ("Бот пообещал прислать ссылку на звонок. Пришли ему ссылку",
+     "The bot promised to send the call link. Please send him the link"),
 
     # --- notify_call_ready ---
     ("📞 Ивент: лид записан на звонок ", "📞 Event: lead booked for a call on "),
